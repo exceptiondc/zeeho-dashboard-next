@@ -82,18 +82,23 @@ internal fun AndroidMediaWallpaperPage(state:AppState,onBack:()->Unit,onOpen:(St
             }
             selected!=null -> {
                 val row=checkNotNull(selected)
+                val isGen3Meter=meterInductiveGeneration(home,state.vehicle?.raw)==3
                 item("detail") { AndroidMediaCard {
                     item { AndroidMediaRemoteImage(session,mediaWallpaperThumbnail(row),mediaName(row),Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(CardDefaults.CornerRadius)),contentScale=ContentScale.Crop) }
                     item { BasicComponent(title=mediaName(row),summary=row.text("reason")) }
                 } }
-                item("prepare") { AndroidMediaAction(stringResource(Res.string.media_cwt_build),{ session.launch {
-                    if(MediaCapability.WallpaperTransfer !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }
-                    val latest=mediaDetail(read("wallpaper_detail",mapOf("wallpaperId" to mediaId(row))).data);val freshHome=read("vehicle_home").obj()
-                    val spec=mediaWallpaperSpec(latest,freshHome,state.selectedVin);host.wallpaper(checkNotNull(identity),"cancel",spec)
-                    check(prepareWallpaper(spec));preparedSpec=spec;selected=latest
-                } },enabled=!session.busy) }
-                item("connection") { AndroidMediaWallpaperConnection(session,home,manual,{ manual=it },preparedSpec) }
-                item("send") { AndroidMediaAction(stringResource(Res.string.media_cwt_send),{ session.launch { offerWallpaperSend(review,mediaName(row)+"\n"+writeNote,checkNotNull(preparedSpec),mediaId(row),manual) } },enabled=!session.busy && preparedSpec!=null) }
+                if (isGen3Meter) {
+                    item("send") { AndroidMediaAction(stringResource(Res.string.media_cwt_send),{ session.launch { offerWallpaperNetworkSend(review,mediaName(row)+"\n"+writeNote,mediaId(row)) } },enabled=!session.busy && state.vehicle?.shared==false) }
+                } else {
+                    item("prepare") { AndroidMediaAction(stringResource(Res.string.media_cwt_build),{ session.launch {
+                        if(MediaCapability.WallpaperTransfer !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }
+                        val latest=mediaDetail(read("wallpaper_detail",mapOf("wallpaperId" to mediaId(row))).data);val freshHome=read("vehicle_home").obj()
+                        val spec=mediaWallpaperSpec(latest,freshHome,state.selectedVin);host.wallpaper(checkNotNull(identity),"cancel",spec)
+                        check(prepareWallpaper(spec));preparedSpec=spec;selected=latest
+                    } },enabled=!session.busy) }
+                    item("connection") { AndroidMediaWallpaperConnection(session,home,manual,{ manual=it },preparedSpec) }
+                    item("send") { AndroidMediaAction(stringResource(Res.string.media_cwt_send),{ session.launch { offerWallpaperSend(review,mediaName(row)+"\n"+writeNote,checkNotNull(preparedSpec),mediaId(row),manual) } },enabled=!session.busy && preparedSpec!=null) }
+                }
                 item("delete") { AndroidMediaAction(stringResource(Res.string.media_cm_delete),{ session.launch {
                     val id=mediaId(row);offerWrite(review,mediaName(row),"wallpaper_delete",mapOf("wallpaperId" to id)) { sent -> val back=read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50"));val removed=mediaMutationAccepted(sent) && back.ok && androidMediaRows(back.data).none { mediaId(it)==id };if(removed) selected=null;removed }
                 } },enabled=!session.busy && state.vehicle?.shared==false) }

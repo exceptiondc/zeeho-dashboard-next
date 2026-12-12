@@ -53,6 +53,32 @@ private val GAUGE_LAMP_BLUE_DARK = Color(0xFF79B8FF)
 private val GAUGE_LAMP_RED_LIGHT = Color(0xFFC62828)
 private val GAUGE_LAMP_RED_DARK = Color(0xFFFF8585)
 
+/**
+ * 极核 BLE1 驾驶模式原始值解析（单字节位域：原始值 = 模式基数 + 驻车/行车状态）：
+ * - 高 4 位 (raw ushr 4)：0=经济(0)、1=运动(16)、2=街道(32)、3=助力(48)
+ * - 低 2 位 (raw and 0x03)：0=H 坡道驻车(+0)、2=P 驻车(+2)、3=正常行车(+3)
+ * - 特例：部分车型街道行车码为 15 (0x0F)；低 2 位为 1 暂未采到实车样本，保持未知
+ */
+@Composable
+private fun formatGaugeRideMode(raw: Int?): String {
+    if (raw == null || raw !in 0..0xFF) return stringResource(Res.string.device_wiring_unknown)
+    if (raw == 15) return stringResource(Res.string.device_wiring_mode_street)
+    if ((raw and 0x0C) != 0) return stringResource(Res.string.device_wiring_unknown)
+    val modeName = when (raw ushr 4) {
+        0 -> stringResource(Res.string.device_wiring_mode_eco)
+        1 -> stringResource(Res.string.device_wiring_mode_sport)
+        2 -> stringResource(Res.string.device_wiring_mode_street)
+        3 -> stringResource(Res.string.device_wiring_mode_assist)
+        else -> return stringResource(Res.string.device_wiring_unknown)
+    }
+    return when (raw and 0x03) {
+        0 -> "H $modeName"
+        2 -> "P $modeName"
+        3 -> modeName
+        else -> stringResource(Res.string.device_wiring_unknown)
+    }
+}
+
 private fun decodeGaugeLightMask(raw: Double?): Set<Int> {
     if (raw == null || !raw.isFinite() || raw != kotlin.math.round(raw) || raw < 1.0 || raw > 15.0) return emptySet()
     val mask = raw.toInt()
@@ -91,13 +117,16 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
     val connState = live.text("state")
     val connReason = live.text("reason")
     val activeLights = rememberStableGaugeLights(metric("lightRaw"))
+    val isGen3Meter = remember(state?.vehicle?.raw) { meterInductiveGeneration(null, state?.vehicle?.raw) == 3 }
+    var showGen3UnsupportedDialog by remember(isGen3Meter) { mutableStateOf(isGen3Meter) }
     // Seamless auto-connect on entry and quiet exponential auto-reconnect; only surface a
     // top-bar Reconnect action after prolonged connection failure (or manual recovery needed).
     var reconnectAttempts by remember { mutableStateOf(0) }
     var showReconnect by remember { mutableStateOf(false) }
     var manualTrigger by remember { mutableStateOf(0) }
     val hostSession = LocalDeviceHostSession.current
-    LaunchedEffect(hostSession, linked, busy, connState, manualTrigger) {
+    LaunchedEffect(hostSession, linked, busy, connState, manualTrigger, isGen3Meter) {
+        if (isGen3Meter) return@LaunchedEffect
         if (linked) {
             reconnectAttempts = 0
             showReconnect = false
@@ -136,24 +165,28 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
     val effectivePowerW = power ?: host.external.power?.takeIf { it.isFinite() }
     val boostState = rememberDeviceGaugeBoostState(effectivePowerW, boostThresholdW, boostStyle)
     val values = listOf(androidDeviceNumber(metric("socPercent"), 0, "%"), androidDeviceNumber(metric("tempC"), 1, "°C"),
-        when (metric("modeRaw")?.toInt()) {
-            51 -> stringResource(Res.string.device_wiring_mode_assist)
-            3 -> stringResource(Res.string.device_wiring_mode_eco)
-            15, 35 -> stringResource(Res.string.device_wiring_mode_street)
-            19 -> stringResource(Res.string.device_wiring_mode_sport)
-            2 -> "P " + stringResource(Res.string.device_wiring_mode_eco)
-            18 -> "P " + stringResource(Res.string.device_wiring_mode_sport)
-            34 -> "P " + stringResource(Res.string.device_wiring_mode_street)
-            50 -> "P " + stringResource(Res.string.device_wiring_mode_assist)
-            0 -> "H " + stringResource(Res.string.device_wiring_mode_eco)
-            16 -> "H " + stringResource(Res.string.device_wiring_mode_sport)
-            32 -> "H " + stringResource(Res.string.device_wiring_mode_street)
-            48 -> "H " + stringResource(Res.string.device_wiring_mode_assist)
-            else -> stringResource(Res.string.device_wiring_unknown)
-        }, androidDeviceNumber(metric("voltageV"), 1, "V"), androidDeviceNumber(current, 1, "A"), androidDeviceNumber(power, 0, "W"))
+        formatGaugeRideMode(metric("modeRaw")?.toInt()), androidDeviceNumber(metric("voltageV"), 1, "V"), androidDeviceNumber(current, 1, "A"), androidDeviceNumber(power, 0, "W"))
     Box(modifier.fillMaxSize()) {
     CouiPage(title = stringResource(Res.string.device_parity_cg_title), onBack = onBack, modifier = Modifier.fillMaxSize(),
         wide = isWideWindow(), snackbarHostState = feedback.snackbar,
+        overlays = {
+            CouiOverlayDialog(
+                show = showGen3UnsupportedDialog,
+                title = stringResource(Res.string.device_parity_cg_gen3_unsupported_title),
+                summary = stringResource(Res.string.device_parity_cg_gen3_unsupported_body),
+                onDismissRequest = { showGen3UnsupportedDialog = false },
+            ) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction(stringResource(Res.string.device_parity_cg_gen3_unsupported_exit)) {
+                        showGen3UnsupportedDialog = false
+                        onBack()
+                    },
+                    positive = DialogButtonBarAction(stringResource(Res.string.device_parity_cg_gen3_unsupported_ok), recommended = true) {
+                        showGen3UnsupportedDialog = false
+                    },
+                )
+            }
+        },
         actions = {
             if (showReconnect && !linked) {
                 Button(

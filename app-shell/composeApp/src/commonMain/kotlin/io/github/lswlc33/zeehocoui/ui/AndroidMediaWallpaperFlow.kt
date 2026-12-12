@@ -21,6 +21,31 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
+/** 按感应解锁版本区分新旧仪表：3=新仪表（C-link OS，网络下发壁纸/不支持孪生仪表），1/2=旧仪表（本地 P2P/支持孪生仪表）。 */
+internal fun meterInductiveGeneration(home: JsonObject?, vehicleRaw: JsonObject? = null): Int {
+    fun flag(raw: JsonElement?): Int = when {
+        raw == null || raw is JsonNull -> -1
+        raw is JsonPrimitive && raw.booleanOrNull != null -> if (raw.booleanOrNull == true) 1 else 0
+        raw is JsonPrimitive -> when (raw.content.trim().lowercase()) {
+            "1", "true", "yes", "on" -> 1
+            "0", "false", "no", "off" -> 0
+            else -> -1
+        }
+        else -> -1
+    }
+    fun merged(a: JsonObject?, b: JsonObject?, key: String): Int {
+        val left = flag(a?.get(key)); val right = flag(b?.get(key))
+        if (left == 1 || right == 1) return 1
+        if (left == 0 || right == 0) return 0
+        return -1
+    }
+    val v3 = merged(home, vehicleRaw, "inductiveUnlocking3Flag")
+    val v2 = merged(home, vehicleRaw, "inductiveUnlocking2")
+    val v1 = merged(home, vehicleRaw, "inductiveUnlocking")
+    val hmi = merged(home?.get("bleStatusVO") as? JsonObject, vehicleRaw?.get("bleStatusVO") as? JsonObject, "hmiBleMacEnable")
+    return if (v3 == 1 && hmi == 1) 3 else if (v2 == 1) 2 else if (v1 == 1) 1 else if (v3 == 0 && v2 == 0 && v1 == 0) 0 else -1
+}
+
 internal fun mediaWallpaperCanvas(home:JsonObject,state:AppState,experimental:Boolean=false):AndroidMediaWallpaperCanvas? =
     AndroidMediaWallpaperCanvasPolicy.resolve(home.text("vehicleType").ifBlank { state.vehicle?.raw?.text("vehicleType").orEmpty() },
         if(experimental) null else home.text("wallpaperResolutionWidth"),if(experimental) null else home.text("wallpaperResolutionHeight"))
@@ -82,6 +107,28 @@ internal suspend fun AndroidMediaSession.offerWallpaperSend(title:String,summary
                 val back=read("vehicle_home");mediaMutationAccepted(reported) && back.ok
             }
         }
+    }
+}
+/** 新仪表（感应解锁 3.0 / C-link OS）专用：直接通过云端 useWallpaper + useWallpaperProgress 轮询下发，不走本地 P2P。 */
+internal suspend fun AndroidMediaSession.offerWallpaperNetworkSend(title: String, summary: String, wallpaperId: String) {
+    val captured = checkNotNull(identity)
+    offer(title, summary) {
+        requireCurrent()
+        val use = ticket("wallpaper_use", body = mediaJson("wallpaperId" to wallpaperId, "vinNo" to captured.vin))
+        val used = send(use)
+        val record = used.obj().text("jobId", "recordId", "id").ifBlank { (used.data as? JsonPrimitive)?.content.orEmpty() }
+        if (!mediaMutationAccepted(used) || !record.matches(Regex("[A-Za-z0-9_-]{1,128}"))) return@offer false
+        var completed = false
+        for (attempt in 0 until 60) {
+            requireCurrent()
+            val prog = read("wallpaper_progress", mapOf("recordId" to record))
+            val pct = prog.obj().text("progress").toIntOrNull() ?: -1
+            if (prog.ok && pct >= 100) { completed = true; break }
+            if (attempt < 59) delay(1_500)
+        }
+        val back = read("vehicle_home")
+        read("wallpaper_page", mapOf("pageNum" to "1", "pageSize" to "50"))
+        completed && back.ok
     }
 }
 

@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="device_parity_cap_cancel">Cancel</string>
+    <string name="device_parity_cg_gen3_unsupported_title">Twin gauge not supported</string>
+    <string name="device_parity_cg_gen3_unsupported_body">Dear C-link OS user, your system does not support Twin Gauge.</string>
+    <string name="device_parity_cg_gen3_unsupported_exit">Exit</string>
+    <string name="device_parity_cg_gen3_unsupported_ok">Got it</string>
     <string name="device_parity_cap_choose_vehicle">Select a verified vehicle first. This feature is unavailable in demo mode.</string>
     <string name="device_parity_cap_confirm">Confirm and save</string>
     <string name="device_parity_cap_learn_confirm">Turn on the vehicle and prepare an NFC card. After learning starts, hold the card near the vehicle sensor.</string>

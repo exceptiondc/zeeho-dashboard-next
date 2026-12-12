@@ -8,18 +8,33 @@ final class CouiGaugePolicy {
     private static final long TIRE_FRESH_MS = 15_000L;
     private CouiGaugePolicy() { }
 
-    /** 完整 BLE1 模式码；显示序号仅用于本地文案，绝不回写车辆。 */
+    /**
+     * BLE1 驾驶模式原码（单字节位域：原始值 = 模式基数 + 驻车状态；显示序号仅用于本地文案，绝不回写车辆）：
+     * - 高 4 位 (raw >>> 4)：0=经济(0)、1=运动(16)、2=街道(32)、3=助力(48)
+     * - 低 2 位 (raw & 0x03)：0=H 坡道驻车(+0)、2=P 驻车(+2)、3=正常行车(+3)；1 暂未在实车采到
+     * - 特例：部分车型街道行车码为 15 (0x0F)
+     */
     static int gearCode(Object raw) {
         if (!(raw instanceof Number)) return -1;
-        double mode = ((Number) raw).doubleValue();
-        if (!Double.isFinite(mode) || mode != Math.rint(mode)) return -1;
-        if (mode == 51) return 0;
-        if (mode == 3) return 1;
-        if (mode == 15 || mode == 35) return 2;
-        if (mode == 19) return 3;
-        // 低 2 位为状态位：00=H 坡道驻车（0/16/32/48），10=P 驻车（2/18/34/50），11=正常行车（3/19/35/51）。
-        if (mode == 0 || mode == 16 || mode == 32 || mode == 48) return 5;
-        if (mode == 2 || mode == 18 || mode == 34 || mode == 50) return 4;
+        double value = ((Number) raw).doubleValue();
+        if (!Double.isFinite(value) || value != Math.rint(value) || value < 0 || value > 0xFF) return -1;
+        int code = (int) value;
+        if (code == 15) return 2;
+        if ((code & 0x0C) != 0) return -1;
+        int mode = code >>> 4;
+        int state = code & 0x03;
+        if (mode > 3) return -1;
+        if (state == 0) return 5; // H 坡道驻车：0 / 16 / 32 / 48
+        if (state == 2) return 4; // P 驻车：2 / 18 / 34 / 50
+        if (state == 3) {         // 正常行车：3(经济) / 19(运动) / 35(街道) / 51(助力)
+            switch (mode) {
+                case 0: return 1;
+                case 1: return 3;
+                case 2: return 2;
+                case 3: return 0;
+                default: return -1;
+            }
+        }
         return -1;
     }
 
