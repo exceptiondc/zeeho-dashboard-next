@@ -40,10 +40,11 @@
     <string name="device_parity_cg_light_hazard">双闪</string>
     <string name="device_parity_cg_light_low">近光</string>
     <string name="device_parity_cg_light_high">远光</string>
-    <string name="device_parity_cg_current_calculated">电流（计算）</string>
+    <string name="device_parity_cg_current_calculated">电流</string>
     <string name="device_parity_cg_disconnected">已断开 · 数据未知</string>
     <string name="device_parity_cg_mode">骑行模式</string>
-    <string name="device_parity_cg_power_calculated">功率（公式）</string>
+    <string name="device_parity_cg_power_calculated">功率</string>
+    <string name="device_parity_cg_raw_value">原始值</string>
     <string name="device_parity_cg_read_only">仅握手与订阅数据，不开关感应解锁、不登记、不控制车辆</string>
     <string name="device_parity_cg_settings">仪表设置</string>
     <string name="device_parity_cg_soc">电池电量</string>

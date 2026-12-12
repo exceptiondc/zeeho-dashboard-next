@@ -40,10 +40,11 @@
     <string name="device_parity_cg_light_hazard">Hazard</string>
     <string name="device_parity_cg_light_low">Low beam</string>
     <string name="device_parity_cg_light_high">High beam</string>
-    <string name="device_parity_cg_current_calculated">Current (calc.)</string>
+    <string name="device_parity_cg_current_calculated">Current</string>
     <string name="device_parity_cg_disconnected">Disconnected · readings unknown</string>
     <string name="device_parity_cg_mode">Ride mode</string>
-    <string name="device_parity_cg_power_calculated">Power (formula)</string>
+    <string name="device_parity_cg_power_calculated">Power</string>
+    <string name="device_parity_cg_raw_value">Raw value</string>
     <string name="device_parity_cg_read_only">Handshake and data subscriptions only; no unlock setting changes, registration or vehicle controls</string>
     <string name="device_parity_cg_settings">Gauge settings</string>
     <string name="device_parity_cg_soc">Battery level</string>

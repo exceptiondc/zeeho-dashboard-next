@@ -530,7 +530,7 @@ public final class CastP2pLink {
     /** 在扫描结果里找二维码里的 MAC（比 deviceName 可靠，车机名字会变）。 */
     private void onPeersAvailable(WifiP2pDeviceList peers) {
         if (!isActive() || peers == null || profile == null || existingOnly
-                || (networkOnly && (connectRequested || targetGroupConfirmed))) {
+                || connectRequested || targetGroupConfirmed) {
             return;
         }
         WifiP2pDevice target = null;
@@ -990,10 +990,12 @@ public final class CastP2pLink {
                     synchronized (acceptedSockets) { acceptedSockets.add(socket); }
                     if (protocolAccepted) deliverSocket(port, socket);
                     else {
-                        // 一个端口仅保留最新连接，协议应答前不处理任何控制/媒体请求。
-                        for (int i = pendingSockets.size() - 1; i >= 0; i--) {
-                            if (pendingSockets.get(i).port == port) {
-                                closeQuietly(pendingSockets.remove(i).socket);
+                        // 10922 允许并发双控制通道；其余端口仅保留最新连接，协议应答前不处理请求。
+                        if (port != CastWire.PORT_CONTROL) {
+                            for (int i = pendingSockets.size() - 1; i >= 0; i--) {
+                                if (pendingSockets.get(i).port == port) {
+                                    closeQuietly(pendingSockets.remove(i).socket);
+                                }
                             }
                         }
                         pendingSockets.add(new PendingSocket(port, socket));

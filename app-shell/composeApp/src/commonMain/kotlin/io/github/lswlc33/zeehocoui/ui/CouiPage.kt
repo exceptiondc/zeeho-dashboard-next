@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -183,7 +186,14 @@ fun CouiPageScaffold(
             ) { floatingToolbar() }
         },
         floatingToolbarPosition = floatingToolbarPosition,
-        snackbarHost = { if (snackbarHostState != null) SnackbarHost(state = snackbarHostState) },
+        snackbarHost = {
+            if (snackbarHostState != null) {
+                SnackbarHost(
+                    state = snackbarHostState,
+                    modifier = Modifier.imePadding().navigationBarsPadding().padding(bottom = LocalCouiBottomBarClearance.current),
+                )
+            }
+        },
     ) { innerPadding ->
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         // Read the scaffold padding while the list lays out, not here: reading it during

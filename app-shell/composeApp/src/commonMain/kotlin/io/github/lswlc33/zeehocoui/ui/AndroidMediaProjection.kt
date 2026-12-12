@@ -26,54 +26,23 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.stringResource
 
-private val castModelOptions = listOf(
-    "AUTO" to null,
-    "ZEEHO_62" to "极核 6.2 寸（1024×480）",
-    "ZEEHO_AE5I" to "极核 AE5i Pro 6.2 寸（1024×600）",
-    "ZEEHO_AE4I" to "极核 AE4i Pro+ 6.2 寸（2048×968）",
-    "ZEEHO_AE6" to "极核 AE6 系列 6.2 寸（2048×968）",
-    "ZEEHO_AE3" to "极核 AE3 / AE3i 5 寸（1600×770）",
-    "ZEEHO_SEPLUS" to "极核 SE+ 5/5.5 寸（800×480）",
-    "ZEEHO_AE2" to "极核 AE2 Pro 5 寸（1024×480）",
-)
-
 @Composable
 internal fun AndroidMediaCastPage(state:AppState,onBack:()->Unit,modifier:Modifier) {
     val session=rememberAndroidMediaSession();val snapshot by session.host.snapshot.collectAsState()
     var manualMode by remember { mutableStateOf(false) };var tier by remember { mutableStateOf(0) }
-    var selectedModelIdx by remember { mutableStateOf(0) }
-    val selectedModel = castModelOptions.getOrElse(selectedModelIdx) { castModelOptions.first() }.first
+    // All supported receivers use the same Zeeho cast protocol; frame dimensions come from the receiver.
     val review=stringResource(Res.string.media_host_review);val startHint=stringResource(Res.string.media_cmc_start_hint)
     val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
     LaunchedEffect(session) { if(state.vehicle!=null) session.launch { read("vehicle_home") } }
     LaunchedEffect(session,home) { val id=session.identity ?: return@LaunchedEffect
-        while(true) { if(MediaCapability.ScreenCast in session.host.capabilities) session.host.cast(id,"status",home,model=selectedModel);delay(1_000) }
+        while(true) { if(MediaCapability.ScreenCast in session.host.capabilities) session.host.cast(id,"status",home);delay(1_000) }
     }
     fun native(action:String) { session.launch {
         if(MediaCapability.ScreenCast !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }
-        check(host.cast(checkNotNull(identity),action,home,listOf("auto","compatibility","performance","safe")[tier],selectedModel))
+        check(host.cast(checkNotNull(identity),action,home,listOf("auto","compatibility","performance","safe")[tier]))
     } }
     CouiPage(title=stringResource(Res.string.media_cm_cast_title),modifier=modifier,onBack=onBack,overlays={ AndroidMediaSessionOverlays(session) },snackbarHostState=session.snackbar) {
         if(session.unconfirmed) item("unconfirmed") { AndroidMediaNote(stringResource(Res.string.media_host_unconfirmed)) }
-        item("model") {
-            PreferenceCategory(title=stringResource(Res.string.media_cmc_step_model))
-            val autoLabel = stringResource(Res.string.media_cmc_model_auto)
-            val modelLabels = castModelOptions.map { it.second ?: autoLabel }
-            AndroidMediaCard {
-                item {
-                    CouiOverlayLifetime {
-                        OverlayDropdownPreference(
-                            title = stringResource(Res.string.media_cmc_model_title),
-                            summary = stringResource(Res.string.media_cmc_model_summary),
-                            items = modelLabels,
-                            selectedIndex = selectedModelIdx,
-                            enabled = !session.busy && snapshot.cast.text("sessionActive") != "true",
-                            onSelectedIndexChange = { selectedModelIdx = it },
-                        )
-                    }
-                }
-            }
-        }
         item("wifi") { PreferenceCategory(title=stringResource(Res.string.media_cmc_step_wifi))
             SegmentButton(items=listOf(stringResource(Res.string.media_cmc_wifi_auto),stringResource(Res.string.media_cmc_wifi_manual)),selectedIndex=if(manualMode) 1 else 0,onSelectedIndexChange={ manualMode=it==1 },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=8.dp))
             if(!manualMode) AndroidMediaAction(stringResource(Res.string.media_cmc_wifi_connect_now),{ native("connect") },enabled=!session.busy && state.vehicle!=null)
@@ -87,7 +56,7 @@ internal fun AndroidMediaCastPage(state:AppState,onBack:()->Unit,modifier:Modifi
             AndroidMediaCard { item { BasicComponent(summary=startHint) } }
             AndroidMediaAction(stringResource(Res.string.media_cm_start),{ session.offer(review,startHint) {
                 if(MediaCapability.ScreenCast !in session.host.capabilities) { session.feedback(Res.string.media_host_native_unsupported);false }
-                else session.host.cast(checkNotNull(session.identity),"start",home,listOf("auto","compatibility","performance","safe")[tier],selectedModel)
+                else session.host.cast(checkNotNull(session.identity),"start",home,listOf("auto","compatibility","performance","safe")[tier])
             } },enabled=!session.busy && state.vehicle!=null)
             if(snapshot.cast.text("sessionActive")=="true") AndroidMediaAction(stringResource(Res.string.media_host_stop),{ native("stop") })
         }

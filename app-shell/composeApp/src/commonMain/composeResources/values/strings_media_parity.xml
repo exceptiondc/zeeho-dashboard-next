@@ -379,10 +379,6 @@
     <string name="media_cl_protocol_honor">Honor Auto (Exp.)</string>
     <string name="media_cl_logs_title">Runtime log</string>
     <string name="media_cl_logs_empty">No runtime logs yet.</string>
-    <string name="media_cmc_step_model">Step 0: Select vehicle model</string>
-    <string name="media_cmc_model_title">Vehicle model</string>
-    <string name="media_cmc_model_summary">Adapt resolution and encoding profile for your instrument</string>
-    <string name="media_cmc_model_auto">Auto (follow vehicle)</string>
     <string name="media_cl_instrument">Instrument</string>
     <string name="media_cl_connect">Connect instrument</string>
     <string name="media_cl_disconnect">Disconnect instrument</string>

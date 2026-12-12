@@ -261,12 +261,12 @@ internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot) {
         }))
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(device.name.ifBlank { stringResource(Res.string.device_parity_cext_unnamed_device) }, Modifier.weight(1f), style = COUITheme.textStyles.bodyM, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(externalConnectionLabel(snapshot.connection)), Modifier.weight(1f), style = COUITheme.textStyles.bodyXS,
-                    color = COUITheme.colorScheme.labelSecondary, textAlign = TextAlign.End, maxLines = 2)
+                Text(if (snapshot.lastDataAtMs > 0 && snapshot.lastDataLabel.isNotBlank()) snapshot.lastDataLabel else stringResource(Res.string.device_wiring_unknown),
+                    style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary, textAlign = TextAlign.End, maxLines = 1)
             }
-            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 values.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (label, value) -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(stringResource(label), style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary, maxLines = 2)
@@ -274,12 +274,6 @@ internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot) {
                     } }
                 } }
             }
-            Text(when {
-                snapshot.lastDataAtMs <= 0 -> stringResource(Res.string.device_acceptance_cext_no_data)
-                snapshot.stale -> stringResource(Res.string.device_acceptance_cext_stale)
-                else -> stringResource(Res.string.device_acceptance_cext_last_data, snapshot.lastDataLabel)
-            }, style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)
-            Text(stringResource(Res.string.device_acceptance_cext_sign_note), Modifier.padding(top = 4.dp), style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelTertiary)
         }
     }
 }

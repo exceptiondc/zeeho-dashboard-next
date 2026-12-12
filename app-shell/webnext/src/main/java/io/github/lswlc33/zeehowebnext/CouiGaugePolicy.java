@@ -17,9 +17,9 @@ final class CouiGaugePolicy {
         if (mode == 3) return 1;
         if (mode == 15 || mode == 35) return 2;
         if (mode == 19) return 3;
-        // 32 是坡道驻车（显示“驻车”），和 34 的 P 档不是同一档。
-        if (mode == 32) return 5;
-        if (mode == 34) return 4;
+        // 低 2 位为状态位：00=H 坡道驻车（0/16/32/48），10=P 驻车（2/18/34/50），11=正常行车（3/19/35/51）。
+        if (mode == 0 || mode == 16 || mode == 32 || mode == 48) return 5;
+        if (mode == 2 || mode == 18 || mode == 34 || mode == 50) return 4;
         return -1;
     }
 

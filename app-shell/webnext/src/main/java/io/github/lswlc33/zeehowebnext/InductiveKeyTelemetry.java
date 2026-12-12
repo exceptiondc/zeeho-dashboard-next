@@ -60,14 +60,15 @@ final class InductiveKeyTelemetry {
         }
         // proto3 默认字段省略只在完整、无歧义的已知 DashResult 布局成立；不能把任何 F3 缺项都猜成 0。
         if (dash && completeDashLayout(values)) {
-            for (int field : new int[]{1, 6}) {
+            for (int field : new int[]{1, 5, 6}) {
                 if (values.containsKey(field)) continue;
                 JSONObject meta = new JSONObject();
                 put(meta, "present", false);
                 put(meta, "reason", "proto3_default");
-                // 保留默认值来源；灯光回零必须覆盖上一帧的开启状态。
+                // 保留默认值来源；灯光回零与 H 经济（modeRaw=0）必须覆盖上一帧状态。
                 put(fields, "field" + field, meta);
-                put(telemetry, field == 1 ? "speedKph" : "lightRaw", 0L);
+                String key = field == 1 ? "speedKph" : field == 5 ? "modeRaw" : "lightRaw";
+                put(telemetry, key, 0L);
             }
         }
         return result;
@@ -170,8 +171,8 @@ final class InductiveKeyTelemetry {
     }
 
     private static boolean completeDashLayout(Map<Integer, InductiveKeyCodec.Value> values) {
-        // 字段 2/3/4/5 是已证完整 shape 的识别锚点，缺任意一项就是部分包，不应用速度/灯光默认。
-        for (int field = 2; field <= 5; field++) if (!values.containsKey(field)) return false;
+        // 字段 2/3/4 是已证完整 shape 的识别锚点；field 5 (modeRaw) 在 H 经济档为 0，proto3 会省略。
+        for (int field = 2; field <= 4; field++) if (!values.containsKey(field)) return false;
         for (Map.Entry<Integer, InductiveKeyCodec.Value> entry : values.entrySet()) {
             int field = entry.getKey();
             // 未知扩展即退出默认规则，不为其他完整未知 F3 布局猜静止；已有单字段解码保持原约定。

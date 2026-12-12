@@ -204,7 +204,8 @@ public final class CastService extends Service implements
     private volatile boolean enhancedRequest;
 
     private volatile CastP2pLink p2p;
-    private volatile CastControlChannel controlChannel;
+    // 极核车机会向 10922 并发建立两条控制连接（主控制 0x10000/0x10010 + 反向控制 0x20000/0x20590），必须同时保持。
+    private final java.util.List<CastControlChannel> controlChannels = new java.util.ArrayList<>();
     private volatile CastMediaChannel mediaChannel;
     private volatile CastFramePuller framePuller;
     private volatile CastEncoder encoder;
@@ -741,7 +742,10 @@ public final class CastService extends Service implements
                 Log.w(TAG, "encoder stop: " + error);
             }
         }
-        controlChannel = null;
+        for (CastControlChannel ch : controlChannels) {
+            try { ch.closeQuietly("teardown"); } catch (RuntimeException ignored) { }
+        }
+        controlChannels.clear();
         mediaChannel = null;
         framePuller = null;
         plan = null;
@@ -888,18 +892,27 @@ public final class CastService extends Service implements
         final long transport = transportSerial.get();
         switch (port) {
             case CastWire.PORT_CONTROL: {
-                if (controlChannel != null) {
-                    recordRun("control-channel-replaced", payload("mirrorStarted", controlChannel.mirrorStarted()));
-                    controlChannel.closeQuietly("replaced");
+                // 极核车机会同时维持主控制与反向控制两条 10922 连接；不能在第二条到达时关掉第一条。
+                while (controlChannels.size() >= 4) {
+                    CastControlChannel oldest = controlChannels.remove(0);
+                    recordRun("control-channel-replaced", payload("mirrorStarted", oldest.mirrorStarted()));
+                    oldest.closeQuietly("replaced");
                 }
+                final CastControlChannel[] holder = new CastControlChannel[1];
                 final CastControlChannel channel = new CastControlChannel(this, new CastControlChannel.Listener() {
                     @Override public void onStartSignal() { postSession(sid, () -> CastService.this.onStartSignal()); }
                     @Override public void onClientInfoAnswered(boolean ok) { postSession(sid, () -> CastService.this.onClientInfoAnswered(ok)); }
                     @Override public void onSerialChecked(String sn, String set) { postSession(sid, () -> CastService.this.onSerialChecked(sn, set)); }
                     @Override public void onFrame(String direction, int code, int bytes) { CastService.this.onFrame(direction, code, bytes); }
-                    @Override public void onControlClosed(String reason) { postSession(sid, () -> CastService.this.onControlClosed(reason)); }
+                    @Override public void onControlClosed(String reason) {
+                        postSession(sid, () -> {
+                            controlChannels.remove(holder[0]);
+                            CastService.this.onControlClosed(reason);
+                        });
+                    }
                 }, transportSerial);
-                controlChannel = channel;
+                holder[0] = channel;
+                controlChannels.add(channel);
                 submit(new Runnable() {
                     @Override
                     public void run() {
@@ -1326,7 +1339,10 @@ public final class CastService extends Service implements
                 }
                 link.closeAcceptedSockets();
                 link.closeListeners();
-                controlChannel = null;
+                for (CastControlChannel ch : controlChannels) {
+                    try { ch.closeQuietly("retry"); } catch (RuntimeException ignored) { }
+                }
+                controlChannels.clear();
                 mediaChannel = null;
                 framePuller = null;
                 plan = null;

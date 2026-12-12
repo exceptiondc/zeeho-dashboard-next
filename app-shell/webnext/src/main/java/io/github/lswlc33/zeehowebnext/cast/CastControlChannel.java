@@ -161,13 +161,36 @@ public final class CastControlChannel {
             case CastWire.MSG_INFO_A:
             case CastWire.MSG_INFO_B:
             case CastWire.MSG_QUERY_SPEED:
-                // 通用 ping/ack：type + 1，空 body（u.b 把 65536/67216/131072 合并成一条）
+            case 0x00010740:
+            case 0x00010040:
+            case 0x00010350:
+            case 0x00010490:
+                // 通用 ping/ack：type + 1，空 body（对齐 TailingConnection 极核控制通道）
                 send(output, frame.type + 1, frame.code, null);
                 if (frame.type == CastWire.MSG_INFO_B) {
                     // CarWithin 最新 Android 端在普通 ACK 后再通知极核进入镜像状态；
                     // 只回 0x20001 会让车机保持控制连接，却不真正启动画面接收。
                     startMirrorSession(output);
                 }
+                return true;
+            case 0x00010450: {
+                long now = System.currentTimeMillis();
+                java.util.TimeZone tz = java.util.TimeZone.getDefault();
+                JSONObject timeReply = new JSONObject();
+                try {
+                    timeReply.put("time", now);
+                    timeReply.put("currentTime", now + tz.getOffset(now));
+                    timeReply.put("currentTimeZone", tz.getID());
+                } catch (Exception ignored) { }
+                send(output, frame.type + 1, frame.code, timeReply.toString().getBytes(UTF_8));
+                return true;
+            }
+            case 0x00000000:
+            case 0x00020591:
+            case 0x70000001:
+            case 0x00020021:
+            case 0x00020031:
+                // 车机对手机主动通知/保活的应答帧，无需再回包。
                 return true;
             case CastWire.MSG_CLIENT_INFO_REQUEST:
                 return answerClientInfo(frame, output);
@@ -228,6 +251,7 @@ public final class CastControlChannel {
             reply.put("supportScreenTouch", false);
             reply.put("supportHID", false);
             reply.put("supportFunction", 0);
+            reply.put("supportFunctionEx", 1073741952);
             reply.put("appVersionFingerPrint",
                     Build.FINGERPRINT == null ? "" : Build.FINGERPRINT);
             send(output, CastWire.MSG_CLIENT_INFO, frame.code, reply.toString().getBytes(UTF_8));
@@ -299,8 +323,7 @@ public final class CastControlChannel {
     }
 
     private void sendSession(OutputStream output, int type, byte[] body) throws IOException {
-        int code = sessionCode.getAndIncrement();
-        send(output, type, code, body);
+        send(output, type, 0, body);
     }
 
     private void send(OutputStream output, int type, int code, byte[] body) throws IOException {

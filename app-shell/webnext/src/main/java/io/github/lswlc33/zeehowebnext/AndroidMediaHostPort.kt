@@ -464,6 +464,25 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         val parsed = runCatching { CastProfile.parse(rawWifi).takeIf { it.ok }?.profile }.getOrNull()
         val active = CastService.isSessionActive()
         val logsCopy = synchronized(castLogs) { castLogs.toList() }
+        val diagLines = runCatching {
+            val arr = CastService.diagnostics(30)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val ev = item.optString("event").orEmpty()
+                    if (ev.isBlank()) continue
+                    val detail = (item.optJSONObject("payload") ?: item.optJSONObject("data"))?.let { d ->
+                        val parts = mutableListOf<String>()
+                        listOf("from", "to", "code", "reason", "detail", "port", "host", "error", "tier", "width", "height", "fps").forEach { k ->
+                            val v = d.optString(k, "")
+                            if (v.isNotBlank() && v != "null") parts.add("$k=$v")
+                        }
+                        if (parts.isEmpty()) "" else " (" + parts.joinToString(", ") + ")"
+                    }.orEmpty()
+                    add("[投屏] $ev$detail")
+                }
+            }
+        }.getOrDefault(emptyList())
         return buildJsonObject {
             serviceSnap.forEach { (k, v) -> put(k, v) }
             if (parsed != null) {
@@ -475,11 +494,11 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
                 put("phase", castP2pPhase)
                 if (castP2pReason.isNotBlank()) put("reason", castP2pReason)
             }
-            put("logs", JsonArray(logsCopy.map { JsonPrimitive(it) }))
+            put("logs", JsonArray((logsCopy + diagLines).takeLast(60).map { JsonPrimitive(it) }))
         }
     }
 
-    override suspend fun cast(identity:AppFeatureIdentity,action:String,home:JsonObject,tier:String,model:String):Boolean {
+    override suspend fun cast(identity:AppFeatureIdentity,action:String,home:JsonObject,tier:String):Boolean {
         if(action=="stop") {
             castLink?.stop(); castLink=null; castSerial.incrementAndGet(); CastService.stopSession(app); castOwner=null
             castP2pPhase = "idle"; castP2pReason = "已停止投屏"
@@ -497,7 +516,7 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         if(action=="connect") {
             castLink?.stop(); val serial=castSerial.incrementAndGet(); val wait=CompletableDeferred<Boolean>()
             castP2pPhase = "connecting"; castP2pReason = "正在连接车机 Wi-Fi…"
-            appendCastLog("开始连接车机 Wi-Fi（车型预设：" + model + "）")
+            appendCastLog("开始连接极核车机 Wi-Fi Direct")
             mutable.update { it.copy(cast = buildCastSnapshot(home)) }
             val link=CastP2pLink(context,object:CastP2pLink.Callback {
                 override fun onPhase(phase:String,reason:String) {
@@ -533,21 +552,15 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         return try {
             withTimeout(10_000) { while(!CastService.isProjectionReady(receipt)) { check(current(identity));delay(50) } }
             check(current(identity))
-            val effectiveTier = if (tier == "auto") {
-                when (model) {
-                    "ZEEHO_AE4I", "ZEEHO_AE6", "ZEEHO_AE3" -> CastTiers.PERFORMANCE
-                    "ZEEHO_SEPLUS", "ZEEHO_AE2" -> CastTiers.COMPATIBILITY
-                    else -> CastTiers.DEFAULT_TIER
-                }
-            } else tier
+            // Auto is model-independent: the receiver supplies its actual capture dimensions in command 16.
+            val effectiveTier = if (tier == "auto") CastTiers.DEFAULT_TIER else tier
             val options=JSONObject()
                 .put("profile", profile.toJson())
                 .put("requireConnectedTarget", wifiReady)
                 .put("captureSource", "screen")
                 .put("frameFormat", "traditional")
                 .put("tier", effectiveTier)
-                .put("vehicleModelPreset", model)
-            appendCastLog("启动车机投屏（车型：" + model + " · 档位：" + effectiveTier + "）")
+            appendCastLog("启动车机投屏（档位：" + effectiveTier + "）")
             val started=CastService.startSession(context,options.toString()) { current(identity) && NativeStore.receiptState(frame)==1 }
             if(started) { castOwner=identity;castLink?.detachConnectedWifi();castLink=null }
             mutable.update { it.copy(cast = buildCastSnapshot(home)) }; started

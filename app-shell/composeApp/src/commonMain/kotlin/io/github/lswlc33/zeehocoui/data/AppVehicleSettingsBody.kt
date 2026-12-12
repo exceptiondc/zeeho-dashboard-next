@@ -9,19 +9,29 @@ internal object AppVehicleSettingsBody {
     fun validate(action: String, input: JsonObject?, vin: String, state: AppState): JsonObject {
         val body = input ?: fail("SETTING_BODY_INVALID")
         val safe = StrictJson.parse(body.toString(), 64 * 1024) as? JsonObject ?: fail("SETTING_BODY_INVALID")
-        val before = state.responses["vehicle_set_info"]?.takeIf { it.ok }?.data as? JsonObject
+        val infoReply = state.responses["vehicle_set_info"]?.takeIf { it.ok && !it.auth && !it.retained && !it.stale }
+        val before = infoReply?.data as? JsonObject
             ?: fail("SETTING_READ_REQUIRED")
-        val powers = CouiVehicleSettingResolver.parseChargePowerOptions(
-            state.responses["charge_power_options"]?.takeIf { it.ok }?.data)
-        val reported = state.responses["vehicle_set_items"]?.takeIf { it.ok }?.data
+        val powersReply = state.responses["charge_power_options"]?.takeIf { it.ok && !it.auth && !it.retained && !it.stale && it.data != null }
+        val powers = CouiVehicleSettingResolver.parseChargePowerOptions(powersReply?.data)
+        val itemsReply = state.responses["vehicle_set_items"]
+        val itemsLive = itemsReply == null || (itemsReply.ok && !itemsReply.auth && !itemsReply.retained && !itemsReply.stale)
+        val reported = itemsReply?.takeIf { it.ok && !it.auth && !it.retained && !it.stale }?.data
         val capabilityRows = when (reported) {
             is JsonArray -> reported
             is JsonObject -> reported["data"] as? JsonArray
             else -> null
         }
-        val snapshot = VehicleSettingsSnapshot(values = before, powers = powers,
-            battery = state.responses["battery_info"]?.takeIf { it.ok }?.data as? JsonObject,
-            capabilities = capabilityRows.orEmpty().mapNotNull { it as? JsonObject }, speedReadValid = true)
+        val snapshot = VehicleSettingsSnapshot(
+            values = before,
+            powers = powers,
+            battery = state.responses["battery_info"]?.takeIf { it.ok && !it.auth }?.data as? JsonObject,
+            capabilities = capabilityRows.orEmpty().mapNotNull { it as? JsonObject },
+            speedReadValid = true,
+            itemsFreshness = if (itemsLive) VehicleSettingsFreshness.Live else VehicleSettingsFreshness.Retained,
+            infoFreshness = VehicleSettingsFreshness.Live,
+            powersFreshness = if (powersReply != null) VehicleSettingsFreshness.Live else VehicleSettingsFreshness.Unknown,
+        )
         val context = VehicleSettingsContext(model = appVehicleSettingsModel(state),
             shared = state.vehicle?.shared == true, hasVehicle = state.vehicle != null)
         for (original in CouiVehicleSettingCatalog.settings) {

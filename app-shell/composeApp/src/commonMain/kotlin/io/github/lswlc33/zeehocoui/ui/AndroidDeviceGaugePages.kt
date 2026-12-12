@@ -3,6 +3,7 @@ package io.github.lswlc33.zeehocoui.ui
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import io.github.suqi8.coui.kmp.utils.CouiHapticEffect
@@ -134,15 +136,21 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
     val effectivePowerW = power ?: host.external.power?.takeIf { it.isFinite() }
     val boostState = rememberDeviceGaugeBoostState(effectivePowerW, boostThresholdW, boostStyle)
     val values = listOf(androidDeviceNumber(metric("socPercent"), 0, "%"), androidDeviceNumber(metric("tempC"), 1, "°C"),
-        stringResource(when (metric("modeRaw")?.toInt()) {
-            51 -> Res.string.device_wiring_mode_assist
-            3 -> Res.string.device_wiring_mode_eco
-            15, 35 -> Res.string.device_wiring_mode_street
-            19 -> Res.string.device_wiring_mode_sport
-            32 -> Res.string.device_wiring_mode_hold
-            34 -> Res.string.device_wiring_mode_park
-            else -> Res.string.device_wiring_unknown
-        }), androidDeviceNumber(metric("voltageV"), 1, "V"), androidDeviceNumber(current, 1, "A"), androidDeviceNumber(power, 0, "W"))
+        when (metric("modeRaw")?.toInt()) {
+            51 -> stringResource(Res.string.device_wiring_mode_assist)
+            3 -> stringResource(Res.string.device_wiring_mode_eco)
+            15, 35 -> stringResource(Res.string.device_wiring_mode_street)
+            19 -> stringResource(Res.string.device_wiring_mode_sport)
+            2 -> "P " + stringResource(Res.string.device_wiring_mode_eco)
+            18 -> "P " + stringResource(Res.string.device_wiring_mode_sport)
+            34 -> "P " + stringResource(Res.string.device_wiring_mode_street)
+            50 -> "P " + stringResource(Res.string.device_wiring_mode_assist)
+            0 -> "H " + stringResource(Res.string.device_wiring_mode_eco)
+            16 -> "H " + stringResource(Res.string.device_wiring_mode_sport)
+            32 -> "H " + stringResource(Res.string.device_wiring_mode_street)
+            48 -> "H " + stringResource(Res.string.device_wiring_mode_assist)
+            else -> stringResource(Res.string.device_wiring_unknown)
+        }, androidDeviceNumber(metric("voltageV"), 1, "V"), androidDeviceNumber(current, 1, "A"), androidDeviceNumber(power, 0, "W"))
     Box(modifier.fillMaxSize()) {
     CouiPage(title = stringResource(Res.string.device_parity_cg_title), onBack = onBack, modifier = Modifier.fillMaxSize(),
         wide = isWideWindow(), snackbarHostState = feedback.snackbar,
@@ -224,15 +232,19 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
             }
         }
         item("metrics") {
+            val modeRawText = metric("modeRaw")?.let { androidDeviceNumber(it, 0) } ?: unknown
             val labels = listOf(stringResource(Res.string.device_parity_cg_soc), stringResource(Res.string.device_parity_cg_temperature),
                 stringResource(Res.string.device_parity_cg_mode), stringResource(Res.string.device_parity_cg_voltage),
                 stringResource(Res.string.device_parity_cg_current_calculated), stringResource(Res.string.device_parity_cg_power_calculated))
-            val rows = labels.zip(values).chunked(3)
+            val rawValues = listOf<String?>(null, null, modeRawText, null, null, null)
+            val rows = labels.indices.map { i -> Triple(labels[i], values[i], rawValues[i]) }.chunked(3)
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), cornerRadius = 18.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
                     rows.forEachIndexed { idx, row ->
                         Row(Modifier.fillMaxWidth()) {
-                            row.forEach { (label, value) -> DeviceGaugeTile(label, value, Modifier.weight(1f)) }
+                            row.forEach { (label, value, raw) ->
+                                DeviceGaugeTile(label, value, Modifier.weight(1f), rawValue = raw)
+                            }
                         }
                         if (idx < rows.lastIndex) {
                             HorizontalDivider(
@@ -510,14 +522,28 @@ private fun DeviceGaugeSpeedDial(
  */
 @Composable
 
-private fun DeviceGaugeTile(label: String, value: String, modifier: Modifier = Modifier) {
+private fun DeviceGaugeTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    rawValue: String? = null,
+) {
+    var rawHeld by remember(label) { mutableStateOf(false) }
+    val gesture = if (rawValue == null) Modifier else Modifier.pointerInput(label) {
+        detectTapGestures(
+            onLongPress = { rawHeld = true },
+            onPress = {
+                try { tryAwaitRelease() } finally { rawHeld = false }
+            },
+        )
+    }
     Column(
-        modifier = modifier.padding(horizontal = 4.dp, vertical = 11.dp),
+        modifier = modifier.then(gesture).padding(horizontal = 4.dp, vertical = 11.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Text(
-            text = label,
+            text = if (rawHeld) stringResource(Res.string.device_parity_cg_raw_value) else label,
             style = COUITheme.textStyles.bodyS,
             color = COUITheme.colorScheme.labelSecondary,
             textAlign = TextAlign.Center,
@@ -525,7 +551,7 @@ private fun DeviceGaugeTile(label: String, value: String, modifier: Modifier = M
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = value,
+            text = if (rawHeld) rawValue ?: value else value,
             style = COUITheme.textStyles.bodyM.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
             color = COUITheme.colorScheme.labelPrimary,
             textAlign = TextAlign.Center,

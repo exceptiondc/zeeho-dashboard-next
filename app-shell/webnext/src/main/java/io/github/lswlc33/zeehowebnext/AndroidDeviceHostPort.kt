@@ -405,8 +405,8 @@ private class AndroidDeviceHostSession(
                         telemetryDevice = value.telemetryDevice?.let { DeviceExternalDevice(it.id, it.name, DeviceExternalFamily.valueOf(it.family.name)) },
                         connection = value.connection.name, vehicleAvailable = value.vehicleAvailable, bluetoothSupported = value.bluetoothSupported,
                         locationRequired = Build.VERSION.SDK_INT < 31, stale = value.stale,
-                        lastDataAtMs = value.lastDataAtMs, lastDataLabel = if (value.lastDataAtMs > 0) java.text.DateFormat.getDateTimeInstance(
-                            java.text.DateFormat.SHORT, java.text.DateFormat.MEDIUM).format(java.util.Date(value.lastDataAtMs)) else "")) }
+                        lastDataAtMs = value.lastDataAtMs, lastDataLabel = if (value.lastDataAtMs > 0) java.text.SimpleDateFormat(
+                            "HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(value.lastDataAtMs)) else "")) }
                 }
             }
         }
