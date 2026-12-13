@@ -147,9 +147,9 @@ internal fun AndroidMediaWallpaperDetailPage(wallpaperId:String,state:AppState,o
         }
     }
     val row=detail
-    val titleText=row?.let(::mediaName)?.ifBlank { null } ?: stringResource(Res.string.media_cw_title)
+    val titleText=row?.let(::mediaName)?.ifBlank { null } ?: stringResource(Res.string.media_cw_unnamed)
     AndroidMediaFloatingPage(
-        title=titleText,
+        title="壁纸预览",
         modifier=modifier,
         onBack=onBack,
         floatingToolbar={
@@ -215,7 +215,7 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
     }
     DisposableEffect(session) { onDispose { session.host.cancel() } }
     val row=detail
-    AndroidMediaFloatingPage(title=stringResource(Res.string.media_host_apply),modifier=modifier,onBack=onBack,overlays={ AndroidMediaSessionOverlays(session) },snackbarHostState=session.snackbar) {
+    AndroidMediaFloatingPage(title="应用壁纸",modifier=modifier,onBack=onBack,overlays={ AndroidMediaSessionOverlays(session) },snackbarHostState=session.snackbar) {
         if(row==null) {
             item("loading") { if(!loaded || session.busy) LoadingPlaceholder(height=200.dp) else AndroidMediaCard { item { BasicComponent(title=stringResource(Res.string.media_cw_empty),onClick=onBack) } } }
         } else {

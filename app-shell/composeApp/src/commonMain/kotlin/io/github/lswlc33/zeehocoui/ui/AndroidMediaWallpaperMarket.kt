@@ -158,9 +158,9 @@ internal fun AndroidMediaWallpaperMarketDetailPage(wallpaperId:String,state:AppS
         }
     }
     val row=detail
-    val titleText=row?.let(::mediaName)?.ifBlank { null } ?: stringResource(Res.string.media_cw_tab_market)
+    val titleText=row?.let(::mediaName)?.ifBlank { null } ?: stringResource(Res.string.media_cw_unnamed)
     AndroidMediaFloatingPage(
-        title=titleText,
+        title="壁纸预览",
         modifier=modifier,
         onBack=onBack,
         floatingToolbar={
