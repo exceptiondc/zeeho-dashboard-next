@@ -19,8 +19,8 @@ concurrency:
 jobs:
   build-ios:
     name: Release iphoneos (unsigned)
-    # Pin the documented Intel pool; ARM hosted capacity repeatedly failed before allocating a runner.
-    runs-on: macos-15-intel
+    # Use Apple Silicon (M-series) runner for faster Kotlin/Native arm64 linking & Xcode builds.
+    runs-on: macos-15
     timeout-minutes: 90
     env:
       # Compose UIKit native code references iOS 26 SDK symbols.
