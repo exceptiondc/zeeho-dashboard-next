@@ -78,6 +78,11 @@ internal fun mediaWallpaperAreas(detail:JsonObject):List<JsonObject> {
 internal fun mediaWallpaperThumbnail(row:JsonObject):String = row.text("thumbUrl","thumbnailUrl","coverUrl","imageUrl","thumb_url").ifBlank {
     mediaWallpaperAreas(row).firstOrNull { it.text("type","areaType")=="2" }?.text("url","subjectUrl").orEmpty()
 }
+internal fun mediaWallpaperMainUrl(row:JsonObject):String =
+    mediaWallpaperAreas(row).firstOrNull { it.text("type","areaType")=="2" }?.text("url","subjectUrl").orEmpty()
+        .ifBlank { mediaWallpaperThumbnail(row) }
+internal fun mediaWallpaperSpeedUrl(row:JsonObject):String =
+    mediaWallpaperAreas(row).firstOrNull { it.text("type","areaType")=="1" }?.text("url","subjectUrl").orEmpty()
 internal suspend fun AndroidMediaSession.waitWallpaper(spec:JsonObject,stage:String):JsonObject = withTimeout(120_000) {
     val captured=checkNotNull(identity)
     while(true) {

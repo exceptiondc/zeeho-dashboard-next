@@ -47,6 +47,22 @@ internal fun androidMediaMarketPreview(row:JsonObject):String {
     return marketAssetUrl(raw)
 }
 
+internal fun androidMediaMarketMainPreview(row:JsonObject):String {
+    val previews=row["previews"] as? JsonObject;val images=row["images"] as? JsonObject
+    val raw=previews?.text("main").orEmpty().ifBlank { images?.text("main").orEmpty() }
+        .ifBlank { row.text("preview") }.ifBlank { row.text("thumbnail") }
+        .ifBlank { mediaWallpaperMainUrl(row) }
+    return marketAssetUrl(raw)
+}
+
+internal fun androidMediaMarketSpeedPreview(row:JsonObject):String {
+    val previews=row["previews"] as? JsonObject;val images=row["images"] as? JsonObject
+    val raw=previews?.text("speed").orEmpty().ifBlank { images?.text("speed").orEmpty() }
+        .ifBlank { row.text("speedPreview","speed_preview") }
+        .ifBlank { mediaWallpaperSpeedUrl(row) }
+    return if(raw.isBlank()) "" else marketAssetUrl(raw)
+}
+
 internal fun androidMediaMarketCount(row:JsonObject,key:String):String {
     val number=(row[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content?.toLongOrNull()
         ?.takeIf { it in 0L..9_999_999_999L } ?: return "\u2014"
@@ -163,16 +179,18 @@ internal fun AndroidMediaWallpaperMarketDetailPage(wallpaperId:String,state:AppS
             val authorText=row.text("author_name","authorName")
             val favCount=androidMediaMarketCount(row,"favorites_count")
             val disCount=androidMediaMarketCount(row,"dislikes_count")
-            item("preview") {
+            item("gallery") {
+                AndroidMediaWallpaperPreviewGallery(
+                    session = session,
+                    mainUrl = androidMediaMarketMainPreview(row),
+                    speedUrl = androidMediaMarketSpeedPreview(row),
+                    canvas = canvas,
+                    title = titleText,
+                )
+            }
+            item("meta") {
                 Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),insideMargin=PaddingValues(0.dp)) {
                     Column(Modifier.fillMaxWidth()) {
-                        AndroidMediaRemoteImage(
-                            session,
-                            androidMediaMarketPreview(row),
-                            titleText,
-                            Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(topStart=CardDefaults.CornerRadius,topEnd=CardDefaults.CornerRadius)),
-                            contentScale=ContentScale.Crop,
-                        )
                         Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                             Text(titleText,style=COUITheme.textStyles.bodyL,color=COUITheme.colorScheme.labelPrimary,maxLines=2,overflow=TextOverflow.Ellipsis)
                             if(authorText.isNotBlank()) Text(authorText,style=COUITheme.textStyles.bodyS,color=COUITheme.colorScheme.labelSecondary,maxLines=1,overflow=TextOverflow.Ellipsis)

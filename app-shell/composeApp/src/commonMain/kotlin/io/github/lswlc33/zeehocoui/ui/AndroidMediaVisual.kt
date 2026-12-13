@@ -173,23 +173,23 @@ internal fun AndroidMediaWallpaperDetailPage(wallpaperId:String,state:AppState,o
         if(row==null) {
             item("loading") { if(!loaded || session.busy) LoadingPlaceholder(height=200.dp) else AndroidMediaCard { item { BasicComponent(title=stringResource(Res.string.media_cw_empty),onClick=onBack) } } }
         } else {
-            item("detail") {
-                Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),insideMargin=PaddingValues(0.dp)) {
-                    Column(Modifier.fillMaxWidth()) {
-                        AndroidMediaRemoteImage(
-                            session,
-                            mediaWallpaperThumbnail(row),
-                            titleText,
-                            Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(topStart=CardDefaults.CornerRadius,topEnd=CardDefaults.CornerRadius)),
-                            contentScale=ContentScale.Crop,
-                        )
-                        Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                            Text(titleText,style=COUITheme.textStyles.bodyL,color=COUITheme.colorScheme.labelPrimary,maxLines=2,overflow=TextOverflow.Ellipsis)
-                            val reason=row.text("reason")
-                            if(reason.isNotBlank()) Text(reason,style=COUITheme.textStyles.bodyS,color=COUITheme.colorScheme.labelSecondary)
-                        }
+            val reason=row.text("reason")
+            item("detail_header") {
+                Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Text(titleText,style=COUITheme.textStyles.bodyL,color=COUITheme.colorScheme.labelPrimary,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        if(reason.isNotBlank()) Text(reason,style=COUITheme.textStyles.bodyS,color=COUITheme.colorScheme.labelSecondary)
                     }
                 }
+            }
+            item("detail_gallery") {
+                AndroidMediaWallpaperPreviewGallery(
+                    session = session,
+                    mainUrl = mediaWallpaperMainUrl(row),
+                    speedUrl = mediaWallpaperSpeedUrl(row),
+                    canvas = canvas,
+                    title = titleText,
+                )
             }
         }
     }
@@ -243,6 +243,82 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
                 item("send") { AndroidMediaAction(stringResource(Res.string.media_cwt_send),{ session.launch { offerWallpaperSend(review,mediaName(row)+"\n"+writeNote,checkNotNull(preparedSpec),mediaId(row).ifBlank { wallpaperId },manual) } },enabled=!session.busy && preparedSpec!=null) }
             }
             item("log") { AndroidMediaNote(snapshot.wallpaper.text("error","stage","status")) }
+        }
+    }
+}
+
+/** 壁纸预览三图展示：1. 组合展示（背景卡 + 速度卡叠加） 2. 背景卡 3. 速度卡 */
+@Composable
+internal fun AndroidMediaWallpaperPreviewGallery(
+    session: AndroidMediaSession,
+    mainUrl: String,
+    speedUrl: String,
+    canvas: AndroidMediaWallpaperCanvas?,
+    title: String,
+) {
+    val effectiveCanvas = canvas ?: AndroidMediaWallpaperCanvas(1024, 600)
+    val aspect = (effectiveCanvas.width.toFloat() / effectiveCanvas.height.toFloat()).coerceIn(1.2f, 2.4f)
+    val speed = effectiveCanvas.speed
+    val speedAspect = (speed.width / speed.height).toFloat().coerceIn(0.45f, 1.2f)
+
+    Column(Modifier.fillMaxWidth()) {
+        PreferenceCategory(title = "组合展示")
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), insideMargin = PaddingValues(0.dp)) {
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().aspectRatio(aspect)
+                    .clip(RoundedCornerShape(CardDefaults.CornerRadius))
+                    .background(COUITheme.colorScheme.surfaceContainerHighest),
+            ) {
+                AndroidMediaRemoteImage(session, mainUrl, title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (speedUrl.isNotBlank()) {
+                    val leftFraction = (speed.left / effectiveCanvas.width).toFloat().coerceIn(0f, 0.9f)
+                    val topFraction = (speed.top / effectiveCanvas.height).toFloat().coerceIn(0f, 0.9f)
+                    val widthFraction = (speed.width / effectiveCanvas.width).toFloat().coerceIn(0.1f, 1f)
+                    val heightFraction = (speed.height / effectiveCanvas.height).toFloat().coerceIn(0.1f, 1f)
+                    Box(
+                        Modifier
+                            .offset(x = maxWidth * leftFraction, y = maxHeight * topFraction)
+                            .size(width = maxWidth * widthFraction, height = maxHeight * heightFraction)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
+                    ) {
+                        AndroidMediaRemoteImage(session, speedUrl, "$title · 速度卡", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                }
+            }
+        }
+
+        PreferenceCategory(title = "背景卡")
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), insideMargin = PaddingValues(0.dp)) {
+            AndroidMediaRemoteImage(
+                session,
+                mainUrl,
+                "$title · 背景卡",
+                Modifier.fillMaxWidth().aspectRatio(aspect).clip(RoundedCornerShape(CardDefaults.CornerRadius)),
+                contentScale = ContentScale.Crop,
+            )
+        }
+
+        PreferenceCategory(title = "速度卡")
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), insideMargin = PaddingValues(0.dp)) {
+            if (speedUrl.isNotBlank()) {
+                Box(
+                    Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AndroidMediaRemoteImage(
+                        session,
+                        speedUrl,
+                        "$title · 速度卡",
+                        Modifier.width(180.dp).aspectRatio(speedAspect).clip(RoundedCornerShape(16.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+            } else {
+                Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+                    Text("无独立速度卡", style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary)
+                }
+            }
         }
     }
 }
