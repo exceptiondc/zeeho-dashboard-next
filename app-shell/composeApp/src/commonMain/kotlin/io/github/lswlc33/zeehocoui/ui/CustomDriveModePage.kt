@@ -233,7 +233,7 @@ internal fun CustomDriveModePage(
         }
     }
 
-    val readOnly = isPreview || (snapshot?.shared == true) || snapshot?.readReady != true
+    val readOnly = isPreview || snapshot?.readReady != true
     val modesReady = isPreview || snapshot?.readReady == true
     val capabilities = snapshot?.capabilities ?: Capabilities(
         hasItemsEvidence = true,
@@ -528,12 +528,6 @@ internal fun CustomDriveModePage(
             item(key = "readonly-tip") {
                 Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
                     CdmInfoBanner(text = stringResource(Res.string.cdm_readonly_banner))
-                }
-            }
-        } else if (snapshot?.shared == true) {
-            item(key = "shared-tip") {
-                Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-                    CdmInfoBanner(text = stringResource(Res.string.cdm_shared_banner))
                 }
             }
         }
@@ -1252,7 +1246,7 @@ internal fun CustomDriveModeDetailRoutePage(
         if (!isPreview) snapshot = loadSnapshot()
     }
 
-    val readOnly = isPreview || (snapshot?.shared == true) || snapshot?.readReady != true
+    val readOnly = isPreview || snapshot?.readReady != true
     val modesReady = isPreview || snapshot?.readReady == true
     val capabilities = snapshot?.capabilities ?: Capabilities(
         hasItemsEvidence = true,
