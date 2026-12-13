@@ -9,6 +9,8 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.readRawBytes
 import io.github.lswlc33.zeehocoui.data.AppRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Image as SkiaImage
 import platform.Foundation.NSUserDefaults
@@ -27,6 +29,7 @@ public class IosMallHostPort(
 ) : MallHostPort {
     private val defaults = NSUserDefaults.standardUserDefaults
     private val cache = LinkedHashMap<String, ImageBitmap>()
+    private val cacheMutex = Mutex()
     private val maxCacheEntries = 12
     private val maxImageBytes = 8 * 1024 * 1024
 
@@ -58,7 +61,7 @@ public class IosMallHostPort(
     override suspend fun image(url: String): ImageBitmap? {
         val trimmed = url.trim()
         if (!trimmed.startsWith("https://", ignoreCase = true) || trimmed.length > 2048) return null
-        synchronized(cache) { cache[trimmed] }?.let { return it }
+        cacheMutex.withLock { cache[trimmed] }?.let { return it }
         val bytes = try {
             withContext(Dispatchers.Default) {
                 val response = client.get(trimmed)
@@ -71,7 +74,7 @@ public class IosMallHostPort(
             null
         } ?: return null
         val bitmap = runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull() ?: return null
-        synchronized(cache) {
+        cacheMutex.withLock {
             if (cache.size >= maxCacheEntries) cache.keys.firstOrNull()?.let(cache::remove)
             cache[trimmed] = bitmap
         }
