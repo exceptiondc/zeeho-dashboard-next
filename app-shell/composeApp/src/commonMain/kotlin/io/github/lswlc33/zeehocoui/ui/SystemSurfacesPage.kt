@@ -57,13 +57,13 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
     var consentEpoch by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var themeSheetOpen by remember { mutableStateOf(false) }
     var editingSlot by remember { mutableStateOf<Int?>(null) }
-    var editingCharging by remember { mutableStateOf(false) }
+    var statsCharging by remember { mutableStateOf(false) }
     var compactSheet by remember { mutableStateOf("") }
 
     val busy = task.busy || state.busy
     val canShare = app.accountsLoaded && app.vehicle != null && state.supported
     val displayedStats = remember(state.stats) { visibleWidgetStats(state.stats) }
-    val displayedChargingStats = remember(state.chargingStats) { visibleWidgetStats(state.chargingStats) }
+    val displayedChargingStats = remember(state.chargingStats) { visibleChargingStats(state.chargingStats) }
     val compactOptions = remember { listOf("soc","range","voltage","current","power","total","today","last","duration",
         "tireFront","tireRear","tireTempFront","tireTempRear","integral","unread")
         .mapNotNull { key -> widgetStatOptions.firstOrNull { it.first == key }?.let { key to it.second } } }
@@ -232,7 +232,8 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                 onDismiss = { editingSlot = null },
             ) {
                 if (slot != null) {
-                    val currentKey = displayedStats.getOrElse(slot) { widgetStatOptions.first().first }
+                    val sheetStats = if (statsCharging) displayedChargingStats else displayedStats
+                    val currentKey = sheetStats.getOrElse(slot) { widgetStatOptions.first().first }
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -243,7 +244,10 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                         widgetStatOptions.forEachIndexed { idx, (key, labelRes) ->
                             val choose = {
                                 editingSlot = null
-                                if (!busy) presentation(stats = replaceWidgetStat(displayedStats, slot, key))
+                                if (!busy) {
+                                    val next = replaceWidgetStat(sheetStats, slot, key)
+                                    if (statsCharging) presentation(chargingStats = next) else presentation(stats = next)
+                                }
                             }
                             BasicComponent(
                                 title = stringResource(labelRes),
@@ -497,14 +501,24 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                         onCheckedChange = { presentation(hidden = !it) },
                     )
                 }
+                item {
+                    SwitchPreference(
+                        title = stringResource(Res.string.widget_stats_charging),
+                        summary = stringResource(Res.string.widget_stats_charging_hint),
+                        checked = statsCharging,
+                        enabled = !busy && state.enabled,
+                        onCheckedChange = { statsCharging = it },
+                    )
+                }
+                val activeStats = if (statsCharging) displayedChargingStats else displayedStats
                 if (state.enabled && !state.statsHidden) {
                     repeat(6) { slotIndex ->
-                        val fieldKey = displayedStats.getOrElse(slotIndex) { widgetStatOptions.first().first }
+                        val fieldKey = activeStats.getOrElse(slotIndex) { widgetStatOptions.first().first }
                         val fieldLabel = widgetStatOptions.firstOrNull { it.first == fieldKey }?.second
                             ?: Res.string.widget_stat_total
                         item {
                             ArrowPreference(
-                                title = stringResource(Res.string.widget_slot, slotIndex + 1),
+                                title = stringResource(widgetSlotLabels[slotIndex]),
                                 enabled = !busy,
                                 endActions = { SurfaceTrailingText(stringResource(fieldLabel)) },
                                 onClick = { editingSlot = slotIndex },
@@ -526,6 +540,11 @@ private fun SurfaceTrailingText(text: String, error: Boolean = false) {
         color = if (error) COUITheme.colorScheme.error else COUITheme.colorScheme.labelTertiary,
     )
 }
+
+private val widgetSlotLabels = listOf(
+    Res.string.widget_slot_tl, Res.string.widget_slot_tm, Res.string.widget_slot_tr,
+    Res.string.widget_slot_bl, Res.string.widget_slot_bm, Res.string.widget_slot_br,
+)
 
 private val widgetStatOptions = listOf(
     "today" to Res.string.widget_stat_today,
@@ -556,6 +575,12 @@ internal fun visibleWidgetStats(stats: List<String>): List<String> {
 }
 
 /** Selecting an occupied field swaps slots, keeping the native unique-field contract. */
+internal fun visibleChargingStats(stats: List<String>): List<String> {
+    val allowed = widgetStatOptions.map { it.first }
+    val defaults = listOf("voltage", "current", "power", "soc", "range", "total")
+    return (stats.filter { it in allowed } + defaults + allowed).distinct().take(6)
+}
+
 internal fun replaceWidgetStat(stats: List<String>, slot: Int, selected: String): List<String> {
     require(slot in 0..5 && widgetStatOptions.any { it.first == selected })
     val result = visibleWidgetStats(stats).toMutableList()

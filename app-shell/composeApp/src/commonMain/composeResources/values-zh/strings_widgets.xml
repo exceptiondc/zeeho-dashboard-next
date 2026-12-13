@@ -92,4 +92,13 @@
     <string name="widget_location_auth_when_in_use">仅使用期间（建议改为始终）</string>
     <string name="widget_location_auth_denied">已拒绝（点击前往设置）</string>
     <string name="widget_location_auth_unset">尚未授权</string>
+    <string name="widget_slot_hint">中号（4×2）只使用前两格；大号（4×4）使用全部六格。</string>
+    <string name="widget_slot_tl">上左</string>
+    <string name="widget_slot_tm">上中</string>
+    <string name="widget_slot_tr">上右</string>
+    <string name="widget_slot_bl">下左</string>
+    <string name="widget_slot_bm">下中</string>
+    <string name="widget_slot_br">下右</string>
+    <string name="widget_stats_charging">充电时使用独立统计项</string>
+    <string name="widget_stats_charging_hint">默认沿用日常统计；打开后可单独选择充电时显示的六格指标。</string>
 </resources>

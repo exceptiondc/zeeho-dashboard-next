@@ -316,11 +316,19 @@ enum ZeehoWidgetReader {
         if let owner = owner, let value = snapshot, value.owner == owner { currentSnapshot = value }
         else { currentSnapshot = nil }
         let projected = SystemSnapshotStore.applyingDualDisplay(currentSnapshot)
+        // 充电时优先用独立的充电统计集；未配置则回落到日常集合（不猜指标）。
+        let charging = projected?.vehicle?.visibleCharging(at: date) == true
+        let preferredStats: [WidgetStatField]
+        if charging, let chargingStats = settings?.chargingStats, !chargingStats.isEmpty {
+            preferredStats = chargingStats
+        } else {
+            preferredStats = settings?.stats ?? []
+        }
         return ZeehoVehicleEntry(date: date, snapshot: projected, requiresRefresh: false,
             showName: showName ?? settings?.showName ?? true,
             showTime: showTime ?? settings?.showTime ?? true,
             darkMode: settings?.darkMode ?? -1,
-            stats: settings?.stats ?? [], statsHidden: settings?.statsHidden ?? false, origin: origin)
+            stats: preferredStats, statsHidden: settings?.statsHidden ?? false, origin: origin)
     }
 
     private static func readSnapshot(at date: Date, vehicleID: String?) -> SystemSnapshot? {

@@ -92,4 +92,13 @@
     <string name="widget_location_auth_when_in_use">While Using (Always recommended)</string>
     <string name="widget_location_auth_denied">Denied (tap to open Settings)</string>
     <string name="widget_location_auth_unset">Not Determined</string>
+    <string name="widget_slot_hint">Medium (4×2) uses the first two slots; large (4×4) uses all six.</string>
+    <string name="widget_slot_tl">Top left</string>
+    <string name="widget_slot_tm">Top middle</string>
+    <string name="widget_slot_tr">Top right</string>
+    <string name="widget_slot_bl">Bottom left</string>
+    <string name="widget_slot_bm">Bottom middle</string>
+    <string name="widget_slot_br">Bottom right</string>
+    <string name="widget_stats_charging">Separate charging statistics</string>
+    <string name="widget_stats_charging_hint">Off reuses the daily set; on lets charging pick its own six fields.</string>
 </resources>
