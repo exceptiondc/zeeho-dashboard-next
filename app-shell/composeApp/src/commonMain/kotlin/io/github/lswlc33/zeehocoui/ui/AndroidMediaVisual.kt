@@ -241,7 +241,7 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
             Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),insideMargin=PaddingValues(0.dp)) {
                 BoxWithConstraints(
                     Modifier.fillMaxWidth().aspectRatio(aspect)
-                        .clip(RoundedCornerShape(CardDefaults.CornerRadius))
+                        
                         .background(COUITheme.colorScheme.surfaceContainerHighest),
                 ) {
                     if (main.source != null) {
@@ -510,7 +510,7 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
                     Column(Modifier.fillMaxWidth()) {
                         BoxWithConstraints(
                             Modifier.fillMaxWidth().aspectRatio(aspect)
-                                .clip(RoundedCornerShape(topStart=CardDefaults.CornerRadius,topEnd=CardDefaults.CornerRadius))
+                                
                                 .background(COUITheme.colorScheme.surfaceContainerHighest),
                         ) {
                             AndroidMediaRemoteImage(session,mainUrl,titleText,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
@@ -701,7 +701,7 @@ internal fun AndroidMediaWallpaperPreviewGallery(
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), insideMargin = PaddingValues(0.dp)) {
             BoxWithConstraints(
                 Modifier.fillMaxWidth().aspectRatio(aspect)
-                    .clip(RoundedCornerShape(CardDefaults.CornerRadius))
+                    
                     .background(COUITheme.colorScheme.surfaceContainerHighest),
             ) {
                 AndroidMediaRemoteImage(session, mainUrl, title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -766,7 +766,7 @@ internal fun AndroidMediaWallpaperPreviewGallery(
                 session,
                 mainUrl,
                 "$title · 背景卡",
-                Modifier.fillMaxWidth().aspectRatio(aspect).clip(RoundedCornerShape(CardDefaults.CornerRadius)),
+                Modifier.fillMaxWidth().aspectRatio(aspect),
                 contentScale = ContentScale.Crop,
             )
         }
@@ -775,7 +775,7 @@ internal fun AndroidMediaWallpaperPreviewGallery(
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), insideMargin = PaddingValues(0.dp)) {
             BoxWithConstraints(
                 Modifier.fillMaxWidth().aspectRatio(aspect)
-                    .clip(RoundedCornerShape(CardDefaults.CornerRadius))
+                    
                     .background(COUITheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
@@ -823,8 +823,7 @@ internal fun AndroidMediaWallpaperGridTile(
         Column(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val previewHeight=AndroidMediaWallpaperGridDefaults.PreviewHeight
-                Box(Modifier.fillMaxWidth().height(previewHeight)
-                    .clip(RoundedCornerShape(topStart=CardDefaults.CornerRadius,topEnd=CardDefaults.CornerRadius))) {
+                Box(Modifier.fillMaxWidth().height(previewHeight)) {
                     if (solidBlackPreview) {
                         Box(Modifier.fillMaxSize().background(Color.Black))
                     } else {
@@ -914,7 +913,7 @@ internal fun AndroidMediaWallpaperExperimentalPage(state:AppState,onBack:()->Uni
             Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),insideMargin=PaddingValues(0.dp)) {
                 BoxWithConstraints(
                     Modifier.fillMaxWidth().aspectRatio(aspect)
-                        .clip(RoundedCornerShape(CardDefaults.CornerRadius))
+                        
                         .background(COUITheme.colorScheme.surfaceContainerHighest),
                 ) {
                     if (main.source != null) {
