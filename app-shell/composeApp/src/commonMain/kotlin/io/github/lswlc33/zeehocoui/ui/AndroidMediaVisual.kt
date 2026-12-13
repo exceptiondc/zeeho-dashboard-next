@@ -20,7 +20,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import kotlin.math.abs
@@ -275,14 +277,51 @@ internal fun AndroidMediaWallpaperPreviewGallery(
                     val topFraction = (speed.top / effectiveCanvas.height).toFloat().coerceIn(0f, 0.9f)
                     val widthFraction = (speed.width / effectiveCanvas.width).toFloat().coerceIn(0.1f, 1f)
                     val heightFraction = (speed.height / effectiveCanvas.height).toFloat().coerceIn(0.1f, 1f)
+                    val cardShape = RoundedCornerShape(14.dp)
+                    // 模拟实车仪表背衬叠卡：后置同尺寸速度卡倾斜 15° 并叠加 STREET 青绿滤镜
                     Box(
                         Modifier
                             .offset(x = maxWidth * leftFraction, y = maxHeight * topFraction)
                             .size(width = maxWidth * widthFraction, height = maxHeight * heightFraction)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
+                            .graphicsLayer {
+                                rotationZ = 15f
+                                scaleX = 0.98f
+                                scaleY = 0.98f
+                            }
+                            .clip(cardShape),
+                    ) {
+                        AndroidMediaRemoteImage(session, speedUrl, "$title · 背衬卡", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0xFF00D6A3).copy(alpha = 0.52f),
+                                        Color(0xFF008F7A).copy(alpha = 0.42f),
+                                    ),
+                                ),
+                            ),
+                        )
+                    }
+                    // 前置正向速度卡（还原实车微光与暗角层次）
+                    Box(
+                        Modifier
+                            .offset(x = maxWidth * leftFraction, y = maxHeight * topFraction)
+                            .size(width = maxWidth * widthFraction, height = maxHeight * heightFraction)
+                            .clip(cardShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), cardShape),
                     ) {
                         AndroidMediaRemoteImage(session, speedUrl, "$title · 速度卡", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0xFF00E5B0).copy(alpha = 0.16f),
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.22f),
+                                    ),
+                                ),
+                            ),
+                        )
                     }
                 }
             }
