@@ -1,8 +1,10 @@
 package io.github.lswlc33.zeehocoui.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -12,6 +14,7 @@ import io.github.lswlc33.zeehocoui.platform.*
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.preference.*
+import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.ktor.http.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -140,13 +143,62 @@ internal fun AndroidMediaAssetPreview(asset:MediaAsset?,label:String,modifier:Mo
         image?.let { Image(it,label,modifier.fillMaxWidth().heightIn(max=300.dp),contentScale=ContentScale.Fit) }
     }
 }
+private object AndroidMediaImageCache {
+    private const val MAX_ENTRIES = 80
+    private val map = LinkedHashMap<String, ImageBitmap>()
+    fun get(url: String): ImageBitmap? {
+        if (url.isBlank()) return null
+        val hit = map.remove(url) ?: return null
+        map[url] = hit
+        return hit
+    }
+    fun put(url: String, bitmap: ImageBitmap) {
+        if (url.isBlank()) return
+        map.remove(url)
+        map[url] = bitmap
+        while (map.size > MAX_ENTRIES) {
+            val oldest = map.entries.firstOrNull()?.key ?: break
+            map.remove(oldest)
+        }
+    }
+}
+
 @Composable
 internal fun AndroidMediaRemoteImage(session:AndroidMediaSession,url:String,label:String,modifier:Modifier=Modifier,contentScale:ContentScale=ContentScale.Fit) {
-    key(session,url) { var image by remember { mutableStateOf<ImageBitmap?>(null) }
-        LaunchedEffect(url) { try { val cloud=session.publicCloud ?: return@LaunchedEffect;val safe=cloud.authorize(url) ?: return@LaunchedEffect
-            val bytes=cloud.asset(safe,8*1024*1024);session.requireCurrent();image=session.host.decodeImage(bytes)
-        } catch(cancelled:CancellationException) { throw cancelled } catch(_:Exception) {} }
-        image?.let { Image(it,label,modifier.fillMaxWidth().heightIn(max=360.dp),contentScale=contentScale) }
+    key(session,url) {
+        var image by remember(url) { mutableStateOf(AndroidMediaImageCache.get(url)) }
+        var loading by remember(url) { mutableStateOf(image == null && url.isNotBlank()) }
+        LaunchedEffect(url) {
+            if (image != null || url.isBlank()) { loading = false; return@LaunchedEffect }
+            loading = true
+            try {
+                val cloud = session.publicCloud ?: return@LaunchedEffect
+                val safe = cloud.authorize(url) ?: return@LaunchedEffect
+                val bytes = cloud.asset(safe, 8 * 1024 * 1024)
+                session.requireCurrent()
+                val decoded = session.host.decodeImage(bytes)
+                if (decoded != null) {
+                    AndroidMediaImageCache.put(url, decoded)
+                    image = decoded
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            } finally {
+                loading = false
+            }
+        }
+        Box(
+            modifier = modifier.background(COUITheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            val current = image
+            if (current != null) {
+                Image(current, label, Modifier.fillMaxSize(), contentScale = contentScale)
+            } else if (loading) {
+                CircularProgressIndicator(size = 20.dp)
+            }
+        }
     }
 }
 /** A prepared package is bound to one generation, including its confirmation callback. */

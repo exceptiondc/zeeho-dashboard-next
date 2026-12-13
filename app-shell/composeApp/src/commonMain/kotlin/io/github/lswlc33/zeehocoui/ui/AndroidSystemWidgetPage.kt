@@ -43,7 +43,6 @@ internal fun AndroidSystemWidgetsPage(state: AppState, onBack: () -> Unit, modif
     var previewJob by remember { mutableStateOf<Job?>(null) }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val sizes = listOf("1x1", "2x2", "4x2", "4x4")
-    val sizeLabels = listOf("1×1", "2×2", "4×2", "4×4")
     val widgets = session.data.systemRows("widgets")
     val instances = widgets.filter { it.systemLong("id") > 0L }
     val targetTabs = buildList {
@@ -247,24 +246,7 @@ internal fun AndroidSystemWidgetsPage(state: AppState, onBack: () -> Unit, modif
                 }
             }
         }
-        item("widget_wallpaper") {
-            PreferenceCategory(title = stringResource(Res.string.asp_cws_wallpaper))
-            AndroidSystemCard {
-                item { BasicComponent(
-                    title = stringResource(Res.string.feedback_widget_tips_wallpaper_title),
-                    summary = stringResource(Res.string.feedback_widget_tips_wallpaper_summary),
-                    endActions = { WidgetInfoTooltip(Res.string.feedback_widget_tips_wallpaper_help) },
-                ) }
-                item { ArrowPreference(title = stringResource(Res.string.asp_cws_system_wallpaper), onClick = { session.run("settings.wallpaper") }) }
-            }
-        }
-        item("widget_pin") {
-            PreferenceCategory(title = stringResource(Res.string.asp_cws_add))
-            AndroidSystemCard { sizes.forEachIndexed { index, pinSize -> item(key = pinSize) {
-                BasicComponent(title = stringResource(Res.string.asp_cws_add_size, sizeLabels[index]), summary = stringResource(Res.string.asp_cws_pin_hint), enabled = session.data.systemFlag("pinSupported") && ready,
-                    onClick = { session.run("widget.pin", systemArgs("size" to JsonPrimitive(pinSize))) })
-            } } }
-        }
+
         item("widget_reset") {
             AndroidSystemCard {
                 item {

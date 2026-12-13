@@ -70,34 +70,55 @@ private fun AndroidMediaMarketCounts(row:JsonObject) {
     }
 }
 
-internal fun LazyListScope.androidMediaWallpaperMarketItems(session:AndroidMediaSession,state:AppState,canvas:AndroidMediaWallpaperCanvas?) {
-    item("market-content") { AndroidMediaWallpaperMarketContent(session,state,canvas) }
+internal fun LazyListScope.androidMediaWallpaperMarketItems(
+    session:AndroidMediaSession,
+    state:AppState,
+    canvas:AndroidMediaWallpaperCanvas?,
+    selectedOverride:JsonObject?=null,
+    onSelectedChange:((JsonObject?)->Unit)?=null,
+) {
+    item("market-content") { AndroidMediaWallpaperMarketContent(session,state,canvas,selectedOverride,onSelectedChange) }
 }
 @Composable
-private fun AndroidMediaWallpaperMarketContent(session:AndroidMediaSession,state:AppState,canvas:AndroidMediaWallpaperCanvas?) {
-    var rows by remember(session) { mutableStateOf<List<JsonObject>>(emptyList()) };var selected by remember(session) { mutableStateOf<JsonObject?>(null) }
+private fun AndroidMediaWallpaperMarketContent(
+    session:AndroidMediaSession,
+    state:AppState,
+    canvas:AndroidMediaWallpaperCanvas?,
+    selectedOverride:JsonObject?=null,
+    onSelectedChange:((JsonObject?)->Unit)?=null,
+) {
+    var rows by remember(session) { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var localSelected by remember(session) { mutableStateOf<JsonObject?>(null) }
+    val selected = if (onSelectedChange != null) selectedOverride else localSelected
+    fun setSelected(value: JsonObject?) { if (onSelectedChange != null) onSelectedChange(value) else localSelected = value }
     var comments by remember(session) { mutableStateOf<List<JsonObject>>(emptyList()) };var comment by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(0) };var cursor by remember { mutableStateOf("") };var next by remember { mutableStateOf("") }
+    var marketLoaded by remember(session, filter) { mutableStateOf(false) }
     val review=stringResource(Res.string.media_host_review);val note=stringResource(Res.string.media_host_write_note)
     suspend fun load(more:Boolean=false) {
-        val token=session.marketToken();val cloud=checkNotNull(session.publicCloud)
-        val path=when(filter) { 1->"/wallpapers?sort=hot";2->"/me/favorites";else->"/wallpapers" }
-        val value=cloud.json(path+(if(more && cursor.isNotBlank()) (if(path.contains('?')) "&" else "?")+"before="+cursor else ""),marketToken=token).jsonObject
-        session.requireCurrent();val loaded=androidMediaRows(value)
-        rows=(if(more) rows+loaded else loaded).distinctBy { mediaId(it) };next=value.text("next").takeIf { it.matches(Regex("[0-9:]{1,64}")) }.orEmpty()
+        try {
+            val token=session.marketToken();val cloud=checkNotNull(session.publicCloud)
+            val path=when(filter) { 1->"/wallpapers?sort=hot";2->"/me/favorites";else->"/wallpapers" }
+            val value=cloud.json(path+(if(more && cursor.isNotBlank()) (if(path.contains('?')) "&" else "?")+"before="+cursor else ""),marketToken=token).jsonObject
+            session.requireCurrent();val loaded=androidMediaRows(value)
+            rows=(if(more) rows+loaded else loaded).distinctBy { mediaId(it) };next=value.text("next").takeIf { it.matches(Regex("[0-9:]{1,64}")) }.orEmpty()
+        } finally {
+            marketLoaded = true
+        }
     }
-    LaunchedEffect(session,filter) { while(session.busy) delay(50);session.launch { load() } }
+    LaunchedEffect(session,filter) { rows = emptyList(); marketLoaded = false; while(session.busy) delay(50);session.launch { load() } }
     Column(Modifier.fillMaxWidth()) {
-        SegmentButton(items=listOf(stringResource(Res.string.media_host_all),stringResource(Res.string.media_cw_tab_market),stringResource(Res.string.media_host_favorite)),selectedIndex=filter,onSelectedIndexChange={ filter=it;cursor="";selected=null },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp))
+        if (selected == null) SegmentButton(items=listOf(stringResource(Res.string.media_host_all),stringResource(Res.string.media_cw_tab_market),stringResource(Res.string.media_host_favorite)),selectedIndex=filter,onSelectedIndexChange={ filter=it;cursor="";setSelected(null) },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp))
         if(selected==null) {
-            if(rows.isEmpty()) AndroidMediaCard { item { BasicComponent(title=stringResource(Res.string.media_mk_empty_shared),enabled=!session.busy,onClick={ session.launch { load() } }) } }
+            if(rows.isEmpty() && (!marketLoaded || session.busy)) LoadingPlaceholder(height = 160.dp)
+            else if(rows.isEmpty()) AndroidMediaCard { item { BasicComponent(title=stringResource(Res.string.media_mk_empty_shared),enabled=!session.busy,onClick={ session.launch { load() } }) } }
             rows.chunked(3).forEach { group -> key("market-grid:"+mediaId(group.first())) {
                 Row(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     group.forEach { row -> AndroidMediaWallpaperGridTile(
                         session,androidMediaMarketPreview(row),mediaName(row),onClick={ session.launch {
                             val id=mediaId(row);require(id.matches(Regex("[a-f0-9]{64}")))
                             val cloud=checkNotNull(publicCloud);val token=marketToken()
-                            selected=marketRoot(cloud.json("/wallpapers/"+id,marketToken=token))
+                            setSelected(marketRoot(cloud.json("/wallpapers/"+id,marketToken=token)))
                             comments=androidMediaRows(cloud.json("/wallpapers/"+id+"/comments",marketToken=token))
                             session.requireCurrent()
                         } },modifier=Modifier.weight(1f),enabled=!session.busy,footerHeight=AndroidMediaWallpaperGridDefaults.MarketFooterHeight) {
@@ -109,40 +130,49 @@ private fun AndroidMediaWallpaperMarketContent(session:AndroidMediaSession,state
             if(next.isNotBlank()) AndroidMediaAction(stringResource(Res.string.media_host_next),{ cursor=next;session.launch { load(true) } },enabled=!session.busy)
         } else {
             val row=checkNotNull(selected);val id=mediaId(row)
-            AndroidMediaCard {
-                item { AndroidMediaRemoteImage(session,androidMediaMarketPreview(row),mediaName(row),Modifier.padding(12.dp).fillMaxWidth().height(180.dp).clip(RoundedCornerShape(CardDefaults.CornerRadius)),contentScale=ContentScale.Crop) }
-                item { BasicComponent(title=mediaName(row),summary=row.text("author_name","authorName")) }
-                item { AndroidMediaMarketCounts(row) }
-                item { BasicComponent(title=stringResource(Res.string.media_host_favorite),onClick={ session.offer(review,mediaName(row)) {
-                    val cloud=checkNotNull(session.publicCloud);val token=session.marketToken();val target=row.text("favorited","favorite")!="true"
-                    cloud.json("/wallpapers/"+id+"/favorite",if(target) HttpMethod.Put else HttpMethod.Delete,marketToken=token)
-                    selected=marketRoot(cloud.json("/wallpapers/"+id,marketToken=token));true
-                } }) }
-                item { BasicComponent(title=stringResource(Res.string.media_host_dislike),onClick={ session.offer(review,mediaName(row)) {
-                    val cloud=checkNotNull(session.publicCloud);val token=session.marketToken();val target=row.text("disliked")!="true"
-                    cloud.json("/wallpapers/"+id+"/dislike",if(target) HttpMethod.Put else HttpMethod.Delete,marketToken=token)
-                    selected=marketRoot(cloud.json("/wallpapers/"+id,marketToken=token));true
-                } }) }
-            }
-            AndroidMediaAction(stringResource(Res.string.media_host_apply),{ session.launch {
-                if(MediaCapability.WallpaperRendering !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }
-                val size=checkNotNull(canvas);val cloud=checkNotNull(publicCloud);val token=marketToken()
-                val bundle=cloud.json("/wallpapers/"+id+"/bundle?download=1",marketToken=token).jsonObject
-                val (main,speed)=mediaMarketImages(this,bundle,size,state.vehicle?.shared==true)
-                if(state.vehicle?.shared==true) {
-                    val home=read("vehicle_home").obj();val spec=mediaWallpaperLocalSpec(home,state.selectedVin,main,speed)
-                    host.wallpaper(checkNotNull(identity),"cancel",spec);check(prepareWallpaper(spec,main,speed));offerWallpaperSend(review,note,spec)
-                } else {
-                    val files=listOf(AppFeatureUploadFile("files","wallpaper-main.jpg","image/jpeg",main.bytes))+listOfNotNull(speed?.let { AppFeatureUploadFile("files","wallpaper-speed.jpg","image/jpeg",it.bytes) })
-                    val held=uploadTicket("wallpaper_save",mapOf("wallpaperName" to mediaName(row).take(30)),files)
-                    offer(review,mediaName(row)+"\n"+note,listOf(held)) {
-                        val saved=send(held);val official=(saved.data as? JsonPrimitive)?.content.orEmpty()
-                        if(!saved.ok || !official.matches(Regex("[0-9]+"))) false else { val back=read("wallpaper_detail",mapOf("wallpaperId" to official));val detail=mediaDetail(back.data)
-                            read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50"));if(back.ok && mediaId(detail)==official && detail.text("state","auditState")!="1") feedback(Res.string.media_host_pending_audit)
-                            back.ok && mediaId(detail)==official }
+            val titleText=mediaName(row).ifBlank { stringResource(Res.string.media_cw_unnamed) }
+            val authorText=row.text("author_name","authorName")
+            val favCount=androidMediaMarketCount(row,"favorites_count")
+            val disCount=androidMediaMarketCount(row,"dislikes_count")
+            Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),insideMargin=PaddingValues(0.dp)) {
+                Column(Modifier.fillMaxWidth()) {
+                    AndroidMediaRemoteImage(
+                        session,
+                        androidMediaMarketPreview(row),
+                        titleText,
+                        Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(topStart=CardDefaults.CornerRadius,topEnd=CardDefaults.CornerRadius)),
+                        contentScale=ContentScale.Crop,
+                    )
+                    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Text(titleText,style=COUITheme.textStyles.bodyL,color=COUITheme.colorScheme.labelPrimary,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        if(authorText.isNotBlank()) Text(authorText,style=COUITheme.textStyles.bodyS,color=COUITheme.colorScheme.labelSecondary,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal=16.dp))
+                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=6.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
+                        TextButton(
+                            text=stringResource(Res.string.media_host_favorite)+" · "+favCount,
+                            onClick={ session.offer(review,titleText) {
+                                val cloud=checkNotNull(session.publicCloud);val token=session.marketToken();val target=row.text("favorited","favorite")!="true"
+                                cloud.json("/wallpapers/"+id+"/favorite",if(target) HttpMethod.Put else HttpMethod.Delete,marketToken=token)
+                                setSelected(marketRoot(cloud.json("/wallpapers/"+id,marketToken=token)));true
+                            } },
+                            enabled=!session.busy,
+                            modifier=Modifier.weight(1f),
+                        )
+                        TextButton(
+                            text=stringResource(Res.string.media_host_dislike)+" · "+disCount,
+                            onClick={ session.offer(review,titleText) {
+                                val cloud=checkNotNull(session.publicCloud);val token=session.marketToken();val target=row.text("disliked")!="true"
+                                cloud.json("/wallpapers/"+id+"/dislike",if(target) HttpMethod.Put else HttpMethod.Delete,marketToken=token)
+                                setSelected(marketRoot(cloud.json("/wallpapers/"+id,marketToken=token)));true
+                            } },
+                            enabled=!session.busy,
+                            modifier=Modifier.weight(1f),
+                        )
                     }
                 }
-            } },enabled=!session.busy && canvas!=null)
+            }
+            PreferenceCategory(title=stringResource(Res.string.media_host_comment))
             AndroidMediaCard {
                 item { InputPreference(title=stringResource(Res.string.media_host_comment),value=comment,onValueChange={ comment=it.take(1000);session.dismissReview() }) }
                 item { BasicComponent(title=stringResource(Res.string.media_host_save),enabled=comment.isNotBlank() && !session.busy,onClick={ val text=comment.trim();session.offer(review,text) {
@@ -150,9 +180,8 @@ private fun AndroidMediaWallpaperMarketContent(session:AndroidMediaSession,state
                     cloud.json("/wallpapers/"+id+"/comments",HttpMethod.Post,mediaJson("content" to text,"author_name" to (state.account?.name ?: "")),marketToken=token)
                     comments=androidMediaRows(cloud.json("/wallpapers/"+id+"/comments",marketToken=token));comment="";comments.any { it.text("content")==text }
                 } }) }
-                comments.forEach { entry -> item(key=mediaId(entry)) { BasicComponent(title=entry.text("author_name","authorName"),summary=entry.text("content")) } }
+                comments.forEach { entry -> item(key=mediaId(entry)) { BasicComponent(title=entry.text("author_name","authorName").ifBlank { stringResource(Res.string.media_cw_unnamed) },summary=entry.text("content")) } }
             }
-            AndroidMediaAction(stringResource(Res.string.media_cm_cancel),{ selected=null;session.dismissReview() })
         }
     }
 }
@@ -180,27 +209,58 @@ internal suspend fun mediaMarketImages(session:AndroidMediaSession,bundle:JsonOb
     return main to speed
 }
 
+internal suspend fun AndroidMediaSession.uploadMarketWallpaperToMine(state:AppState,row:JsonObject,canvas:AndroidMediaWallpaperCanvas?,review:String,note:String) {
+    if(MediaCapability.WallpaperRendering !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return }
+    val id=mediaId(row);val size=checkNotNull(canvas);val cloud=checkNotNull(publicCloud);val token=marketToken()
+    val bundle=cloud.json("/wallpapers/"+id+"/bundle?download=1",marketToken=token).jsonObject
+    val (main,speed)=mediaMarketImages(this,bundle,size,false)
+    val files=listOf(AppFeatureUploadFile("files","wallpaper-main.jpg","image/jpeg",main.bytes))+listOfNotNull(speed?.let { AppFeatureUploadFile("files","wallpaper-speed.jpg","image/jpeg",it.bytes) })
+    val held=uploadTicket("wallpaper_save",mapOf("wallpaperName" to mediaName(row).take(30)),files)
+    offer(review,mediaName(row)+"\n"+note,listOf(held)) {
+        val saved=send(held);val official=(saved.data as? JsonPrimitive)?.content.orEmpty()
+        if(!saved.ok || !official.matches(Regex("[0-9]+"))) false else {
+            val back=read("wallpaper_detail",mapOf("wallpaperId" to official));val detail=mediaDetail(back.data)
+            read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50"))
+            if(back.ok && mediaId(detail)==official && detail.text("state","auditState")!="1") feedback(Res.string.media_host_pending_audit)
+            back.ok && mediaId(detail)==official
+        }
+    }
+}
+
+internal suspend fun AndroidMediaSession.applyMarketWallpaperOffline(state:AppState,row:JsonObject,canvas:AndroidMediaWallpaperCanvas?,review:String,note:String) {
+    if(MediaCapability.WallpaperRendering !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return }
+    val id=mediaId(row);val size=checkNotNull(canvas);val cloud=checkNotNull(publicCloud);val token=marketToken()
+    val bundle=cloud.json("/wallpapers/"+id+"/bundle?download=1",marketToken=token).jsonObject
+    val (main,speed)=mediaMarketImages(this,bundle,size,true)
+    val home=read("vehicle_home").obj();val spec=mediaWallpaperLocalSpec(home,state.selectedVin,main,speed)
+    host.wallpaper(checkNotNull(identity),"cancel",spec);check(prepareWallpaper(spec,main,speed));offerWallpaperSend(review,note,spec)
+}
+
+internal suspend fun AndroidMediaSession.publishWallpaperToMarket(state:AppState,row:JsonObject,canvas:AndroidMediaWallpaperCanvas?,review:String) {
+    val size=checkNotNull(canvas);val id=mediaId(row);val detail=mediaDetail(read("wallpaper_detail",mapOf("wallpaperId" to id)).data)
+    require(mediaId(detail)==id && detail.text("state","auditState")=="1")
+    val cloud=checkNotNull(publicCloud);val token=marketToken();val config=cloud.json("/config").jsonObject
+    val siteKey=config.text("siteKey");require(config.text("localTest")=="true" || siteKey.matches(Regex("0x[A-Za-z0-9_-]{8,64}")))
+    val areas=mediaWallpaperAreas(detail)
+    suspend fun image(type:String,w:Int,h:Int):MediaAsset? { val area=areas.firstOrNull { it.text("type","areaType")==type } ?: return null;val url=checkNotNull(cloud.authorize(area.text("url","subjectUrl")));val bytes=cloud.asset(url,8*1024*1024);return host.renderWallpaper(MediaAsset("source.jpg","image/jpeg",bytes),MediaRasterSpec(w,h)) }
+    val main=checkNotNull(image("2",size.width,size.height));val speed=image("1",size.speed.pixelWidth,size.speed.pixelHeight)
+    val layers=listOf(mediaJson("key" to "main","source" to "main","width" to size.width,"height" to size.height,"zoom" to 1,"panX" to 0,"panY" to 0))+listOfNotNull(speed?.let { mediaJson("key" to "speed","source" to "speed","width" to it.width,"height" to it.height,"zoom" to 1,"panX" to 0,"panY" to 0) })
+    val manifest=mediaJson("v" to 2,"name" to mediaName(detail).trim().take(24),"canvas" to mediaJson("w" to size.width,"h" to size.height),"speedBox" to mediaJson("w" to size.speed.width,"h" to size.speed.height,"left" to size.speed.left,"top" to size.speed.top),"layers" to JsonArray(layers),"order" to JsonArray(listOf(JsonPrimitive("main"))+listOfNotNull(speed?.let { JsonPrimitive("speed") })))
+    val files=listOf(AppFeatureUploadFile("main-source.jpg","main-source.jpg","image/jpeg",main.bytes))+listOfNotNull(speed?.let { AppFeatureUploadFile("speed-source.jpg","speed-source.jpg","image/jpeg",it.bytes) })
+    offer(review,mediaName(detail)) {
+        val challenge=if(config.text("localTest")=="true") "" else checkNotNull(host.marketChallenge(siteKey));requireCurrent()
+        check(reserveMarket("publish\n"+id+"\n"+manifest.toString()))
+        val response=cloud.publish(linkedMapOf("manifest" to manifest.toString(),"challenge" to challenge,"author_name" to state.account?.name.orEmpty(),"official_id" to id,"created_day" to mediaChinaDay(Clock.System.now().toEpochMilliseconds())),files,token)
+        val marketId=response.text("id","wallpaperId").ifBlank { (response["data"] as? JsonObject)?.text("id").orEmpty() }
+        if(!marketId.matches(Regex("[a-f0-9]{64}"))) false else mediaId(marketRoot(cloud.json("/wallpapers/"+marketId,marketToken=token)))==marketId
+    }
+}
+
 @Composable
 internal fun AndroidMediaWallpaperPublishAction(session:AndroidMediaSession,state:AppState,row:JsonObject,canvas:AndroidMediaWallpaperCanvas?) {
     val review=stringResource(Res.string.media_host_review)
     AndroidMediaAction(stringResource(Res.string.media_host_publish),{ session.launch {
-        val size=checkNotNull(canvas);val id=mediaId(row);val detail=mediaDetail(read("wallpaper_detail",mapOf("wallpaperId" to id)).data)
-        require(mediaId(detail)==id && detail.text("state","auditState")=="1")
-        val cloud=checkNotNull(publicCloud);val token=marketToken();val config=cloud.json("/config").jsonObject
-        val siteKey=config.text("siteKey");require(config.text("localTest")=="true" || siteKey.matches(Regex("0x[A-Za-z0-9_-]{8,64}")))
-        val areas=mediaWallpaperAreas(detail)
-        suspend fun image(type:String,w:Int,h:Int):MediaAsset? { val area=areas.firstOrNull { it.text("type","areaType")==type } ?: return null;val url=checkNotNull(cloud.authorize(area.text("url","subjectUrl")));val bytes=cloud.asset(url,8*1024*1024);return host.renderWallpaper(MediaAsset("source.jpg","image/jpeg",bytes),MediaRasterSpec(w,h)) }
-        val main=checkNotNull(image("2",size.width,size.height));val speed=image("1",size.speed.pixelWidth,size.speed.pixelHeight)
-        val layers=listOf(mediaJson("key" to "main","source" to "main","width" to size.width,"height" to size.height,"zoom" to 1,"panX" to 0,"panY" to 0))+listOfNotNull(speed?.let { mediaJson("key" to "speed","source" to "speed","width" to it.width,"height" to it.height,"zoom" to 1,"panX" to 0,"panY" to 0) })
-        val manifest=mediaJson("v" to 2,"name" to mediaName(detail).trim().take(24),"canvas" to mediaJson("w" to size.width,"h" to size.height),"speedBox" to mediaJson("w" to size.speed.width,"h" to size.speed.height,"left" to size.speed.left,"top" to size.speed.top),"layers" to JsonArray(layers),"order" to JsonArray(listOf(JsonPrimitive("main"))+listOfNotNull(speed?.let { JsonPrimitive("speed") })))
-        val files=listOf(AppFeatureUploadFile("main-source.jpg","main-source.jpg","image/jpeg",main.bytes))+listOfNotNull(speed?.let { AppFeatureUploadFile("speed-source.jpg","speed-source.jpg","image/jpeg",it.bytes) })
-        offer(review,mediaName(detail)) {
-            val challenge=if(config.text("localTest")=="true") "" else checkNotNull(host.marketChallenge(siteKey));requireCurrent()
-            check(reserveMarket("publish\n"+id+"\n"+manifest.toString()))
-            val response=cloud.publish(linkedMapOf("manifest" to manifest.toString(),"challenge" to challenge,"author_name" to state.account?.name.orEmpty(),"official_id" to id,"created_day" to mediaChinaDay(Clock.System.now().toEpochMilliseconds())),files,token)
-            val marketId=response.text("id","wallpaperId").ifBlank { (response["data"] as? JsonObject)?.text("id").orEmpty() }
-            if(!marketId.matches(Regex("[a-f0-9]{64}"))) false else mediaId(marketRoot(cloud.json("/wallpapers/"+marketId,marketToken=token)))==marketId
-        }
+        publishWallpaperToMarket(state,row,canvas,review)
     } },enabled=!session.busy && canvas!=null && state.vehicle?.shared==false && row.text("state","auditState")=="1")
 }
 

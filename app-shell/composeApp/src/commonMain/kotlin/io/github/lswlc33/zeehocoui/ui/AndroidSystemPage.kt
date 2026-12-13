@@ -126,7 +126,7 @@ internal fun JsonObject.systemObject(key: String): JsonObject = get(key) as? Jso
 internal fun JsonObject.systemRows(key: String): List<JsonObject> = (get(key) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
 internal fun systemArgs(vararg entries: Pair<String, JsonElement>): JsonObject = JsonObject(mapOf(*entries))
 @Composable internal fun systemFlagText(on: Boolean): String = stringResource(if (on) Res.string.sys_on else Res.string.sys_off)
-@Composable internal fun systemTime(at: Long): String = if (at > 0) Instant.fromEpochMilliseconds(at).toString() else stringResource(Res.string.asp_unknown)
+@Composable internal fun systemTime(at: Long): String = if (at > 0) formatHomeLocalDateTime(at, "yyyy-MM-dd HH:mm:ss") else stringResource(Res.string.asp_unknown)
 
 @Composable
 internal fun AndroidSystemCard(content: CardListGroupScope.() -> Unit) {

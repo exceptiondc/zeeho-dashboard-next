@@ -192,7 +192,7 @@ internal fun androidRideMillis(raw: String?): Long? {
     return millis.takeIf { it in 946_684_800_000.0..4_102_444_800_000.0 }?.toLong()
 }
 internal fun androidRideTime(ms: Long?): String = ms?.let {
-    runCatching { Instant.fromEpochMilliseconds(it).toString().take(16).replace('T', ' ') + " UTC" }.getOrNull()
+    runCatching { formatHomeLocalDateTime(it, "yyyy-MM-dd HH:mm") }.getOrNull()
 } ?: "—"
 /** Calendar selection follows the current local day, independently of cached telemetry timestamps. */
 @Suppress("UNUSED_PARAMETER")
