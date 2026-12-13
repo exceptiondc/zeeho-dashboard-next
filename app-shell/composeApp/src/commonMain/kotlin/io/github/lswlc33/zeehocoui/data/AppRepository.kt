@@ -683,14 +683,20 @@ public class AppRepository(
                             }
                         }
                         if (hasVerifiedVehicle) {
-                            val homeReply = if (reusePrefetch) prefetchedHome?.await() else null
-                            val batteryReply = if (reusePrefetch) prefetchedBattery?.await() else null
-                            val core = coroutineScope {
-                                val h = async { homeReply ?: request("vehicle_home", nextFrame.owner!!.token, nextFrame) }
-                                val b = async { batteryReply ?: request("battery_info", nextFrame.owner!!.token, nextFrame) }
-                                mapOf("vehicle_home" to h.await(), "battery_info" to b.await())
+                            // vehicle_home 已自带电量与电压，和 battery_info 各自独立提交，避免慢的 battery_info 拖住首屏电量/电压显示。
+                            coroutineScope {
+                                launch {
+                                    val h = (if (reusePrefetch) prefetchedHome?.await() else null)
+                                        ?: request("vehicle_home", nextFrame.owner!!.token, nextFrame)
+                                    commitBatch(mapOf("vehicle_home" to h))
+                                }
+                                launch {
+                                    val b = (if (reusePrefetch) prefetchedBattery?.await() else null)
+                                        ?: request("battery_info", nextFrame.owner!!.token, nextFrame)
+                                    commitBatch(mapOf("battery_info" to b))
+                                }
                             }
-                            commitBatch(core, finishBusy = true)
+                            commitBatch(emptyMap(), finishBusy = true)
                         } else {
                             commitBatch(emptyMap(), finishBusy = true)
                         }
