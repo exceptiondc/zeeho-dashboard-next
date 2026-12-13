@@ -235,8 +235,11 @@ public class AndroidSystemHostPort(
                         .put("size", if (id == 0) "" else WidgetProviders.sizeForProvider(app, AppWidgetManager.getInstance(app).getAppWidgetInfo(id)?.provider))
                         .put("dark", NativeStore.widgetDark(app, id)).put("showName", NativeStore.widgetShowName(app, id))
                         .put("showTime", NativeStore.widgetShowTime(app, id)).put("timeMode", NativeStore.widgetTimeMode(app, id))
-                        .put("tap", NativeStore.widgetTap(app, id)).put("stats4x4", JSONArray(NativeStore.widgetStats(app, id, "4x4")))
-                        .put("stats4x2", JSONArray(NativeStore.widgetStats(app, id, "4x2"))))
+                        .put("tap", NativeStore.widgetTap(app, id))
+                        .put("stats4x4", JSONArray(NativeStore.widgetStats(app, id, "4x4", false)))
+                        .put("stats4x2", JSONArray(NativeStore.widgetStats(app, id, "4x2", false)))
+                        .put("stats4x4Charging", JSONArray(NativeStore.widgetStats(app, id, "4x4", true)))
+                        .put("stats4x2Charging", JSONArray(NativeStore.widgetStats(app, id, "4x2", true))))
                 }
                 json(JSONObject().put("widgets", rows).put("pinSupported", AppWidgetManager.getInstance(app).isRequestPinAppWidgetSupported))
             }
@@ -343,6 +346,7 @@ public class AndroidSystemHostPort(
                         when (action) {
                             "widget.reset" -> NativeStore.clearWidgetConfig(app, id)
                             "widget.stats" -> check(NativeStore.setWidgetStats(app, id, args.text("size"),
+                                args.flag("charging"),
                                 (args["fields"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }))
                             else -> {
                                 val field = args.text("field"); val value = args.text("value")
@@ -374,7 +378,8 @@ public class AndroidSystemHostPort(
                     check(manager.isRequestPinAppWidgetSupported && manager.requestPinAppWidget(ComponentName(app, provider), null, null))
                 }
                 "widget.preview" -> {
-                    val ticket = withContext(Dispatchers.Main.immediate) { preview.begin(args.number("id"), args.text("size")) }
+                    val chargingArg = args["charging"]?.jsonPrimitive?.booleanOrNull
+        val ticket = withContext(Dispatchers.Main.immediate) { preview.begin(args.number("id"), args.text("size"), chargingArg) }
                     repeat(30) {
                         check(identity)
                         val reply = JSONObject(preview.poll(ticket))
@@ -513,7 +518,8 @@ public class AndroidSystemHostPort(
 
     /** Offscreen RemoteViews rendering reads cached data only; it never publishes or fetches. */
     private suspend fun readWidgetPreview(identity: SystemHostIdentity, args: JsonObject): JsonObject {
-        val ticket = withContext(Dispatchers.Main.immediate) { preview.begin(args.number("id"), args.text("size")) }
+        val chargingArg = args["charging"]?.jsonPrimitive?.booleanOrNull
+        val ticket = withContext(Dispatchers.Main.immediate) { preview.begin(args.number("id"), args.text("size"), chargingArg) }
         repeat(40) {
             currentCoroutineContext().ensureActive()
             check(identity)

@@ -50,16 +50,18 @@ final class WidgetPreview implements Application.ActivityLifecycleCallbacks, Aut
         final NativeStore.Status status;
         final BaseWidget.Config config;
         final WidgetTheme.HostBounds host;
+        final boolean previewCharging;
         final java.util.List<String> stats;
 
         Request(String ticket, int id, WidgetTheme.Size size, NativeStore.Session session,
                 String actualVin, String configuredVin, boolean dark, BaseWidget.Config config,
                 NativeStore.Status status, String source, String caption, long configurationRevision,
-                WidgetTheme.HostBounds host) {
+                WidgetTheme.HostBounds host, boolean previewCharging) {
             this.ticket = ticket; this.id = id; this.size = size; this.session = session;
             this.configurationRevision = configurationRevision;
             this.host = host;
-            this.stats = new java.util.ArrayList<>(NativeStore.widgetStats(activity, id, sizeKey(size)));
+            this.previewCharging = previewCharging;
+            this.stats = new java.util.ArrayList<>(NativeStore.widgetStats(activity, id, sizeKey(size), previewCharging));
             this.actualVin = actualVin; this.configuredVin = configuredVin; this.dark = dark;
             this.config = config; this.status = status; this.source = source; this.caption = caption;
             this.renderVin = "sample".equals(source) ? SAMPLE_VIN : actualVin;
@@ -67,6 +69,10 @@ final class WidgetPreview implements Application.ActivityLifecycleCallbacks, Aut
     }
 
     String begin(int id, String requestedSize) {
+        return begin(id, requestedSize, null);
+    }
+
+    String begin(int id, String requestedSize, Boolean previewCharging) {
         synchronized (NativeStore.LOCK) {
             synchronized (this) {
                 String ticket = "widget-preview-" + (++sequence);
@@ -92,12 +98,20 @@ final class WidgetPreview implements Application.ActivityLifecycleCallbacks, Aut
                 // 禁止回退到主车摘要；statusFor 本身会核验账号 epoch 和 VIN。
                 NativeStore.Status status = NativeStore.statusFor(activity, vin);
                 boolean sample = status == null;
+                NativeStore.Status renderStatus = sample ? sampleStatus(activity) : status.copy();
+                boolean effectiveCharging = previewCharging != null
+                    ? previewCharging
+                    : (renderStatus.chargeKnown && renderStatus.charge == 1);
+                if (previewCharging != null) {
+                    renderStatus.chargeKnown = true;
+                    renderStatus.charge = previewCharging ? 1 : 0;
+                }
                 current = new Request(ticket, id, size, session, vin,
                     NativeStore.widgetVin(activity, id), BaseWidget.darkFor(activity, id), config,
-                    sample ? sampleStatus(activity) : status.copy(), sample ? "sample" : "snapshot",
+                    renderStatus, sample ? "sample" : "snapshot",
                     activity.getString(sample ? R.string.widget_preview_sample_caption
                         : R.string.widget_preview_snapshot_caption), configurationRevision,
-                    WidgetTheme.previewBounds(activity, id, size));
+                    WidgetTheme.previewBounds(activity, id, size), effectiveCharging);
                 observedHostId = id;
                 observedHostSize = size;
                 observedHost = current.host;
@@ -168,7 +182,7 @@ final class WidgetPreview implements Application.ActivityLifecycleCallbacks, Aut
             && r.actualVin.equals(NativeStore.widgetEffectiveVin(activity, r.id))
             && r.configuredVin.equals(NativeStore.widgetVin(activity, r.id))
             && (r.id == 0 || sizeKey(r.size).equals(boundSize(r.id)))
-            && r.stats.equals(NativeStore.widgetStats(activity, r.id, sizeKey(r.size)))
+            && r.stats.equals(NativeStore.widgetStats(activity, r.id, sizeKey(r.size), r.previewCharging))
             && r.dark == BaseWidget.darkFor(activity, r.id)
             && r.config.sameSettings(BaseWidget.configFor(activity, r.id))
             && r.host.same(WidgetTheme.previewBounds(activity, r.id, r.size));
@@ -312,7 +326,10 @@ final class WidgetPreview implements Application.ActivityLifecycleCallbacks, Aut
         s.fullMin = 90; s.chargedMin = 30; s.eta = c.getString(R.string.widget_preview_sample_eta);
         s.charged = "00:30"; s.updatedAt = SAMPLE_AT;
         s.tireFront = 2.4f; s.tireRear = 2.6f; s.tireTempFront = 25; s.tireTempRear = 26;
-        s.todayMile = 12600; s.lastRideMile = 8300; s.lastRideMin = 18; s.integral = 1280;
+        s.todayMile = 12600; s.totalMile = 3420500; s.lastRideMile = 8300; s.lastRideMin = 18;
+        s.monthMile = 186500; s.monthDays = 14; s.monthMin = 320; s.maxSpeed = 52; s.avgSpeed = 31.4;
+        s.batteryTemp = 28.5; s.remaining = 64.2; s.integral = 1280;
+        s.fans = 12; s.follows = 28; s.carbon = 42.6; s.posts = 5;
         return s;
     }
 

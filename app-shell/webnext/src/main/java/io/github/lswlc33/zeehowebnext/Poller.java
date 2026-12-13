@@ -352,6 +352,24 @@ final class Poller {
             // 一直从 ride 读等于永远拿不到 -1，用户看到的就是"—"）。
             double total = parseKm(ApiClient.text(h, "totalRideMile"));
             if (total >= 0) j.put("totalMile", (int) Math.round(total * 1000));
+            double homeMonth = parseKm(ApiClient.text(h, "rideMileageMonth"));
+            if (homeMonth < 0) homeMonth = parseKm(ApiClient.text(h, "monthMile"));
+            if (homeMonth < 0) homeMonth = parseKm(ApiClient.text(h, "monthKm"));
+            if (homeMonth >= 0) j.put("monthMile", (int) Math.round(homeMonth * 1000));
+            int homeMonthMin = ApiClient.intOr(h, "ridingTimeMonthUnitMinute",
+                ApiClient.intOr(h, "monthMinutes", ApiClient.intOr(h, "rideMinutes", -1)));
+            if (homeMonthMin >= 0) j.put("monthMin", homeMonthMin);
+            int homeMonthDays = ApiClient.intOr(h, "ridingDaysMonth", ApiClient.intOr(h, "rideDaysMonth", -1));
+            if (homeMonthDays >= 0) j.put("monthDays", homeMonthDays);
+            double homeMaxSpd = numeric(h, "maxVelocityMonth");
+            if (!Double.isFinite(homeMaxSpd)) homeMaxSpd = numeric(h, "maxSpeed");
+            if (Double.isFinite(homeMaxSpd) && homeMaxSpd >= 0) j.put("maxSpeed", homeMaxSpd);
+            double homeAvgSpd = numeric(h, "avgVelocityMonth");
+            if (!Double.isFinite(homeAvgSpd)) homeAvgSpd = numeric(h, "avgSpeed");
+            if (Double.isFinite(homeAvgSpd) && homeAvgSpd >= 0) j.put("avgSpeed", homeAvgSpd);
+            double carbon = numeric(h, "greenContribution");
+            if (!Double.isFinite(carbon)) carbon = numeric(h, "green");
+            if (Double.isFinite(carbon) && carbon >= 0) j.put("carbon", carbon);
             String eta = ApiClient.text(h, "expectFullTimeDescribe"), charged = ApiClient.text(h, "chargeTimeString");
             // A successful home response replaces this session's duration fields, including unknowns.
             j.put("eta", eta).put("charged", charged);
@@ -447,12 +465,56 @@ final class Poller {
             if (last >= 0) j.put("lastRideMile", (int) Math.round(last * 1000));
             int minutes = ApiClient.intOr(ride, "lastRidingTimeUnitMinute", -1);
             if (minutes >= 0) j.put("lastRideMin", minutes);
+            double month = parseKm(ApiClient.text(ride, "rideMileageMonth"));
+            if (month >= 0) j.put("monthMile", (int) Math.round(month * 1000));
+            int monthDays = ApiClient.intOr(ride, "ridingDaysMonth", ApiClient.intOr(ride, "rideDaysMonth", -1));
+            if (monthDays >= 0) j.put("monthDays", monthDays);
+            int monthMin = ApiClient.intOr(ride, "ridingTimeMonthUnitMinute", -1);
+            if (monthMin >= 0) j.put("monthMin", monthMin);
+            double maxSpd = numeric(ride, "maxVelocityMonth");
+            if (!Double.isFinite(maxSpd)) maxSpd = numeric(ride, "maxSpeed");
+            if (Double.isFinite(maxSpd) && maxSpd >= 0) j.put("maxSpeed", maxSpd);
+            double avgSpd = numeric(ride, "avgVelocityMonth");
+            if (!Double.isFinite(avgSpd)) avgSpd = numeric(ride, "avgSpeed");
+            if (Double.isFinite(avgSpd) && avgSpd >= 0) j.put("avgSpeed", avgSpd);
         }
         if (score != null) {
             int total = ApiClient.intOr(score, "integralTotal", -1);
             if (total >= 0) j.put("integral", total);
         }
         putTireFields(j, tire);
+    }
+
+    static void putUserFields(JSONObject j, JSONObject user) throws Exception {
+        if (user == null) return;
+        int fans = ApiClient.intOr(user, "fansCount", ApiClient.intOr(user, "fansNum", ApiClient.intOr(user, "fans", -1)));
+        if (fans >= 0) j.put("fans", fans);
+        int follows = ApiClient.intOr(user, "followCount", ApiClient.intOr(user, "followersNum", ApiClient.intOr(user, "attentionNum", -1)));
+        if (follows >= 0) j.put("follows", follows);
+        int posts = ApiClient.intOr(user, "postsNum", ApiClient.intOr(user, "postCount", -1));
+        if (posts >= 0) j.put("posts", posts);
+        if (!j.has("integral")) {
+            int score = ApiClient.intOr(user, "score", -1);
+            if (score >= 0) j.put("integral", score);
+        }
+    }
+
+    static void putAnalyseFields(JSONObject j, JSONObject analyse) throws Exception {
+        if (analyse == null) return;
+        if (!j.has("monthMile")) {
+            double mile = parseKm(ApiClient.text(analyse, "rideMileage"));
+            if (mile >= 0) j.put("monthMile", (int) Math.round(mile * 1000));
+        }
+        if (!j.has("monthMin")) {
+            int mins = ApiClient.intOr(analyse, "ridingTimeUnitMinute", ApiClient.intOr(analyse, "ridingTime", -1));
+            if (mins >= 0) j.put("monthMin", mins);
+        }
+        if (!j.has("monthDays")) {
+            int days = ApiClient.intOr(analyse, "rideDays", ApiClient.intOr(analyse, "ridingDays", -1));
+            if (days >= 0) j.put("monthDays", days);
+        }
+        double maxSpd = numeric(analyse, "maxSpeed");
+        if (Double.isFinite(maxSpd) && maxSpd >= 0) j.put("maxSpeed", maxSpd);
     }
 
     static void putTireFields(JSONObject j, JSONObject tire) throws Exception {

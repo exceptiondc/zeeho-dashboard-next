@@ -84,14 +84,12 @@ final class WidgetStats {
     static final Field CHARGED = add("charged", R.string.widget_charged_label);
     static final Field LOCK = add("lock", R.string.widget_lock_label, true);
     static final Field SEAT = add("seat", R.string.widget_seat_label, true);
-    static final Field UNREAD = add("unread", R.string.widget_unread_label);
+    static final Field UNREAD = add("unread", R.string.widget_unread_label, true);
     static final Field TIRE_TEMP_F = add("tireTempFront", R.string.widget_tire_temp_front_label);
     static final Field TIRE_TEMP_R = add("tireTempRear", R.string.widget_tire_temp_rear_label);
     static final Field UPDATED = add("updated", R.string.widget_updated_label, true);
-    // ---- 第三批（2026-11-06 用户）：下线"车辆状态"组（锁/坐垫/在线/更新时间，1×1/2×2
-    // 布局里本来就有固定位置，统计格再放一遍没有意义）；电池与充电组新增仪表续航。
-    // hmiRidableMile 官方未校准，数值仅供参考——和网页英雄位"点一下看续航"同一口径。
-    static final Field RANGE = add("range", R.string.widget_range_label);
+    // ---- 第三批：仪表续航与预估剩余合并为「剩余里程」（remaining，遵循电池设置中的续航来源）。
+    static final Field RANGE = add("range", R.string.widget_range_label, true);
     static final Field BATTERY_TEMP = add("batteryTemp", R.string.widget_battery_temp_label);
     static final Field SOH = add("soh", R.string.widget_battery_soh_label, true);
     static final Field CHARGE_COUNT = add("chargeCount", R.string.widget_charge_count_label);
@@ -101,6 +99,18 @@ final class WidgetStats {
     static final Field PER_10 = add("per10", R.string.widget_per_10_label);
     static final Field REMAINING = add("remaining", R.string.widget_remaining_label);
     static final Field PER_AH = add("perAh", R.string.widget_per_ah_label);
+    // ---- 第四批（2026-12-13）：双状态（日常/充电）与新增骑行/胎温/账号指标 ----
+    static final Field FULL_MIN = add("fullMin", R.string.widget_full_min_label);
+    static final Field MONTH_MILE = add("monthMile", R.string.widget_month_mile_label);
+    static final Field MONTH_DAYS = add("monthDays", R.string.widget_month_days_label);
+    static final Field MONTH_DURATION = add("monthDuration", R.string.widget_month_duration_label);
+    static final Field MAX_SPEED = add("maxSpeed", R.string.widget_max_speed_label);
+    static final Field AVG_SPEED = add("avgSpeed", R.string.widget_avg_speed_label);
+    static final Field TIRE_TEMP_PAIR = add("tireTempPair", R.string.widget_tire_temp_pair_label);
+    static final Field FANS = add("fans", R.string.widget_fans_label);
+    static final Field FOLLOWS = add("follows", R.string.widget_follows_label);
+    static final Field CARBON = add("carbon", R.string.widget_carbon_label);
+    static final Field POSTS = add("posts", R.string.widget_posts_label);
 
     private static Field add(String id, int labelRes) {
         Field f = new Field(id, labelRes);
@@ -131,18 +141,37 @@ final class WidgetStats {
      * 所以升级到我这一版，桌面上的 4×2 看起来还是原来那两块数据。
      */
     static List<String> defaults(int slots) {
+        return defaults(slots, false);
+    }
+
+    /** 按尺寸与状态（日常 / 充电）返回默认指标顺序。 */
+    static List<String> defaults(int slots, boolean charging) {
         List<String> out = new ArrayList<>();
-        if (slots == SLOTS_4X2) {
-            out.add(TODAY.id);
-            out.add(TIRE_PAIR.id);
+        if (charging) {
+            if (slots == SLOTS_4X2) {
+                out.add(POWER.id);
+                out.add(FULL_MIN.id);
+                return out;
+            }
+            out.add(POWER.id);
+            out.add(CURRENT.id);
+            out.add(BATTERY_TEMP.id);
+            out.add(CHARGED.id);
+            out.add(FULL_AT.id);
+            out.add(FULL_MIN.id);
             return out;
         }
-        out.add(TODAY.id);
-        out.add(LAST.id);
-        out.add(DURATION.id);
-        out.add(TIRE_FRONT.id);
-        out.add(TIRE_REAR.id);
+        if (slots == SLOTS_4X2) {
+            out.add(MONTH_MILE.id);
+            out.add(MONTH_DURATION.id);
+            return out;
+        }
         out.add(INTEGRAL.id);
+        out.add(TOTAL.id);
+        out.add(LAST.id);
+        out.add(MONTH_MILE.id);
+        out.add(MONTH_DAYS.id);
+        out.add(MONTH_DURATION.id);
         return out;
     }
 
@@ -155,25 +184,31 @@ final class WidgetStats {
      * 把用户配置规整成**恰好 slots 个**可绘制指标。
      *
      * 规则：
+     *  · 兼容映射：旧配置中的 "range" 自动映射为合并后的 "remaining"；
      *  · 未知 id / 已下线 id 直接丢弃（配置跨版本降级不报错）；
      *  · 重复 id 只保留第一次出现（同一个数字印两遍没意义）；
-     *  · 不足 slots 个时用默认顺序补齐，末尾仍不足就留空（空槽不画，网格自然收窄）。
+     *  · 不足 slots 个时用对应状态的默认顺序补齐。
      */
     static List<Field> resolve(List<String> configured) {
-        return resolve(configured, SLOTS);
+        return resolve(configured, SLOTS, false);
     }
 
     static List<Field> resolve(List<String> configured, int slots) {
+        return resolve(configured, slots, false);
+    }
+
+    static List<Field> resolve(List<String> configured, int slots, boolean charging) {
         int want = slots > 0 ? slots : SLOTS;
         List<Field> out = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
-        if (configured != null) for (String id : configured) {
+        if (configured != null) for (String rawId : configured) {
+            String id = "range".equals(rawId) ? REMAINING.id : rawId;
             Field f = byId(id);
             if (f == null || f.retired || !seen.add(f.id)) continue;
             out.add(f);
             if (out.size() == want) return out;
         }
-        for (String id : defaults(want)) {
+        for (String id : defaults(want, charging)) {
             if (out.size() == want) break;
             Field f = byId(id);
             if (f == null || f.retired || !seen.add(f.id)) continue;
@@ -184,12 +219,16 @@ final class WidgetStats {
 
     /** 配置是否等价于默认顺序（界面用来说明"当前是默认排版"）。 */
     static boolean isDefault(List<String> configured) {
-        return isDefault(configured, SLOTS);
+        return isDefault(configured, SLOTS, false);
     }
 
     static boolean isDefault(List<String> configured, int slots) {
+        return isDefault(configured, slots, false);
+    }
+
+    static boolean isDefault(List<String> configured, int slots, boolean charging) {
         if (configured == null) return true;
-        List<String> want = defaults(slots > 0 ? slots : SLOTS);
+        List<String> want = defaults(slots > 0 ? slots : SLOTS, charging);
         if (configured.size() != want.size()) return false;
         for (int i = 0; i < want.size(); i++) if (!want.get(i).equals(configured.get(i))) return false;
         return true;

@@ -359,7 +359,7 @@
     <string name="widget_total_mile_label">总里程</string>
     <!-- 4×4 统计格可选的额外指标（WidgetStats 的常量表引用这些）。 -->
     <string name="widget_voltage_label">电压</string>
-    <string name="widget_power_label">功率</string>
+    <string name="widget_power_label">充电功率</string>
     <string name="widget_soc_label">电量</string>
     <!-- 4×4 骑行时长槽位的单位（原来是内联的"分"）。 -->
     <string name="widget_minutes_unit">分</string>
@@ -377,8 +377,19 @@
     <string name="widget_charge_km_label">充后里程</string>
     <string name="widget_charge_used_label">充后耗电</string>
     <string name="widget_per_10_label">每10%续航</string>
-    <string name="widget_remaining_label">预估剩余</string>
+    <string name="widget_remaining_label">剩余里程</string>
     <string name="widget_per_ah_label">每Ah续航</string>
+    <string name="widget_full_min_label">剩余充电时长</string>
+    <string name="widget_month_mile_label">本月里程</string>
+    <string name="widget_month_days_label">本月骑行天数</string>
+    <string name="widget_month_duration_label">本月时长</string>
+    <string name="widget_max_speed_label">最高速度</string>
+    <string name="widget_avg_speed_label">均速</string>
+    <string name="widget_tire_temp_pair_label">胎温</string>
+    <string name="widget_fans_label">粉丝数</string>
+    <string name="widget_follows_label">关注数</string>
+    <string name="widget_carbon_label">碳贡献</string>
+    <string name="widget_posts_label">发帖数</string>
     <string name="widget_lock_label">车辆锁</string>
     <string name="widget_seat_label">坐垫</string>
     <string name="widget_unread_label">未读消息</string>

@@ -17,7 +17,8 @@ final class StatusFeed {
     private static long lastWidgetAt;
     private static final String[] VEHICLE_FIELDS = {
         "lock", "seat", "online", "eta", "charged", "chargedMin", "tireFront", "tireRear",
-        "tireTempFront", "tireTempRear", "todayMile", "totalMile", "lastRideMile", "lastRideMin", "homeRangeInputs"
+        "tireTempFront", "tireTempRear", "todayMile", "totalMile", "lastRideMile", "lastRideMin",
+        "monthMile", "monthDays", "monthMin", "maxSpeed", "avgSpeed", "homeRangeInputs"
     };
     private static final String[] READING_FIELDS = {
         "soc", "charging", "power", "voltage", "current", "voltageText", "fullMin", "fullMinAt"
@@ -30,7 +31,11 @@ final class StatusFeed {
     // 积分是账号级慢变量，由 Poller 单独请求后塞进包里（Poller 的 integralTotal）。它以前挂在
     // MESSAGE_FIELDS 下，就跟着消息域的时钟走：用户没有未读消息时 msgAt 恒为 0，整个消息域
     // 不成立，积分被一起丢掉，小组件里永远是「—」。让它自成一域，不跟任何别的时钟。
-    private static final String[] SCORE_FIELDS = { "integral" };
+    private static final String[] EXTRA_VEHICLE_FIELDS = {
+        "tireFront", "tireRear", "tireTempFront", "tireTempRear", "todayMile", "totalMile",
+        "lastRideMile", "lastRideMin", "monthMile", "monthDays", "monthMin", "maxSpeed", "avgSpeed", "carbon"
+    };
+    private static final String[] SCORE_FIELDS = { "integral", "fans", "follows", "carbon", "posts" };
 
     private StatusFeed() { }
 
@@ -53,7 +58,7 @@ final class StatusFeed {
                 NativeStore.Status old = NativeStore.statusFor(c, ticket);
                 Merge m = merge(j, old, true, false);
                 boolean tire = acceptMonitorTire(c, ticket, j.optJSONObject("tireSample"), m.json);
-                if (!m.vehicle && !m.battery && !tire && !m.score) return;
+                if (!m.vehicle && !m.battery && !tire && !m.score && !m.extra) return;
                 JSONObject sample = j.optJSONObject("sample");
                 int charge = sampleCharge(sample, m);
                 if (m.battery && sample != null) m.json.put("charging", charge >= 0 ? charge : JSONObject.NULL);
@@ -151,7 +156,7 @@ final class StatusFeed {
                     try {
                         NativeStore.Status old = previous == null ? new NativeStore.Status() : previous;
                         Merge merge = merge(j, old, true, false);
-                        if (!merge.vehicle && !merge.battery) return null;
+                        if (!merge.vehicle && !merge.battery && !merge.extra) return null;
                         NativeStore.Status s = old.copy();
                         s.apply(merge.json); setClocks(s, old, merge);
                         s.vin = vin; s.vehicleName = name;
@@ -208,7 +213,7 @@ final class StatusFeed {
 
     private static final class Merge {
         final JSONObject json = new JSONObject();
-        boolean vehicle, battery, message, score;
+        boolean vehicle, battery, message, score, extra;
         long vehicleAt, batteryAt, msgAt, vehicleRequestAt, batteryRequestAt, msgRequestAt;
     }
 
@@ -266,6 +271,8 @@ final class StatusFeed {
         if (m.message) fields(m.json, j, MESSAGE_FIELDS);
         // 积分不受 vehicle/battery/msg 任何一个时钟约束：迟到响应的新鲜度已经由 Poller 在
         // TimedResult.object() 里按自己的 scoreFetchedAt 丢弃过，这里只认「这一包带了积分」。
+        m.extra = vehicle && any(j, EXTRA_VEHICLE_FIELDS);
+        if (m.extra) fields(m.json, j, EXTRA_VEHICLE_FIELDS);
         m.score = account && any(j, SCORE_FIELDS);
         if (m.score) fields(m.json, j, SCORE_FIELDS);
         if (m.vehicle) m.json.put("at", m.vehicleAt).put("vehicleAt", m.vehicleAt)
@@ -341,7 +348,7 @@ final class StatusFeed {
         old.noRead = page.noRead; old.msgTitle = page.msgTitle; old.msgId = page.msgId; old.msgTime = page.msgTime;
         old.msgAt = page.msgAt; old.msgRequestAt = page.msgRequestAt; old.integral = page.integral;
         Merge m = merge(j, old, vehicle, account);
-        if (!m.vehicle && !m.battery && !m.message && !m.score) return null;
+        if (!m.vehicle && !m.battery && !m.message && !m.score && !m.extra) return null;
         JSONObject sample = j.optJSONObject("sample");
         if (m.battery && sample != null) {
             int charge = sampleCharge(sample, m);

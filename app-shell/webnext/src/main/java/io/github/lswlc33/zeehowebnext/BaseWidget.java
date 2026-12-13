@@ -442,7 +442,9 @@ abstract class BaseWidget extends AppWidgetProvider {
     private static void bind4x4Stats(Context c, RemoteViews rv, T t, NativeStore.Status s,
                                      boolean hasData, WidgetTheme.Size size, int widgetId, long now,
                                      boolean hideSeatStatus) {
-        java.util.List<WidgetStats.Field> fields = WidgetStats.resolve(NativeStore.widgetStats(c, widgetId));
+        boolean charging = s.chargeKnown && s.charge == 1;
+        java.util.List<WidgetStats.Field> fields =
+            WidgetStats.resolve(NativeStore.widgetStats(c, widgetId, "4x4", charging), WidgetStats.SLOTS, charging);
         for (int slot = 0; slot < WidgetStats.SLOTS; slot++) {
             int labelId = STAT_LABEL_IDS[slot], valueId = STAT_VALUE_IDS[slot], unitId = STAT_UNIT_IDS[slot];
             if (!has(size, labelId)) continue;
@@ -471,8 +473,9 @@ abstract class BaseWidget extends AppWidgetProvider {
     private static void bind4x2Stats(Context c, RemoteViews rv, T t, NativeStore.Status s,
                                      boolean hasData, WidgetTheme.Size size, int widgetId, long now,
                                      boolean hideSeatStatus) {
+        boolean charging = s.chargeKnown && s.charge == 1;
         java.util.List<WidgetStats.Field> fields =
-            WidgetStats.resolve(NativeStore.widgetStats(c, widgetId, "4x2"), WidgetStats.SLOTS_4X2);
+            WidgetStats.resolve(NativeStore.widgetStats(c, widgetId, "4x2", charging), WidgetStats.SLOTS_4X2, charging);
         for (int slot = 0; slot < WidgetStats.SLOTS_4X2; slot++) {
             int labelId = slot == 0 ? R.id.w_mid_today_label : R.id.w_mid_tire_label;
             int valueId = slot == 0 ? R.id.w_mid_today : R.id.w_mid_tire;
@@ -525,27 +528,13 @@ abstract class BaseWidget extends AppWidgetProvider {
         }
         if (f == WidgetStats.TIRE_FRONT || f == WidgetStats.TIRE_REAR) {
             boolean front = f == WidgetStats.TIRE_FRONT;
-            boolean ok = front ? s.tireFront >= 0 : s.tireRear >= 0;
+            boolean ok = hasData && (front ? s.tireFront >= 0 : s.tireRear >= 0);
             double bar = front ? s.tireFront : s.tireRear;
-            // 没有胎压传感器的车型：胎压格自动让位给总里程（用户 2026-10-29 要求）。
-            // 只在**两个传感器都没有**时让位，单侧缺失仍显示 —，避免同一款车来回跳。
-            if (!ok && s.tireFront < 0 && s.tireRear < 0) {
-                boolean hasTotal = hasData && s.totalMile >= 0;
-                return new StatCell(c.getString(R.string.widget_total_mile_label),
-                    hasTotal ? km(s.totalMile) : "—", hasTotal ? "km" : "");
-            }
             return new StatCell("", ok ? trim1(bar) : "—", ok ? "bar" : "");
         }
         if (f == WidgetStats.TIRE_PAIR) {
-            // 合成一格的前后胎压；与旧的 4×2 中间列行为一致：两个传感器都没有时
-            // 这一格让位给总里程（用户 2026-10-29 要求），不留一块「-- / --」。
             String pair = hasData ? tirePair(s) : "";
-            if (pair.isEmpty()) {
-                boolean hasTotal = hasData && s.totalMile >= 0;
-                return new StatCell(c.getString(R.string.widget_total_mile_label),
-                    hasTotal ? km(s.totalMile) : "—", hasTotal ? "km" : "");
-            }
-            return new StatCell("", pair, "bar");
+            return new StatCell("", pair.isEmpty() ? "—" : pair, pair.isEmpty() ? "" : "bar");
         }
         if (f == WidgetStats.INTEGRAL) {
             // 积分是账号维度数据，车辆快照里经常没有（见 NativeStore.accountIntegral）；
@@ -612,12 +601,61 @@ abstract class BaseWidget extends AppWidgetProvider {
             return new StatCell("", ok ? trim1(s.per10) : "—", ok ? "km" : "");
         }
         if (f == WidgetStats.REMAINING) {
-            // REMAINING 只消费 Status 的 canonical 值；per10 与 SOC 不再互相推算。
-            double left = s.remaining;
-            if (s.soc == 0) return new StatCell("", c.getString(R.string.crp_widget_depleted), "");
-            if (s.soc > 0 && s.soc <= 5) return new StatCell("", c.getString(R.string.crp_widget_reserve), "");
-            boolean ok = Double.isFinite(left) && left >= 0;
-            return new StatCell("", ok ? trim1(left) : "—", ok ? "km" : "");
+            // 合并后的「剩余里程」：优先使用按电池设置「续航来源」计算出的 canonical s.remaining，缺失回退仪表续航。
+            if (hasData && Double.isFinite(s.remaining) && s.remaining >= 0) {
+                return new StatCell("", trim1(s.remaining), "km");
+            }
+            boolean ok = hasData && s.rangeMile >= 0;
+            return new StatCell("", ok ? km(s.rangeMile) : "—", ok ? "km" : "");
+        }
+        if (f == WidgetStats.FULL_MIN) {
+            boolean ok = hasData && s.chargeKnown && s.charge == 1 && s.fullMin > 0;
+            return new StatCell("", ok ? String.valueOf(s.fullMin) : "—",
+                ok ? c.getString(R.string.widget_minutes_unit) : "");
+        }
+        if (f == WidgetStats.MONTH_MILE) {
+            boolean ok = hasData && s.monthMile >= 0;
+            return new StatCell("", ok ? km(s.monthMile) : "—", ok ? "km" : "");
+        }
+        if (f == WidgetStats.MONTH_DAYS) {
+            boolean ok = hasData && s.monthDays >= 0;
+            return new StatCell("", ok ? String.valueOf(s.monthDays) : "—", ok ? "天" : "");
+        }
+        if (f == WidgetStats.MONTH_DURATION) {
+            boolean ok = hasData && s.monthMin >= 0;
+            return new StatCell("", ok ? String.valueOf(s.monthMin) : "—",
+                ok ? c.getString(R.string.widget_minutes_unit) : "");
+        }
+        if (f == WidgetStats.MAX_SPEED) {
+            boolean ok = hasData && Double.isFinite(s.maxSpeed) && s.maxSpeed >= 0;
+            return new StatCell("", ok ? trim1(s.maxSpeed) : "—", ok ? "km/h" : "");
+        }
+        if (f == WidgetStats.AVG_SPEED) {
+            boolean ok = hasData && Double.isFinite(s.avgSpeed) && s.avgSpeed >= 0;
+            return new StatCell("", ok ? trim1(s.avgSpeed) : "—", ok ? "km/h" : "");
+        }
+        if (f == WidgetStats.TIRE_TEMP_PAIR) {
+            boolean okF = hasData && s.tireTempFront >= 0 && s.tireFront >= 0;
+            boolean okR = hasData && s.tireTempRear >= 0 && s.tireRear >= 0;
+            if (!okF && !okR) return new StatCell("", "—", "");
+            String pair = (okF ? String.valueOf(s.tireTempFront) : "—") + " / " + (okR ? String.valueOf(s.tireTempRear) : "—");
+            return new StatCell("", pair, "°C");
+        }
+        if (f == WidgetStats.FANS) {
+            boolean ok = hasData && s.fans >= 0;
+            return new StatCell("", ok ? String.valueOf(s.fans) : "—", "");
+        }
+        if (f == WidgetStats.FOLLOWS) {
+            boolean ok = hasData && s.follows >= 0;
+            return new StatCell("", ok ? String.valueOf(s.follows) : "—", "");
+        }
+        if (f == WidgetStats.CARBON) {
+            boolean ok = hasData && Double.isFinite(s.carbon) && s.carbon >= 0;
+            return new StatCell("", ok ? trim1(s.carbon) : "—", ok ? "kg" : "");
+        }
+        if (f == WidgetStats.POSTS) {
+            boolean ok = hasData && s.posts >= 0;
+            return new StatCell("", ok ? String.valueOf(s.posts) : "—", "");
         }
         if (f == WidgetStats.PER_AH) {
             boolean ok = Double.isFinite(s.perAh) && s.perAh > 0;

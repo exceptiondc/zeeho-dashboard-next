@@ -22,6 +22,11 @@ internal class AndroidKmpStatusFeed(context: Context, private val repository: Ap
         var lastHome: AppReply? = null
         var lastBattery: AppReply? = null
         var lastUnread: AppReply? = null
+        var lastRide: AppReply? = null
+        var lastTire: AppReply? = null
+        var lastScore: AppReply? = null
+        var lastUser: AppReply? = null
+        var lastAnalyse: AppReply? = null
         repository.state.collect { state ->
             val active = state.account ?: return@collect
             val vehicle = state.vehicle ?: return@collect
@@ -30,7 +35,13 @@ internal class AndroidKmpStatusFeed(context: Context, private val repository: Ap
             val home = state.responses["vehicle_home"]
             val battery = state.responses["battery_info"]
             val unread = state.responses["msg_unread"]
-            if (identity == lastIdentity && home === lastHome && battery === lastBattery && unread === lastUnread) return@collect
+            val ride = state.responses["ride_home"]
+            val tire = state.responses["tire_monitor"]
+            val score = state.responses["profile:integral_total"] ?: state.responses["integral_total"]
+            val user = state.responses["profile:user_info"] ?: state.responses["user_info"]
+            val analyse = state.responses.entries.firstOrNull { it.key.startsWith("profile:analyse:") }?.value ?: state.responses["analyse"]
+            if (identity == lastIdentity && home === lastHome && battery === lastBattery && unread === lastUnread &&
+                ride === lastRide && tire === lastTire && score === lastScore && user === lastUser && analyse === lastAnalyse) return@collect
             try {
                 val native = NativeStore.snapshot(app)
                 fun current() = repository.featureIdentityCurrent(identity) && NativeStore.sameVehicle(app, native) &&
@@ -38,6 +49,11 @@ internal class AndroidKmpStatusFeed(context: Context, private val repository: Ap
                     native.vin == vehicle.vin && native.vehicleAccountId == owner.id &&
                     native.vehicleToken == owner.token && native.vehicleUid == owner.userid
                 if (!current()) return@collect
+                fun objOf(reply: AppReply?): JSONObject? {
+                    if (reply == null || !reply.ok || reply.auth) return null
+                    val payload = reply.data as? JsonObject ?: return null
+                    return runCatching { JSONObject(payload.toString()) }.getOrNull()
+                }
                 fun timed(id: String): Poller.TimedResult {
                     val reply: AppReply = state.responses[id] ?: return Poller.TimedResult(null, 0, 0)
                     if (!reply.ok || reply.requestAt <= 0 || reply.receivedAt < reply.requestAt) return Poller.TimedResult(null, 0, 0)
@@ -55,9 +71,13 @@ internal class AndroidKmpStatusFeed(context: Context, private val repository: Ap
                 val old = NativeStore.status(app)
                 val packet = Poller.packet(timed("vehicle_home"), timed("battery_info"), timed("msg_unread"),
                     vehicle.vin, old.updatedAt, old.batteryAt, old.msgAt)
+                Poller.putExtras(packet, objOf(ride), objOf(score), objOf(tire))
+                Poller.putUserFields(packet, objOf(user))
+                Poller.putAnalyseFields(packet, objOf(analyse))
                 if (current()) {
                     StatusFeed.apply(app, packet, native, AppState.foreground, false)
                     lastIdentity = identity; lastHome = home; lastBattery = battery; lastUnread = unread
+                    lastRide = ride; lastTire = tire; lastScore = score; lastUser = user; lastAnalyse = analyse
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Keep last accepted native observations; do not invent a sample. */ }

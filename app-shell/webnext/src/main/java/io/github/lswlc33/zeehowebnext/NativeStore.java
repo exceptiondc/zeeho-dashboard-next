@@ -322,6 +322,15 @@ final class NativeStore {
     private static final String K_REMAINING_BITS = "widget_remaining_bits";
     private static final String K_PER_AH_BITS = "widget_per_ah_bits";
     private static final String K_LAST_RIDE_MILE = "last_ride_mile";
+    private static final String K_MONTH_MILE = "month_mile";
+    private static final String K_MONTH_DAYS = "month_days";
+    private static final String K_MONTH_MIN = "month_min";
+    private static final String K_MAX_SPEED_BITS = "max_speed_bits";
+    private static final String K_AVG_SPEED_BITS = "avg_speed_bits";
+    private static final String K_FANS = "account_fans";
+    private static final String K_FOLLOWS = "account_follows";
+    private static final String K_CARBON_BITS = "account_carbon_bits";
+    private static final String K_POSTS = "account_posts";
     private static final String K_LAST_RIDE_MIN = "last_ride_min";
     private static final String K_INTEGRAL = "integral";
 
@@ -491,7 +500,16 @@ final class NativeStore {
         double perAh = Double.NaN;      // 按用户手填整包 Ah 计算的 km/Ah
         int lastRideMile = -1;       // 上一次骑行里程，米
         int lastRideMin = -1;        // 上一次骑行时长，分钟
+        int monthMile = -1;          // 本月骑行里程，米
+        int monthDays = -1;          // 本月骑行天数
+        int monthMin = -1;           // 本月骑行时长，分钟
+        double maxSpeed = Double.NaN; // 最高速度，km/h
+        double avgSpeed = Double.NaN; // 均速，km/h
         int integral = -1;           // 积分总数
+        int fans = -1;               // 粉丝数
+        int follows = -1;            // 关注数
+        double carbon = Double.NaN;  // 碳贡献，kg
+        int posts = -1;              // 发帖数
 
         Status copy() {
             Status s = new Status();
@@ -513,7 +531,10 @@ final class NativeStore {
             s.chargeDays = chargeDays; s.chargeKm = chargeKm; s.chargeUsed = chargeUsed;
             s.per10 = per10; s.remaining = remaining; s.perAh = perAh;
             s.lastRideMile = lastRideMile; s.lastRideMin = lastRideMin;
-            s.integral = integral;
+            s.monthMile = monthMile; s.monthDays = monthDays; s.monthMin = monthMin;
+            s.maxSpeed = maxSpeed; s.avgSpeed = avgSpeed;
+            s.integral = integral; s.fans = fans; s.follows = follows;
+            s.carbon = carbon; s.posts = posts;
             return s;
         }
 
@@ -534,7 +555,11 @@ final class NativeStore {
                 && Double.compare(chargeKm, o.chargeKm) == 0 && Double.compare(chargeUsed, o.chargeUsed) == 0
                 && Double.compare(per10, o.per10) == 0 && Double.compare(remaining, o.remaining) == 0
                 && Double.compare(perAh, o.perAh) == 0
-                && lastRideMile == o.lastRideMile && lastRideMin == o.lastRideMin && integral == o.integral;
+                && lastRideMile == o.lastRideMile && lastRideMin == o.lastRideMin
+                && monthMile == o.monthMile && monthDays == o.monthDays && monthMin == o.monthMin
+                && Double.compare(maxSpeed, o.maxSpeed) == 0 && Double.compare(avgSpeed, o.avgSpeed) == 0
+                && integral == o.integral && fans == o.fans && follows == o.follows
+                && Double.compare(carbon, o.carbon) == 0 && posts == o.posts;
         }
 
         private static boolean eq(String a, String b) {
@@ -594,7 +619,16 @@ final class NativeStore {
             if (j.has("perAh")) perAh = j.isNull("perAh") ? Double.NaN : finite(j.optDouble("perAh", Double.NaN));
             if (j.has("lastRideMile")) lastRideMile = j.optInt("lastRideMile", lastRideMile);
             if (j.has("lastRideMin")) lastRideMin = j.optInt("lastRideMin", lastRideMin);
+            if (j.has("monthMile")) monthMile = j.isNull("monthMile") ? -1 : j.optInt("monthMile", monthMile);
+            if (j.has("monthDays")) monthDays = j.isNull("monthDays") ? -1 : j.optInt("monthDays", monthDays);
+            if (j.has("monthMin")) monthMin = j.isNull("monthMin") ? -1 : j.optInt("monthMin", monthMin);
+            if (j.has("maxSpeed")) maxSpeed = j.isNull("maxSpeed") ? Double.NaN : finite(j.optDouble("maxSpeed", Double.NaN));
+            if (j.has("avgSpeed")) avgSpeed = j.isNull("avgSpeed") ? Double.NaN : finite(j.optDouble("avgSpeed", Double.NaN));
             if (j.has("integral")) integral = j.optInt("integral", integral);
+            if (j.has("fans")) fans = j.isNull("fans") ? -1 : j.optInt("fans", fans);
+            if (j.has("follows")) follows = j.isNull("follows") ? -1 : j.optInt("follows", follows);
+            if (j.has("carbon")) carbon = j.isNull("carbon") ? Double.NaN : finite(j.optDouble("carbon", Double.NaN));
+            if (j.has("posts")) posts = j.isNull("posts") ? -1 : j.optInt("posts", posts);
         }
     }
 
@@ -1362,12 +1396,15 @@ final class NativeStore {
             .remove(K_BATTERY_TEMP_BITS).remove(K_BATTERY_TEMP).remove(K_SOH_BITS).remove(K_SOH).remove(K_CHARGE_COUNT)
             .remove(K_CHARGE_DAYS).remove(K_CHARGE_KM_BITS).remove(K_CHARGE_USED_BITS).remove(K_PER_10_BITS)
             .remove(K_REMAINING_BITS).remove(K_PER_AH_BITS)
-            .remove(K_LAST_RIDE_MILE).remove(K_LAST_RIDE_MIN);
+            .remove(K_LAST_RIDE_MILE).remove(K_LAST_RIDE_MIN)
+            .remove(K_MONTH_MILE).remove(K_MONTH_DAYS).remove(K_MONTH_MIN)
+            .remove(K_MAX_SPEED_BITS).remove(K_AVG_SPEED_BITS);
     }
 
     private static void clearAccountStatus(SharedPreferences.Editor e) {
         e.remove(K_NOREAD).remove(K_MSG_TITLE).remove(K_MSG_ID).remove(K_MSG_TIME)
-            .remove(K_MSG_AT).remove(K_MSG_REQUEST_AT).remove(K_SEEN_NOREAD).remove(K_NOTIFIED_MSG).remove(K_INTEGRAL);
+            .remove(K_MSG_AT).remove(K_MSG_REQUEST_AT).remove(K_SEEN_NOREAD).remove(K_NOTIFIED_MSG)
+            .remove(K_INTEGRAL).remove(K_FANS).remove(K_FOLLOWS).remove(K_CARBON_BITS).remove(K_POSTS);
     }
 
     static Status status(Context c) {
@@ -1452,7 +1489,16 @@ final class NativeStore {
         s.perAh = readNumber(p, K_PER_AH_BITS, "widget_per_ah");
         s.lastRideMile = p.getInt(K_LAST_RIDE_MILE, -1);
         s.lastRideMin = p.getInt(K_LAST_RIDE_MIN, -1);
+        s.monthMile = p.getInt(K_MONTH_MILE, -1);
+        s.monthDays = p.getInt(K_MONTH_DAYS, -1);
+        s.monthMin = p.getInt(K_MONTH_MIN, -1);
+        s.maxSpeed = readNumber(p, K_MAX_SPEED_BITS, "");
+        s.avgSpeed = readNumber(p, K_AVG_SPEED_BITS, "");
         s.integral = p.getInt(K_INTEGRAL, -1);
+        s.fans = p.getInt(K_FANS, -1);
+        s.follows = p.getInt(K_FOLLOWS, -1);
+        s.carbon = readNumber(p, K_CARBON_BITS, "");
+        s.posts = p.getInt(K_POSTS, -1);
         return s;
     }
 
@@ -1488,7 +1534,17 @@ final class NativeStore {
             .putLong(K_PER_AH_BITS, Double.doubleToLongBits(finite(s.perAh)))
             .remove(K_BATTERY_TEMP).remove(K_SOH)
             .putInt(K_LAST_RIDE_MILE, s.lastRideMile)
-            .putInt(K_LAST_RIDE_MIN, s.lastRideMin).putInt(K_INTEGRAL, s.integral);
+            .putInt(K_LAST_RIDE_MIN, s.lastRideMin)
+            .putInt(K_MONTH_MILE, s.monthMile)
+            .putInt(K_MONTH_DAYS, s.monthDays)
+            .putInt(K_MONTH_MIN, s.monthMin)
+            .putLong(K_MAX_SPEED_BITS, Double.doubleToLongBits(finite(s.maxSpeed)))
+            .putLong(K_AVG_SPEED_BITS, Double.doubleToLongBits(finite(s.avgSpeed)))
+            .putInt(K_INTEGRAL, s.integral)
+            .putInt(K_FANS, s.fans)
+            .putInt(K_FOLLOWS, s.follows)
+            .putLong(K_CARBON_BITS, Double.doubleToLongBits(finite(s.carbon)))
+            .putInt(K_POSTS, s.posts);
     }
 
     static int seenNoRead(Context c) {
@@ -1868,8 +1924,10 @@ final class NativeStore {
             }
             // 指标顺序也是"这个实例的配置"，恢复默认时要一起清——两个尺寸的键都要清，
             // 否则用户改了 4×2 再点恢复默认，回到编辑页仍是自定义的那两格。
-            changed |= p.contains(K_W_STATS + suffix) || p.contains(K_W_STATS_4X2 + suffix);
-            e.remove(K_W_STATS + suffix).remove(K_W_STATS_4X2 + suffix);
+            changed |= p.contains(K_W_STATS + suffix) || p.contains(K_W_STATS_4X2 + suffix)
+                || p.contains(K_W_STATS_CHARGING + suffix) || p.contains(K_W_STATS_4X2_CHARGING + suffix);
+            e.remove(K_W_STATS + suffix).remove(K_W_STATS_4X2 + suffix)
+                .remove(K_W_STATS_CHARGING + suffix).remove(K_W_STATS_4X2_CHARGING + suffix);
             MonitorIdentity.widgetConfigChanged(c, e::apply);
             if (changed) accepted(scope, "小组件恢复默认", "widgetId=" + id + "；仅移除本地配置覆盖");
         }
@@ -1922,9 +1980,14 @@ final class NativeStore {
 
     /** 4×2 的两格单独存：4×4 存的是六格，混用同一个键会互相覆盖（长度都不同）。 */
     private static final String K_W_STATS_4X2 = "widget_stats_4x2_v1";
+    /** 充电状态下的 4×4 / 4×2 独立指标顺序。 */
+    private static final String K_W_STATS_CHARGING = "widget_stats_charging_v1";
+    private static final String K_W_STATS_4X2_CHARGING = "widget_stats_4x2_charging_v1";
 
-    private static String statsKey(String size, int id) {
-        String base = "4x2".equals(size) ? K_W_STATS_4X2 : K_W_STATS;
+    private static String statsKey(String size, int id, boolean charging) {
+        String base = "4x2".equals(size)
+            ? (charging ? K_W_STATS_4X2_CHARGING : K_W_STATS_4X2)
+            : (charging ? K_W_STATS_CHARGING : K_W_STATS);
         return id > 0 ? base + "_" + id : base;
     }
 
@@ -1932,26 +1995,28 @@ final class NativeStore {
         return "4x2".equals(size) ? WidgetStats.SLOTS_4X2 : ("4x4".equals(size) ? WidgetStats.SLOTS : 0);
     }
 
-    /** 4×4 六格（历史签名，等价于 widgetStats(c, id, "4x4")）。 */
+    /** 4×4 六格（历史签名，等价于 widgetStats(c, id, "4x4", false)）。 */
     static java.util.List<String> widgetStats(Context c, int id) {
-        return widgetStats(c, id, "4x4");
+        return widgetStats(c, id, "4x4", false);
+    }
+
+    static java.util.List<String> widgetStats(Context c, int id, String size) {
+        return widgetStats(c, id, size, false);
     }
 
     /**
-     * 某个尺寸的指标顺序。
+     * 某个尺寸与状态（日常 / 充电）的指标顺序。
      *
-     * 4×2 和 4×4 是**两份独立配置**：各自的默认不同、槽位数也不同，
-     * 只有显式指定尺寸才能拿到对的那一份。id=0 是各自尺寸的全局默认。
+     * 4×2 和 4×4、日常和充电各自独立存储；实例未单独配置时继承全局默认。
      */
-    static java.util.List<String> widgetStats(Context c, int id, String size) {
+    static java.util.List<String> widgetStats(Context c, int id, String size, boolean charging) {
         java.util.Map<String, ?> all = sp(c).getAll();
         int slots = statSlots(size);
         java.util.List<String> out = new java.util.ArrayList<>();
         if (slots <= 0) return out;
-        // 实例没单独配过时继承全局默认；4×2 的旧实例从来没有这个键，正好落到默认两格。
         Object raw = null;
-        if (id > 0) raw = all.get(statsKey(size, id));
-        if (raw == null) raw = all.get(statsKey(size, 0));
+        if (id > 0) raw = all.get(statsKey(size, id, charging));
+        if (raw == null) raw = all.get(statsKey(size, 0, charging));
         if (raw instanceof String) {
             for (String part : ((String) raw).split(",")) {
                 String id2 = part.trim();
@@ -1959,23 +2024,25 @@ final class NativeStore {
             }
         }
         java.util.List<String> resolved = new java.util.ArrayList<>();
-        for (WidgetStats.Field field : WidgetStats.resolve(out, slots)) resolved.add(field.id);
+        for (WidgetStats.Field field : WidgetStats.resolve(out, slots, charging)) resolved.add(field.id);
         return resolved;
     }
 
     /** 写入某实例的指标顺序；空列表 = 恢复默认（删键而不是存空串）。 */
     static boolean setWidgetStats(Context c, int id, java.util.List<String> ids) {
-        return setWidgetStats(c, id, "4x4", ids);
+        return setWidgetStats(c, id, "4x4", false, ids);
     }
 
     static boolean setWidgetStats(Context c, int id, String size, java.util.List<String> ids) {
+        return setWidgetStats(c, id, size, false, ids);
+    }
+
+    static boolean setWidgetStats(Context c, int id, String size, boolean charging, java.util.List<String> ids) {
         synchronized (LOCK) {
             if (id < 0 || (id > 0 && !widgetBound(c, id))) return false;
             int slots = statSlots(size);
-            // 小尺寸（1×1 / 2×2）没有可配置的数据位，写入直接拒绝，
-            // 免得网页以为写成功、回读又是空。
             if (slots <= 0) return ids == null || ids.isEmpty();
-            String key = statsKey(size, id);
+            String key = statsKey(size, id, charging);
             if (ids != null && !ids.isEmpty()) {
                 if (ids.size() != slots) return false;
                 java.util.Set<String> seen = new java.util.HashSet<>();
@@ -1993,9 +2060,9 @@ final class NativeStore {
             else e.putString(key, next);
             boolean committed = e.commit();
             if (committed && changed) accepted(scope, "小组件指标顺序", "widgetId=" + id + "；size=" + size
-                + "；fields=" + next + "；已确认本地提交");
+                + "；charging=" + charging + "；fields=" + next + "；已确认本地提交");
             else if (!committed) journal(scope, "settings", "小组件指标顺序", "failed", "err",
-                "widgetId=" + id + "；size=" + size + "；本地提交失败");
+                "widgetId=" + id + "；size=" + size + "；charging=" + charging + "；本地提交失败");
             return committed;
         }
     }
