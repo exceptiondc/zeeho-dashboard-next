@@ -1,83 +1,76 @@
 # iOS 发布流程
 
-iOS 安装包本身走**本仓库的 GitHub Releases**（未签名 IPA，需使用者自签安装），但两条更新通道的数据源不同：
-正式版以**产物仓库** `zeeho-3d-models` 的 `app/version-ios.json` 为准，测试版才读 GitHub Releases。
+iOS 安装包是**未签名 IPA**，使用者需自签安装。安装包本身作为构建存档放在本仓库 GitHub Releases；
+应用内「我的 → 检查更新」的数据源按通道区分：
 
-## 两条通道
+| 通道 | 工作流 | tag | 应用内更新源 |
+| --- | --- | --- | --- |
+| 测试版 `prerelease` | `iOS IPA · CI prerelease`（push main 自动） | `ios-prerelease-v<版本>-build<构建号>-<短SHA>-<runId>-<attempt>` | GitHub Releases API（`CiReleasePolicy`） |
+| 正式版 `release` | `iOS IPA · Release`（手动 `workflow_dispatch`） | `ios-release-v<版本>-build<构建号>-<短SHA>-<runId>-<attempt>` | 产物仓库 `zeeho-3d-models` 的 `app/version2.json` |
 
-| 通道 | 工作流 | tag 形态 | GitHub 标记 | 应用内更新源 |
-| --- | --- | --- | --- | --- |
-| 测试版 `prerelease` | `iOS IPA · CI prerelease`（push main 自动） | `ios-prerelease-v<版本>-build<构建号>-<短SHA>-<runId>-<attempt>` | Pre-release | GitHub Releases API（`CiReleasePolicy`） |
-| 正式版 `release` | `iOS IPA · Release`（`workflow_dispatch`） | `ios-release-v<版本>-build<构建号>-<短SHA>-<runId>-<attempt>` | 普通 Release | 产物仓库 `app/version-ios.json`（`StableReleasePolicy`） |
+两个通道都**不强制升号、随时可构建**；构建成功即把 IPA 存入 GitHub Release 存档（预发布不设数量上限）。
+预发布只代表编译与静态契约通过，未经真机验证，不得写入产物仓库。
 
-版本号与构建号来自 `app-shell/gradle.properties` 的 `webnext.versionName` / `webnext.versionCode`，
-CI 打包时注入 `ZeehoUpdateChannel` / `ZeehoCiVersionName` / `ZeehoCiVersionCode` 等键；未升号时同一版本的
-新构建仍靠 `runId` / `runAttempt` 判新（仅测试通道）。
+## 版本号
 
-## 正式通道清单
+Android 与 iOS **共用** `app-shell/gradle.properties` 的 `webnext.versionName` / `webnext.versionCode`，
+统一由 `node tools/version.mjs plan|bump patch|minor|major` 规划，高水位来自产物仓库清单
+（`app/version3.json`、`app/version2.json` 中本应用条目）与本机 `.state/` 检查点。
 
-产物仓库的 `app/version-ios.json`（`schema=1`，另附 `app/zeehocoui-ios.ipa`）：
+> **强制**：把 IPA 推进产物仓库前必须升号。客户端按构建号判新，同号覆盖会让用户收不到更新。
+
+## 正式版清单：`app/version2.json`
+
+该文件是 AltStore 风格的源文件（顶部是源信息，`apps[]` 是应用列表），几何面板 iOS 的条目为：
 
 ```json
 {
-  "schema": 1,
-  "platform": "ios",
-  "channel": "release",
-  "packageName": "io.github.lswlc33.zeehocoui.ios",
-  "versionName": "0.22.0",
-  "versionCode": 65,
-  "url": "https://lswlc33.github.io/zeeho-3d-models/app/zeehocoui-ios.ipa",
-  "sha256": "<64 位十六进制>",
+  "name": "Zeeho Panel",
+  "bundleIdentifier": "io.github.lswlc33.zeehocoui.ios",
+  "version": "0.22.0",
+  "buildVersion": "65",
+  "versionDate": "2026-12-14T00:00:00Z",
+  "localizedDescription": "每行一句的更新说明",
+  "downloadURL": "https://<CF 源域名>/app/zeehocoui-ios.ipa?sha256=<64 位十六进制>",
   "size": 12345678,
-  "notes": "每行一句的更新说明",
-  "releasedAt": "2026-12-14T00:00:00Z"
+  "versions": [
+    {"version": "0.22.0", "buildVersion": "65", "date": "2026-12-14T00:00:00Z",
+     "localizedDescription": "…", "downloadURL": "…", "size": 12345678, "minOSVersion": "15.0"}
+  ]
 }
 ```
 
-客户端 `StableReleasePolicy` 的判定：
+- 更新日志写在 `localizedDescription`，来源是本仓库 `ios-shell/release-notes-ios.txt`。
+- `downloadURL` 默认使用 CF 源域名并带 `?sha256=` 摘要；旧面板条目（`io.github.lswlc33.dashboard.ios`）
+  与 `app/version.json`、`app/zeehowebnext.apk` 不得改动。
 
-- `schema`、`platform`、`channel`、`packageName` 必须完全匹配，否则整条作废（不算“已是最新”）。
-- `url` 必须是 https、443 端口、允许的产物仓库主机、以 `.ipa` 结尾，且不带查询串或片段。
-- `sha256` 与 `size` 必填；版本号必须严格大于已安装构建号才提示更新。
-- 清单依次从 raw.githubusercontent、GitHub Pages、jsDelivr 读取；任一镜像通过校验即采用。
+## 发布步骤
 
-## 发布正式版
+1. 升号：`node tools/version.mjs plan patch|minor|major` 确认后 `bump`（一次发布集只占一个号）。
+2. 写更新说明：`ios-shell/release-notes-ios.txt`，每行一句动宾句。
+3. 提交推送，手动触发 `iOS IPA · Release`，等待 GitHub Release 出现 `ios-release-…` 与 IPA 资产。
+4. 下载 `ZeehoDashboard-iOS-v<版本>-build<构建号>-<短SHA>.ipa`，在仓库根执行：
+   `node tools/stage-ios-release.mjs <ipa> ../zeeho-3d-models`（只校验并原子写入，不签名、不推送）。
+5. 在产物仓库核对 `app/zeehocoui-ios.ipa`、`app/version2.json` 与本应用条目，然后提交推送。
+6. 线上核对：清单可访问、`downloadURL` 可下载、`sha256` 与字节一致、版本号大于已发布记录。
 
-1. 升号：`node tools/android-version.mjs plan|bump minor|patch --published ../zeeho-3d-models/app/version3.json`。
-   iOS 正式版同样使用这套版本号，**不升号的老版本用户收不到更新**。
-2. 更新 `ios-shell/release-notes-ios.txt`（每行一句、不超过 40 字），提交推送。
-3. 手动触发 `iOS IPA · Release`（`publish_release: true`），CI 构建并发布 GitHub Release。
-4. 下载产出的 `ZeehoDashboard-iOS-v<版本>-build<构建号>-<短SHA>.ipa`，在本机执行：
+CI 正式版成功 **不等于** 已发布；没做完第 5、6 步就还是内部存档。
 
-   ```bash
-   node tools/stage-ios-release.mjs <ipa> ../zeeho-3d-models
-   ```
+## 现状差异（未完成项）
 
-   脚本只做校验与原子写入（包名、`ZeehoUpdateChannel=release`、版本、说明、SHA-256、大小、禁止降级），
-   不签名、不推送。
-5. 核对 `app/version-ios.json` 与 `app/zeehocoui-ios.ipa`，再由发布者 `git add/commit/push` 产物仓库。
-6. 客户端「我的 → 检查更新」在正式版上读该清单，显示新版本与更新日志，按钮打开 IPA 下载地址；未签名包仍需自签安装。
+`StableReleasePolicy` 与 `tools/stage-ios-release.mjs` 目前指向自定义的 `app/version-ios.json`（`schema=1`），
+与本流程的 `app/version2.json` 不一致。迁移完成前：
 
-> CI 只负责构建与发布 GitHub Release；产物仓库的写入由发布者在本地完成，避免 CI 持有产物仓库凭据。
-
-## 构建期注入与测试通道
-
-`tools/ci-build-ios.sh` 在 `GITHUB_ACTIONS=true` 且 `RELEASE_CHANNEL` 为 `prerelease` 或 `release` 时，把
-`ZeehoUpdateChannel`、`ZeehoCiRunId`、`ZeehoCiRunAttempt`、`ZeehoCiCommit`、`ZeehoCiVersionCode`、
-`ZeehoCiVersionName` 注入 App 的 `Info.plist`（本地构建保持仓库 plist 不变）；release 说明正文同时写入
-`Platform / Channel / Version / Build / Commit / Artifact / SHA-256 / Workflow` 元数据行，测试通道客户端逐项校验。
-
-测试通道的 `CiReleasePolicy`：tag 通道必须与 GitHub `prerelease` 标记、说明里的 `Channel` 行三者一致；
-`release` 安装只接受正式版，`prerelease` 安装可被提升到正式版（但正式版安装不再读 GitHub）。
+- 正式版客户端无法从 `version2.json` 读到更新（现有实现只认 `version-ios.json`）；
+- 发布者按本流程只在产物仓库写 `version2.json`，不要同时维护两份清单。
 
 ## 验证
 
 ```bash
-node test/coui-ios-stable-update.mjs    # 正式通道数据源、清单校验、发布脚本与双语资源
-node test/coui-ci-update-ios.mjs        # 测试通道注入键、通道与策略契约
+node test/coui-ci-update-ios.mjs      # 通道、注入键与策略契约
+node test/version-contract.mjs        # 版本号工具与清单过滤
+node tools/version.mjs plan patch     # 只读规划，不改文件
 node ios-shell/Tests/native-port-contract.mjs
-bash tools/ci-preflight-ios.sh          # macOS 上额外做批量 swiftc -parse 与 plist 校验
 ```
 
-Kotlin 侧由 `CiReleasePolicyTest` 与 `StableReleasePolicyTest`（commonTest）覆盖；Kotlin 单测需在 Gradle 环境执行，
-本仓库 iOS 工作流只做编译与打包。未签名 IPA 的签名与真机行为不属于 CI 验证范围。
+上述均为离线/静态检查；Swift 编译、签名与真机行为需要 macOS + Xcode 或实际设备，不得据此声称已验收。

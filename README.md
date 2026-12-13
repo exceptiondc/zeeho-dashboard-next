@@ -16,7 +16,7 @@
 
 ## 安装与使用
 
-- **获取安装包**：Android 可通过正式分发渠道或本仓库 GitHub Releases 获取；iOS 可从本仓库 GitHub Releases 下载 unsigned IPA 后自签安装。应用内「我的」页面支持检查更新。
+- **获取安装包**：Android 可通过正式分发渠道或本仓库 GitHub Releases 获取；iOS 可从本仓库 GitHub Releases 下载 unsigned IPA 后自签安装。应用内「我的」页面支持检查更新：iOS 测试通道读本仓库 GitHub Releases，正式版读产物仓库 `app/version2.json`。
 - **首次使用**：安装后为空状态，按引导添加或导入账号即可。
 
 ## 隐私与权限
