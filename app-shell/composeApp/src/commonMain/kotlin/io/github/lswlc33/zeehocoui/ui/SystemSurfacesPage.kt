@@ -67,7 +67,8 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
     val compactOptions = remember { listOf("soc","range","voltage","current","power","total","today","last","duration",
         "tireFront","tireRear","tireTempFront","tireTempRear","integral","unread")
         .mapNotNull { key -> widgetStatOptions.firstOrNull { it.first == key }?.let { key to it.second } } }
-    fun compactLabel(key: String): String = widgetStatOptions.firstOrNull { it.first == key }?.second?.let { stringResource(it) } ?: key
+    val compactLabels = compactOptions.associate { (key, labelRes) -> key to stringResource(labelRes) }
+    fun compactLabel(key: String): String = compactLabels[key] ?: key
 
     LaunchedEffect(controller) { runAction(notifySuccess = false) { controller.synchronize() } }
     LaunchedEffect(app.accountEpoch, app.vehicleEpoch) {
@@ -514,7 +515,6 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
             }
         }
 
-    }
     }
 }
 
