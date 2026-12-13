@@ -118,25 +118,41 @@ internal suspend fun AndroidMediaSession.offerWallpaperSend(title:String,summary
     }
 }
 /** 新仪表（感应解锁 3.0 / C-link OS）专用：直接通过云端 useWallpaper + useWallpaperProgress 轮询下发，不走本地 P2P。 */
-internal suspend fun AndroidMediaSession.offerWallpaperNetworkSend(title: String, summary: String, wallpaperId: String) {
+internal suspend fun AndroidMediaSession.offerWallpaperNetworkSend(
+    title: String,
+    summary: String,
+    wallpaperId: String,
+    onState: (InstallLoadState, Float, String) -> Unit = { _, _, _ -> },
+) {
     val captured = checkNotNull(identity)
     offer(title, summary) {
+        onState(InstallLoadState.Loading, 0.05f, "下发中…")
         requireCurrent()
         val use = ticket("wallpaper_use", body = mediaJson("wallpaperId" to wallpaperId, "vinNo" to captured.vin))
         val used = send(use)
         val record = used.obj().text("jobId", "recordId", "id").ifBlank { (used.data as? JsonPrimitive)?.content.orEmpty() }
-        if (!mediaMutationAccepted(used) || !record.matches(Regex("[A-Za-z0-9_-]{1,128}"))) return@offer false
+        if (!mediaMutationAccepted(used) || !record.matches(Regex("[A-Za-z0-9_-]{1,128}"))) {
+            onState(InstallLoadState.Failed, 0f, "下发失败，点击重试")
+            return@offer false
+        }
         var completed = false
         for (attempt in 0 until 60) {
             requireCurrent()
             val prog = read("wallpaper_progress", mapOf("recordId" to record))
             val pct = prog.obj().text("progress").toIntOrNull() ?: -1
+            if (prog.ok && pct >= 0) {
+                val clamped = pct.coerceIn(0, 100)
+                onState(InstallLoadState.Loading, (clamped / 100f).coerceIn(0.05f, 0.99f), "下发中 $clamped%")
+            }
             if (prog.ok && pct >= 100) { completed = true; break }
             if (attempt < 59) delay(1_500)
         }
         val back = read("vehicle_home")
         read("wallpaper_page", mapOf("pageNum" to "1", "pageSize" to "50"))
-        completed && back.ok
+        val ok = completed && back.ok
+        if (ok) onState(InstallLoadState.Idle, 1f, "已应用")
+        else onState(InstallLoadState.Failed, 0f, "下发失败，点击重试")
+        ok
     }
 }
 
