@@ -252,7 +252,7 @@ final class MeterDisplayWire {
         String operation = requested == null ? "read" : requested;
         Pattern replyPattern = "AE5I".equals(model) ? BATTERY_REPLY
             : Pattern.compile(Pattern.quote(model) + " (WS\\.[0-9]+\\.[0-9]+) BATTERY ([0-9]{5})\n");
-        var match = replyPattern.matcher(http(socket, audioHost(model), "battery/" + operation, new byte[0], 1800, true));
+        var match = replyPattern.matcher(http(socket, audioHost(model), "battery/" + operation, new byte[0], 1800, true, 512));
         if (!match.matches() || !validBattery(match.group(2)) || requested != null && !requested.equals(match.group(2))) {
             throw new IOException("Unrecognized battery reply");
         }
@@ -264,14 +264,19 @@ final class MeterDisplayWire {
     }
 
     private static String audio(Socket socket, String host, String operation, byte[] body) throws IOException {
-        return http(socket, host, "audio/" + operation, body, 12_000, false);
+        return http(socket, host, "audio/" + operation, body, 12_000, false, 512);
     }
 
-    private static String http(Socket socket, String path, byte[] body, int timeoutMs, boolean limitTotalRead) throws IOException {
-        return http(socket, "192.168.0.1", path, body, timeoutMs, limitTotalRead);
+    static String carplayLog(Socket socket) throws IOException {
+        String body = http(socket, audioHost("AE5I"), "carplay/log/read", new byte[0], 12_000, true, 22_000);
+        if (!body.matches("AE5I WS\\.2\\.[0-9]{2} CARPLAY LOG1\n"
+            + "(?:[0-9]{1,19} [a-z_]+\\.[a-z_]+(?: [A-Za-z0-9_.:=+-]+)*\n){1,128}END\n")) {
+            throw new IOException("Invalid CarPlay diagnostics reply");
+        }
+        return body;
     }
 
-    private static String http(Socket socket, String host, String path, byte[] body, int timeoutMs, boolean limitTotalRead) throws IOException {
+    private static String http(Socket socket, String host, String path, byte[] body, int timeoutMs, boolean limitTotalRead, int maxReply) throws IOException {
         socket.setSoTimeout(timeoutMs);
         byte[] headers = ("POST /zeehomb-display/" + path + " HTTP/1.1\r\n"
             + "Host: " + host + ":10086\r\nOrigin: https://lswlc33.github.io\r\n"
@@ -291,7 +296,7 @@ final class MeterDisplayWire {
             }
             int read = input.read(buffer);
             if (read == -1) break;
-            if (reply.size() + read > 512) throw new IOException("Instrument reply too large");
+            if (reply.size() + read > maxReply) throw new IOException("Instrument reply too large");
             reply.write(buffer, 0, read);
         }
         String value = new String(reply.toByteArray(), StandardCharsets.US_ASCII);

@@ -648,6 +648,7 @@ final class HandlebarKeyConfigViewController: UIViewController {
         label.setContentHuggingPriority(.required, for: .horizontal)
 
         let menu = ChoiceMenu(items: actionCases.map(\.title))
+        menu.applyTheme(nil, label: title)
         menu.selectedSegmentIndex = actionCases.firstIndex(of: current) ?? 0
         menu.addAction(UIAction { [weak self, weak menu] _ in
             guard let self, let menu, self.actionCases.indices.contains(menu.selectedSegmentIndex) else { return }

@@ -2,6 +2,7 @@
     <string name="ae5i_instrument">AE5i instrument settings</string>
     <string name="ae5i_detect">Read firmware and settings</string>
     <string name="ae5i_connect">Connect to your instrument hotspot or Wi-Fi Direct group</string>
+    <string name="ae5i_carplay_log_copy">Copy CarPlay diagnostics</string>
     <string name="ae5i_unconfirmed">No confirmation. Reconnect to the instrument Wi-Fi and read the settings again.</string>
     <string name="ae5i_restore_speed">Restore factory speed display</string>
     <string name="ae5i_actual_speed">Show actual wheel speed</string>

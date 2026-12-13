@@ -1,5 +1,7 @@
 package io.github.lswlc33.zeehowebnext
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -66,8 +68,7 @@ internal fun ae3MeterModel(state: CouiState): Boolean = meterVehicleModel(state)
 internal fun ae3MeterVehicle(state: CouiState): Boolean =
     !state.demo && state.vehicle?.isSharedVehicle() == false && ae3MeterModel(state)
 
-internal fun ae5iMeterVehicle(state: CouiState): Boolean =
-    !state.demo && state.vehicle?.isSharedVehicle() == false && meterVehicleModel(state) == "AE5I"
+internal fun ae5iMeterVehicle(state: CouiState): Boolean = MeterOtaPolicy.ae5iOnly(state)
 
 /**
  * 手机 OTA / 离线整包刷写是否适用于当前车辆：AE5i 与 AE4 非黑白屏（TFT）配置一起放行，
@@ -278,6 +279,19 @@ internal fun CouiAe5iMeterControls(
                             ?: stringResource(R.string.ae5i_connect),
                     enabled = enabled && !busy,
                     onClick = { perform(::detect) })
+            }
+            if (!audioOnly) item {
+                BasicComponent(title = stringResource(R.string.ae5i_carplay_log_copy), enabled = enabled && !busy,
+                    onClick = {
+                        perform {
+                            val log = withContext(Dispatchers.IO) { exchange(MeterDisplayWire::carplayLog) }
+                            requireCurrent()
+                            context.getSystemService(ClipboardManager::class.java)
+                                ?.setPrimaryClip(ClipData.newPlainText("CarPlay", log))
+                                ?: throw IOException("Clipboard unavailable")
+                            feedback = R.string.ccap_diag_copied
+                        }
+                    })
             }
             if (!audioOnly) speed?.let { detected -> item {
                 val title = if (detected.actual()) R.string.ae5i_restore_speed else R.string.ae5i_actual_speed

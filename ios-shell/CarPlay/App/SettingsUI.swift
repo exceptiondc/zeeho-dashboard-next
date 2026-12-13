@@ -2,10 +2,11 @@ import UIKit
 
 /// A pull-down choice with the subset of the UISegmentedControl API the app uses, so a setting can
 /// switch from segments to a menu without touching the code that reads it.
-final class ChoiceMenu: UIControl {
+final class ChoiceMenu: UIControl, UIPopoverPresentationControllerDelegate {
     private var items: [String]
     private var disabledItems = Set<Int>()
     private let button = UIButton(type: .system)
+    private var panelTheme: CarPlayPanelTheme?
     var selectedSegmentIndex: Int = 0 { didSet { refresh() } }
     var numberOfSegments: Int { items.count }
     var selectedTitle: String { items.indices.contains(selectedSegmentIndex) ? items[selectedSegmentIndex] : "" }
@@ -13,16 +14,22 @@ final class ChoiceMenu: UIControl {
     init(items: [String]) {
         self.items = items
         super.init(frame: .zero)
-        var configuration = UIButton.Configuration.plain()
-        configuration.image = UIImage(systemName: "chevron.up.chevron.down",
-                                      withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote, scale: .small))
-        configuration.imagePlacement = .trailing; configuration.imagePadding = 4
+        var configuration = UIButton.Configuration.tinted()
+        configuration.cornerStyle = .capsule
+        configuration.image = UIImage(systemName: "chevron.down",
+                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
+        configuration.imagePlacement = .trailing
+        configuration.imagePadding = 7
         configuration.titleLineBreakMode = .byTruncatingTail
-        configuration.baseForegroundColor = .secondaryLabel
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 0)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+        configuration.background.backgroundInsets = NSDirectionalEdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var attributes = $0
+            attributes.font = .preferredFont(forTextStyle: .subheadline)
+            return attributes
+        }
         button.configuration = configuration
-        button.titleLabel?.numberOfLines = 1
-        button.showsMenuAsPrimaryAction = true
+        button.addTarget(self, action: #selector(showOptions), for: .touchUpInside)
         button.translatesAutoresizingMaskIntoConstraints = false
         addSubview(button)
         NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: leadingAnchor), button.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -30,6 +37,14 @@ final class ChoiceMenu: UIControl {
         refresh()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func applyTheme(_ theme: CarPlayPanelTheme?, label: String) {
+        panelTheme = theme
+        button.accessibilityLabel = label
+        button.configuration?.baseBackgroundColor = theme?.primary
+        button.configuration?.baseForegroundColor = theme?.text
+        refresh()
+    }
 
     func setTitle(_ title: String?, forSegmentAt index: Int) {
         guard items.indices.contains(index) else { return }
@@ -43,28 +58,118 @@ final class ChoiceMenu: UIControl {
     override var intrinsicContentSize: CGSize {
         let measured = button.intrinsicContentSize
         guard let configuration = button.configuration else { return measured }
-        let font = button.titleLabel?.font ?? .preferredFont(forTextStyle: .body)
+        let font = UIFont.preferredFont(forTextStyle: .subheadline)
         let titleWidth = (selectedTitle as NSString).size(withAttributes: [.font: font]).width
         let insets = configuration.contentInsets
         let imageWidth = configuration.image.map { $0.size.width + configuration.imagePadding } ?? 0
-        let width = ceil(titleWidth + insets.leading + insets.trailing + imageWidth + 2)
-        return CGSize(width: max(measured.width, width), height: measured.height)
+        let requiredWidth = ceil(titleWidth + insets.leading + insets.trailing + imageWidth + 2)
+        return CGSize(width: min(max(measured.width, requiredWidth), 172), height: max(measured.height, 44))
     }
     override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
 
     private func refresh() {
         button.configuration?.title = selectedTitle
-        button.menu = UIMenu(children: items.enumerated().map { index, title in
-            UIAction(title: title, attributes: disabledItems.contains(index) ? .disabled : [],
-                     state: index == selectedSegmentIndex ? .on : .off) { [weak self] _ in
-                guard let self, self.selectedSegmentIndex != index else { return }
-                self.selectedSegmentIndex = index
-                self.sendActions(for: .valueChanged)
-            }
-        })
+        button.accessibilityValue = selectedTitle
         invalidateIntrinsicContentSize()
         // As a table accessory view the frame is not managed by Auto Layout.
         if let superview { frame.size = intrinsicContentSize; superview.setNeedsLayout() }
+    }
+
+    @objc private func showOptions() {
+        guard isEnabled, !items.isEmpty, let window, let responder = next else { return }
+        let presenter = sequence(first: responder, next: { $0.next }).compactMap { $0 as? UIViewController }.first
+        guard let presenter, presenter.presentedViewController == nil else { return }
+        let options = ChoiceMenuOptions(items: items, selected: selectedSegmentIndex, disabled: disabledItems, theme: panelTheme) { [weak self] index in
+            guard let self, self.isEnabled, self.items.indices.contains(index),
+                  !self.disabledItems.contains(index), self.selectedSegmentIndex != index else { return }
+            self.selectedSegmentIndex = index
+            self.sendActions(for: .valueChanged)
+        }
+        options.modalPresentationStyle = .popover
+        options.view.tintColor = button.tintColor
+        let rowHeight = max(48, UIFont.preferredFont(forTextStyle: .body).lineHeight + 20)
+        options.preferredContentSize = CGSize(width: min(280, window.bounds.width - 32), height: rowHeight * CGFloat(min(items.count, 6)) + 16)
+        guard let popover = options.popoverPresentationController else { return }
+        popover.sourceView = button
+        popover.sourceRect = button.bounds
+        popover.permittedArrowDirections = [.up, .down]
+        popover.backgroundColor = panelTheme?.surface ?? .secondarySystemGroupedBackground
+        popover.delegate = self
+        presenter.present(options, animated: true)
+    }
+
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle { .none }
+}
+
+private final class ChoiceMenuOptions: UITableViewController {
+    private let items: [String]
+    private let selected: Int
+    private let disabled: Set<Int>
+    private let theme: CarPlayPanelTheme?
+    private let onSelect: (Int) -> Void
+
+    init(items: [String], selected: Int, disabled: Set<Int>, theme: CarPlayPanelTheme?, onSelect: @escaping (Int) -> Void) {
+        self.items = items
+        self.selected = selected
+        self.disabled = disabled
+        self.theme = theme
+        self.onSelect = onSelect
+        super.init(style: .plain)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.backgroundColor = theme?.surface ?? .secondarySystemGroupedBackground
+        tableView.separatorStyle = .none
+        tableView.contentInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 48
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "choice")
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { items.count }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if items.indices.contains(selected) {
+            tableView.scrollToRow(at: IndexPath(row: selected, section: 0), at: .none, animated: false)
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let index = indexPath.row
+        let isSelected = index == selected
+        let enabled = !disabled.contains(index)
+        let cell = tableView.dequeueReusableCell(withIdentifier: "choice", for: indexPath)
+        let accent = theme?.primary ?? tableView.tintColor ?? .systemBlue
+        var content = cell.defaultContentConfiguration()
+        content.text = items[index]
+        content.textProperties.color = enabled ? (theme?.text ?? .label) : (theme?.muted ?? .tertiaryLabel)
+        content.textProperties.numberOfLines = 0
+        content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 16)
+        cell.contentConfiguration = content
+        var background = UIBackgroundConfiguration.clear()
+        background.backgroundColor = isSelected ? accent.withAlphaComponent(0.14) : .clear
+        background.backgroundInsets = NSDirectionalEdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8)
+        background.cornerRadius = 12
+        cell.backgroundConfiguration = background
+        cell.tintColor = accent
+        cell.accessoryType = isSelected ? .checkmark : .none
+        cell.selectionStyle = enabled ? .default : .none
+        cell.accessibilityTraits = isSelected ? [.button, .selected] : [.button]
+        if !enabled { cell.accessibilityTraits.insert(.notEnabled) }
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        guard !disabled.contains(indexPath.row) else {
+            tableView.deselectRow(at: indexPath, animated: false)
+            return
+        }
+        dismiss(animated: true)
+        onSelect(indexPath.row)
     }
 }
 
@@ -307,6 +412,10 @@ final class SettingsPageController: UITableViewController {
             case .control(let control):
                 control.removeFromSuperview()
                 control.translatesAutoresizingMaskIntoConstraints = true
+                if let menu = control as? ChoiceMenu {
+                    menu.applyTheme(panelTheme, label: row.title)
+                    content.textProperties.numberOfLines = 0
+                }
                 control.sizeToFit()
                 cell.accessoryView = control
             case .action:

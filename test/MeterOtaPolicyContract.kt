@@ -39,6 +39,9 @@ fun main() {
     // 归一化：空格（含全角）与大小写不影响判定。
     val policy = MeterOtaPolicy
     check(policy.allowedModels().isNotEmpty())
+    check(meterVehicleModel(state(model = "ae5i")) == "AE5I")
+    check(meterVehicleModel(state(model = " AE4 Pro MY25 ")) == "AE4PROMY25")
+    check(meterVehicleModel(state(model = "AE4\u3000Max2+")) == "AE4MAX2+")
 
     // AE5i 仍放行；AE4 非黑白屏（TFT）配置本次一并放行。
     val tftModels = listOf(
@@ -48,6 +51,7 @@ fun main() {
         "AE4 SE+ 升级版", "AE4i Pro+",
     )
     for (model in tftModels) {
+        check(policy.modelAllowed(meterVehicleModel(state(model = model)))) { "应放行：$model" }
         check(policy.available(state(model = model))) { "手机 OTA 应可用：$model" }
     }
 
@@ -57,6 +61,7 @@ fun main() {
         "AE3", "AE3 Pro", "AE3i Pro", "AE6 26款", "AE7", "EZ4 Pro", "MO3 Pro", "AE5", "AE4", "AE4 SE+",
     )
     for (model in lcdModels) {
+        check(!policy.modelAllowed(meterVehicleModel(state(model = model)))) { "不应放行：$model" }
         check(!policy.available(state(model = model))) { "手机 OTA 不应可用：$model" }
     }
 
@@ -70,6 +75,7 @@ fun main() {
     // 首页 vehicle_home 只在同 VIN 时采信；VIN 不一致或型号为空时退回车辆原始数据。
     check(meterVehicleModel(state(model = "AE4 MY25", homeVin = "OTHER", homeModel = "AE5i")) == "AE4MY25")
     check(meterVehicleModel(state(model = "AE5i", homeVin = "SYNVIN0000000001", homeModel = "AE4 Pro2+")) == "AE4PRO2+")
+    check(meterVehicleModel(state(model = "AE4 Max2", homeModel = "")) == "AE4MAX2")
     check(meterVehicleModel(state(model = "AE4 Max2", homeVin = "OTHER", homeModel = "")) == "AE4MAX2")
 
     // AE5i 专属控制不被 AE4 TFT 车型继承。

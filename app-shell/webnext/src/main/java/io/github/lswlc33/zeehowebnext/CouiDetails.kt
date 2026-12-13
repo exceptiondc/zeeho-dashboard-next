@@ -546,7 +546,35 @@ fun CouiFeaturePage(
                 }
             }
             "logs" -> item(key = "logs") {
-                FeatureCard { item { BasicComponent(title = stringResource(R.string.cf_export_logs), enabled = !busy, onClick = { confirmAction = "logs" }) } }
+                FeatureCard {
+                    item { BasicComponent(title = stringResource(R.string.cf_export_logs), enabled = !busy, onClick = { confirmAction = "logs" }) }
+                    item {
+                        BasicComponent(
+                            title = stringResource(R.string.cf_meter_samples),
+                            summary = stringResource(R.string.cf_meter_samples_hint),
+                            enabled = !busy,
+                            onClick = {
+                                if (writing) return@BasicComponent
+                                writing = true
+                                feedback = 0
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { MeterSampleLog.export(context) }
+                                        feedback = R.string.cf_meter_samples_saved
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (error: java.io.IOException) {
+                                        feedback = when (error.message) {
+                                            "meter_samples_empty" -> R.string.cf_meter_samples_empty
+                                            "export_cancelled" -> 0
+                                            else -> R.string.cf_meter_samples_failed
+                                        }
+                                    } finally { writing = false }
+                                }
+                            },
+                        )
+                    }
+                }
             }
             "cache" -> item(key = "cache") {
                 FeatureCard {

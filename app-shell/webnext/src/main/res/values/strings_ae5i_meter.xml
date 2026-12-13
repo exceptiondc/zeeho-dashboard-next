@@ -2,6 +2,7 @@
     <string name="ae5i_instrument">AE5i 仪表设置</string>
     <string name="ae5i_detect">读取仪表固件和设置</string>
     <string name="ae5i_connect">连接自己的仪表热点或仪表直连 Wi‑Fi</string>
+    <string name="ae5i_carplay_log_copy">复制 CarPlay 诊断日志</string>
     <string name="ae5i_unconfirmed">操作未收到确认。请连接仪表 Wi‑Fi 后重新读取。</string>
     <string name="ae5i_restore_speed">恢复原厂表显</string>
     <string name="ae5i_actual_speed">显示实际轮速</string>

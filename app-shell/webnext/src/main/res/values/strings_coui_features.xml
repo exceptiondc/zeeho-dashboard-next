@@ -181,4 +181,9 @@
     
     <string name="sv_no_service">这辆车没有智能服务记录</string><string name="sv_vehicle">车辆</string><string name="sv_end_date">到期日期</string><string name="sv_days_left">剩余天数</string><string name="sv_activate_date">激活日期</string><string name="sv_raw_status">服务状态位</string><string name="sv_status_note">仅显示服务到期时间，不能据此确认服务已开通。</string>
     <string name="ind_pair_mode">配对车辆（感应解锁 2.0）</string><string name="ind_pair_hint">允许蓝牙权限，靠近并开启车辆，按提示连接并配对</string><string name="ind_twin_mode">孪生仪表</string><string name="ind_twin_hint">把手机当作第二块仪表，查看钥匙与骑行记录</string><string name="ind_note">在手机上完成蓝牙配对和诊断，不会上传钥匙数据。</string>
+    <string name="cf_meter_samples">测试：读取仪表原始报文</string>
+    <string name="cf_meter_samples_hint">连接支持采样的仪表 Wi-Fi，样本单独导出</string>
+    <string name="cf_meter_samples_saved">仪表原始报文已导出</string>
+    <string name="cf_meter_samples_empty">仪表暂未收到样本</string>
+    <string name="cf_meter_samples_failed">读取失败，请确认已连接仪表 Wi-Fi 且固件支持采样</string>
 </resources>

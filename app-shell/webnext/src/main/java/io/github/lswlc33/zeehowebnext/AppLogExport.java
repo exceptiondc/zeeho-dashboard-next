@@ -62,6 +62,18 @@ public final class AppLogExport {
         } finally { BUSY.set(false); }
     }
 
+    static String exportMeterSamples(Context context, String text) throws IOException {
+        MeterSampleLog.validate(text);
+        if (!BUSY.compareAndSet(false, true)) throw new IOException("export_busy");
+        try {
+            String name = "ae5i-samples-" + filename();
+            byte[] bytes = text.getBytes(StandardCharsets.US_ASCII);
+            if (Build.VERSION.SDK_INT >= 29) return downloads(context.getApplicationContext(), name, bytes);
+            if (!(context instanceof Activity)) throw new IOException("export_activity_required");
+            return document((Activity) context, name, bytes);
+        } finally { BUSY.set(false); }
+    }
+
     private static String filename() {
         long now = System.currentTimeMillis();
         long at = LAST_NAME_AT.updateAndGet(previous -> Math.max(now, previous + 1));

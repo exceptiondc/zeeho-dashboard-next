@@ -78,13 +78,15 @@ try {
   const page = readFileSync(path.join(source, 'CouiMeterOtaPage.kt'), 'utf8');
   const policy = readFileSync(path.join(source, 'MeterOtaPolicy.kt'), 'utf8');
   assert.match(page, /val phoneOtaAvailable = meterOtaVehicle\(state\)/);
+  assert.match(controls, /internal fun meterOtaVehicle\(state: CouiState\): Boolean = MeterOtaPolicy\.available\(state\)/);
+  assert.match(controls, /internal fun ae5iMeterVehicle\(state: CouiState\): Boolean = MeterOtaPolicy\.ae5iOnly\(state\)/);
   assert.doesNotMatch(page, /MeterPushSettings|cmota_push_only|cmota_settings/);
   assert.match(policy, /"AE4PROMY25"/);
   assert.match(policy, /"AE4IPRO\+"/);
   assert.doesNotMatch(policy, /"AE4MY25"|"AE4"|"AE4SE\+"|"AE3"/, '黑白屏配置与 AE3 不得进入放行表');
   for (const locale of ['values', 'values-en']) {
     const strings = readFileSync(path.join(root, 'app-shell/webnext/src/main/res', locale, 'strings_coui_meter_ota.xml'), 'utf8');
-    assert.doesNotMatch(strings, /10086|10950|SW\.1\.01|Gemini|cmota_push_only|cmota_settings/,
+    assert.doesNotMatch(strings, /10086|10950|SW\.|Gemini|cmota_push_only|cmota_settings/,
       `${locale} 不应再出现端口/固件版本/平台/仅推包文案`);
     assert.match(strings, /cmota_flash/);
     assert.match(strings, /cmota_phone_ota/);

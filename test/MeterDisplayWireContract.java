@@ -62,6 +62,21 @@ public final class MeterDisplayWireContract {
         check(exchange(bytes("\u00ac\u00edZHCAR1O045\n"), "AE5I WS.2.02 CARD 045 1\n",
             s -> MeterDisplayWire.exchangeCard(s, "WS.2.02", new MeterDisplayWire.CardRequest('O', 45))).opacity() == 45, "Speed card opacity");
         String http = "HTTP/1.1 200 OK\r\n\r\n";
+        byte[] carplayRequest = bytes("POST /zeehomb-display/carplay/log/read HTTP/1.1\r\n"
+            + "Host: 192.168.0.1:10086\r\nOrigin: https://lswlc33.github.io\r\nX-Zeehomb-Meter: 1\r\n"
+            + "Connection: close\r\nContent-Length: 0\r\n\r\n");
+        String carplay = "AE5I WS.2.28 CARPLAY LOG1\n84 receiver.executable_missing\n88 menu.waiting\nEND\n";
+        check(exchange(carplayRequest, http + carplay, MeterDisplayWire::carplayLog).equals(carplay), "CarPlay diagnostic snapshot");
+        String combined = "AE5I WS.2.29 CARPLAY LOG1\n1234 menu.waiting\n1235 receiver.mfi_sign_ok rc=0\nEND\n";
+        check(exchange(carplayRequest, http + combined, MeterDisplayWire::carplayLog).equals(combined), "Combined CarPlay diagnostics");
+        StringBuilder retained = new StringBuilder("AE5I WS.2.29 CARPLAY LOG1\n");
+        for (int index = 0; index < 128; index++) retained.append(index).append(" receiver.mfi_sign_ok rc=0\n");
+        retained.append("END\n");
+        check(exchange(carplayRequest, http + retained, MeterDisplayWire::carplayLog).equals(retained.toString()), "Combined retention limit");
+        try {
+            exchange(carplayRequest, http + carplay.substring(0, carplay.length() - 4), MeterDisplayWire::carplayLog);
+            throw new AssertionError("Incomplete diagnostic snapshot accepted");
+        } catch (IOException expected) { }
         String audio = "AE5I WS.2.02 AUDIO ";
         check(exchange(httpRequest("audio/read", new byte[0]), http + audio + "READY\n", s -> MeterDisplayWire.audioReady(s, "WS.2.02")), "Audio capability");
         check(!exchange(httpRequest("audio/read", new byte[0]), http + "AE5I WS.2.01 AUDIO READY\n", s -> MeterDisplayWire.audioReady(s, "WS.2.02")), "Ignore old version for audio");

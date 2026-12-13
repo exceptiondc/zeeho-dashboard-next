@@ -221,4 +221,9 @@
     <string name="coui_copied_token">Token copied</string>
     <string name="coui_selected">Selected</string>
     <string name="coui_token_hint">Only stored in the private storage of this app. Adding verifies the account and reads the vehicle list.</string>
+    <string name="cf_meter_samples">Test: read raw instrument reports</string>
+    <string name="cf_meter_samples_hint">Join the instrument Wi-Fi to export samples as a separate file</string>
+    <string name="cf_meter_samples_saved">Instrument reports exported</string>
+    <string name="cf_meter_samples_empty">The instrument has not captured any reports</string>
+    <string name="cf_meter_samples_failed">Read failed. Check the instrument Wi-Fi and firmware support</string>
 </resources>
