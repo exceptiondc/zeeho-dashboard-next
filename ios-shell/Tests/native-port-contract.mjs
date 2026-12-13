@@ -65,6 +65,9 @@ const providerSites=appSources.flatMap(f=>[...read(f).matchAll(/:\s*AppShortcuts
 assert.deepEqual(providerSites.length,1,'exactly one AppShortcutsProvider per app bundle; found: '+providerSites.join(', '));assertions++;
 const provider=read(providerSites[0]);
 for(const m of ['RunDailyTasksIntent()','StartCarPlayIntent()','StopCarPlayIntent()','\\(.applicationName)'])has(provider,m);
+// appShortcuts is an AppShortcutsBuilder body: one AppShortcut expression per line.
+// An array literal there fails with "cannot convert '[AppShortcut]' to 'AppShortcut'".
+assert.ok(!/static var appShortcuts: \[AppShortcut\]\s*\{\s*\[/.test(provider),'appShortcuts must not be an array literal');assertions++;
 const layout=read('Widgets/ZeehoWidgets.swift');
 for(const m of ['.systemSmall, .systemMedium, .systemLarge','statsHidden: settings?.statsHidden ?? false','ZeehoLiveActivityWidget()'])has(layout,m);
 const live=read('Widgets/LiveActivityWidget.swift');

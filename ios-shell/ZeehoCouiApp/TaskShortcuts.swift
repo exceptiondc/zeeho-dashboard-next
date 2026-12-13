@@ -41,20 +41,20 @@ struct RunDailyTasksIntent: AppIntent {
 /// 因此今日任务与 CarPlay 启停的快捷指令都登记在这里，CarPlay 那一侧只保留 Intent 定义。
 @available(iOS 16.0, *)
 struct CouiAppShortcuts: AppShortcutsProvider {
+    // appShortcuts 使用 AppShortcutsBuilder 结果构建器：每行一个 AppShortcut 表达式，
+    // 不能写成数组字面量（否则报 cannot convert '[AppShortcut]' to 'AppShortcut'）。
     static var appShortcuts: [AppShortcut] {
-        [
-            AppShortcut(
-                intent: RunDailyTasksIntent(),
-                phrases: [
-                    "用 \(.applicationName) 跑今日任务",
-                    "用 \(.applicationName) 签到",
-                    "Run daily tasks in \(.applicationName)",
-                ],
-                shortTitle: "今日任务",
-                systemImageName: "checkmark.circle"
-            ),
-            AppShortcut(intent: StartCarPlayIntent(), phrases: ["用 \(.applicationName) 启动 CarPlay"]),
-            AppShortcut(intent: StopCarPlayIntent(), phrases: ["用 \(.applicationName) 停止 CarPlay"]),
-        ]
+        AppShortcut(
+            intent: RunDailyTasksIntent(),
+            phrases: [
+                "用 \(.applicationName) 跑今日任务",
+                "用 \(.applicationName) 签到",
+                "Run daily tasks in \(.applicationName)",
+            ],
+            shortTitle: "今日任务",
+            systemImageName: "checkmark.circle"
+        )
+        AppShortcut(intent: StartCarPlayIntent(), phrases: ["用 \(.applicationName) 启动 CarPlay"])
+        AppShortcut(intent: StopCarPlayIntent(), phrases: ["用 \(.applicationName) 停止 CarPlay"])
     }
 }
