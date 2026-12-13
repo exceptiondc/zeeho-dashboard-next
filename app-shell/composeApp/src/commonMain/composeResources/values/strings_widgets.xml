@@ -19,6 +19,12 @@
     <string name="widget_theme_system">Follow system</string>
     <string name="widget_theme_light">Light</string>
     <string name="widget_theme_dark">Dark</string>
+    <string name="carplay_entry_title">CarPlay projector</string>
+    <string name="carplay_entry_hint">After joining the instrument hotspot, open the CarPlay receiver to mirror the dash. Connection and projection run in the native module.</string>
+    <string name="carplay_entry_open">Open CarPlay dashboard</string>
+    <string name="widget_compact_leading">Dynamic Island left value</string>
+    <string name="widget_compact_trailing">Dynamic Island right value</string>
+    <string name="widget_compact_hint">Compact mode shows two numbers only, without icons or units.</string>
     <string name="widget_show_statistics">Show statistics</string>
     <string name="widget_statistics">Statistics</string>
     <string name="widget_stats_hint">Medium widgets use two slots; large widgets use six. Missing observations stay unknown.</string>

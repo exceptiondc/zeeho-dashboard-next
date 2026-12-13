@@ -112,25 +112,7 @@ internal fun SettingsPage(repository: AppRepository, state: AppState, onBack: ((
                 }
                 if (onAppearance != null) item { BasicComponent(title = stringResource(Res.string.appearance_shared_title), onClick = onAppearance) }
                 item { BasicComponent(title = stringResource(Res.string.ios_storage_security), summary = stringResource(Res.string.ios_storage_security_hint)) }
-                if (onWidgets != null) item { BasicComponent(title = stringResource(Res.string.widget_title), summary = stringResource(Res.string.widget_summary), onClick = onWidgets) }
                 item { BasicComponent(title = stringResource(Res.string.ios_capabilities), onClick = onCapabilities) }
-            }
-        }
-        if (openCarPlay != null) item(key = "instrument-carplay") {
-            PreferenceCategory(title = stringResource(Res.string.ios_instrument_settings))
-            RowsCard {
-                item {
-                    BasicComponent(title = stringResource(Res.string.ios_carplay), onClick = {
-                        openCarPlay(colors.isDark, mapOf(
-                            "page" to colors.backgroundWithCard.hex(),
-                            "surface" to colors.card.hex(),
-                            "inset" to colors.backgroundWithCard.hex(),
-                            "text" to colors.labelPrimary.hex(),
-                            "muted" to colors.labelSecondary.hex(),
-                            "primary" to colors.primary.hex(),
-                        ))
-                    })
-                }
             }
         }
     }

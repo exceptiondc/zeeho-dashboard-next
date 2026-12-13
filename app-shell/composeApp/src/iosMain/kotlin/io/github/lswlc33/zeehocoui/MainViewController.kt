@@ -101,7 +101,7 @@ private fun createMainViewController(
             ZeehoCouiApp(repository, files, surfaces = surfaces, openCarPlay = carPlay?.let { it::openCarPlay },
                 iosDiagnosticsEnabled = true,
                 capabilities = io.github.lswlc33.zeehocoui.platform.AppHostCapabilities(
-                    diagnostics = true, widgets = surfaces != null, carPlay = carPlay != null))
+                    diagnostics = true, widgets = surfaces != null, carPlay = carPlay != null, tasks = true))
         }
     }
     controller = compose

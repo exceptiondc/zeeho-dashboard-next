@@ -5,6 +5,14 @@
     <string name="device_parity_cg_gen3_unsupported_body">尊贵的 C-link OS 用户，你的系统不支持使用孪生仪表</string>
     <string name="device_parity_cg_gen3_unsupported_exit">退出</string>
     <string name="device_parity_cg_gen3_unsupported_ok">我知道了</string>
+    <string name="device_parity_ciu3_title">感应解锁 3.0</string>
+    <string name="device_parity_ciu3_ble1_label">BLE1（T-Box）</string>
+    <string name="device_parity_ciu3_ble2_label">BLE2（HMI 仪表）</string>
+    <string name="device_parity_ciu3_flow_title">3.0 双蓝牙配对流程</string>
+    <string name="device_parity_ciu3_flow_body">云端登记设备标识（inductiveUnlockType=3.0），分别向 BLE1（T-Box）与 BLE2（HMI 仪表）下发 0x77 LTK 绑定帧，并轮询双端配对状态与 0x99 双蓝牙 RSSI。</string>
+    <string name="device_parity_ciu3_not_gen3">当前车辆非感应解锁 3.0，仅展示设备与协议信息。</string>
+    <string name="device_parity_ciu3_pair_action">开始配对（3.0）</string>
+    <string name="device_parity_ciu3_pair_confirm">请开启车辆并靠近车机。配对将向云端登记 3.0 设备标识，并依次向 BLE1（T-Box）与 BLE2（HMI 仪表）写入 LTK 绑定。</string>
     <string name="device_parity_cap_choose_vehicle">请先选择已验证车辆；演示模式不支持此操作</string>
     <string name="device_parity_cap_confirm">确认保存</string>
     <string name="device_parity_cap_learn_confirm">请先开启车辆并准备好 NFC 卡片。进入学习后，将卡片靠近车辆感应区。</string>

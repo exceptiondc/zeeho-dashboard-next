@@ -195,3 +195,85 @@ internal fun AndroidDeviceInductivePage(state: AppState?, onBack: () -> Unit, mo
         }
     }
 }
+
+@Composable
+internal fun AndroidDeviceInductive3Page(state: AppState?, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val feedback = rememberDevicePageFeedback()
+    val host = deviceHostSnapshot()
+    val data = host.inductive
+    val busy = (data["busy"] as? JsonPrimitive)?.booleanOrNull == true
+    val generation = (data["generation"] as? JsonPrimitive)?.intOrNull ?: meterInductiveGeneration(null, state?.vehicle?.raw)
+    val session = LocalDeviceHostSession.current
+    val eligible = androidDeviceOwnedMeter(state)
+    val pairable3 = generation == 3 && eligible && host.foreground && !busy
+    var confirm3 by remember { mutableStateOf(false) }
+    LaunchedEffect(session, host.foreground, eligible) {
+        if (!host.foreground) { confirm3 = false; return@LaunchedEffect }
+        if (eligible && session != null) {
+            try { session.perform(DeviceHostCommand(DeviceHostAction.InductiveRefresh)) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { feedback.notice("DEVICE_REQUEST_FAILED") }
+        }
+    }
+    val ble1 = data.text("ble1").ifBlank { state?.vehicle?.raw?.text("bluetoothAddress", "bleMac").orEmpty() }.ifBlank { stringResource(Res.string.device_parity_ciu_status_unknown) }
+    val ble2 = data.text("ble2").ifBlank { state?.vehicle?.raw?.text("hmiBluetoothAddress").orEmpty() }.ifBlank { stringResource(Res.string.device_parity_ciu_status_unknown) }
+    CouiPage(title = stringResource(Res.string.device_parity_ciu3_title), onBack = onBack, modifier = modifier,
+        wide = isWideWindow(), snackbarHostState = feedback.snackbar,
+        actions = {
+            IconButton(onClick = { feedback.host(DeviceHostAction.InductiveRefresh, emptyMap()) },
+                enabled = androidDeviceOwnedMeter(state) && !busy && host.foreground) {
+                Icon(COUIIcons.Refresh, stringResource(Res.string.device_parity_cap_refresh))
+            }
+        },
+        overlays = {
+            CouiOverlayDialog(show = confirm3, title = stringResource(Res.string.device_parity_ciu3_pair_action),
+                summary = stringResource(Res.string.device_parity_ciu3_pair_confirm), onDismissRequest = { confirm3 = false }) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction(stringResource(Res.string.device_parity_cap_cancel)) { confirm3 = false },
+                    positive = DialogButtonBarAction(stringResource(Res.string.device_parity_cap_confirm), enabled = pairable3, recommended = true) {
+                        confirm3 = false
+                        feedback.host(DeviceHostAction.InductivePair, mapOf("generation" to "3"))
+                    },
+                )
+            }
+        }) {
+        item("vehicle3") {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                CardListGroup {
+                    item { BasicComponent(title = stringResource(Res.string.device_parity_ciu_vehicle_label),
+                        summary = state?.vehicle?.name?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.device_parity_ciu_no_vehicle)) }
+                    item { BasicComponent(title = stringResource(Res.string.device_parity_ciu_version_label),
+                        summary = when (generation) {
+                            0 -> stringResource(Res.string.device_acceptance_ciu_state_off)
+                            1 -> "1.0"
+                            2 -> "2.0"
+                            3 -> "3.0 (C-link OS)"
+                            else -> stringResource(Res.string.device_parity_ciu_status_unknown)
+                        }) }
+                    item { BasicComponent(title = stringResource(Res.string.device_parity_ciu3_ble1_label), summary = ble1) }
+                    item { BasicComponent(title = stringResource(Res.string.device_parity_ciu3_ble2_label), summary = ble2) }
+                    item { BasicComponent(title = stringResource(deviceConnectionNotice(data.text("state"), data.text("reason")))) }
+                    if (generation != 3) {
+                        item { BasicComponent(summary = stringResource(Res.string.device_parity_ciu3_not_gen3)) }
+                    }
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Button(onClick = { confirm3 = true }, enabled = pairable3, modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
+                                Text(stringResource(Res.string.device_parity_ciu3_pair_action))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item("flow3") {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                CardListGroup {
+                    item { BasicComponent(title = stringResource(Res.string.device_parity_ciu3_flow_title),
+                        summary = stringResource(Res.string.device_parity_ciu3_flow_body)) }
+                }
+            }
+        }
+    }
+}

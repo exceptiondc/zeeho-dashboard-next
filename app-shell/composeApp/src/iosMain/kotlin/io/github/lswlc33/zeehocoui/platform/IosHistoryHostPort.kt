@@ -2,8 +2,18 @@
 
 package io.github.lswlc33.zeehocoui.platform
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import org.jetbrains.skia.Image as SkiaImage
+import platform.CoreGraphics.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import io.github.lswlc33.zeehocoui.data.*
@@ -373,8 +383,9 @@ public class IosHistoryHostPort(
     @Composable
     override fun MapSurface(request: HistoryMapRequest, modifier: Modifier) {
         if (!request.visible) return
-        val isStaticPreview = !request.interactive && request.track.isEmpty()
-        if (isStaticPreview) {
+        // Non-interactive previews (home parking card & ride record track preview) render as pure Compose Image
+        // from MKMapSnapshotter so rounded Card/Expandable clipping never produces UIKitView black screens.
+        if (!request.interactive) {
             IosStaticSnapshotMap(request, modifier)
             return
         }
@@ -405,23 +416,33 @@ public class IosHistoryHostPort(
     @Composable
     private fun IosStaticSnapshotMap(request: HistoryMapRequest, modifier: Modifier) {
         val isDark = isSystemInDarkTheme()
-        val snapshotHolder = remember { IosMapSnapshotHolder() }
-        DisposableEffect(snapshotHolder) {
-            onDispose { snapshotHolder.cancel() }
+        val density = LocalDensity.current.density.coerceAtLeast(1f)
+        var sizePx by remember { mutableStateOf(0 to 0) }
+        var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+        val trackHash = remember(request.track) { request.track.hashCode() }
+
+        LaunchedEffect(request.latitude, request.longitude, trackHash, request.zoom, request.satellite, isDark, sizePx) {
+            val widthPt = (sizePx.first / density).toDouble().takeIf { it >= 32.0 } ?: 340.0
+            val heightPt = (sizePx.second / density).toDouble().takeIf { it >= 32.0 } ?: 180.0
+            val rendered = IosMapSnapshotRenderer.render(request, widthPt, heightPt, isDark)
+            if (rendered != null) bitmap = rendered
         }
-        UIKitView(
-            modifier = modifier,
-            factory = {
-                UIImageView().apply {
-                    contentMode = UIViewContentMode.UIViewContentModeScaleAspectFill
-                    clipsToBounds = true
-                    backgroundColor = UIColor.secondarySystemBackgroundColor
-                }
+
+        Box(
+            modifier = modifier.onSizeChanged { sz ->
+                if (sz.width > 0 && sz.height > 0) sizePx = sz.width to sz.height
             },
-            update = { imageView ->
-                snapshotHolder.render(imageView, request, isDark)
-            },
-        )
+        ) {
+            val img = bitmap
+            if (img != null) {
+                Image(
+                    bitmap = img,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
     }
 }
 
@@ -445,7 +466,12 @@ private class IosMapHolder {
     private var lastWalkingRouteKey: String = ""
 
     fun createMapView(request: HistoryMapRequest): MKMapView {
-        val mapView = MKMapView()
+        val mapView = LayoutAwareMapView(
+            frame = CGRectMake(0.0, 0.0, 360.0, 360.0),
+            onValidBounds = { view -> reapplyPendingViewport(view) },
+        )
+        mapView.opaque = true
+        mapView.backgroundColor = UIColor.systemBackgroundColor
         val delegate = IosMapViewDelegate()
         mapDelegate = delegate
         mapView.delegate = delegate
@@ -463,6 +489,19 @@ private class IosMapHolder {
         applyInteraction(mapView, request.interactive)
         updateMapView(mapView, request)
         return mapView
+    }
+
+    private fun reapplyPendingViewport(mapView: MKMapView) {
+        val bounds = lastTrackBounds
+        if (bounds != null) {
+            mapView.setVisibleMapRect(bounds, edgePadding = UIEdgeInsetsMake(32.0, 32.0, 32.0, 32.0), animated = false)
+            return
+        }
+        val car = lastCarCoord
+        if (car != null && !hasPositionedCamera) {
+            centerOn(mapView, car.first, car.second, 16.0)
+            hasPositionedCamera = true
+        }
     }
 
     private fun applyInteraction(mapView: MKMapView, interactive: Boolean) {
@@ -739,63 +778,120 @@ private class IosMapHolder {
     }
 }
 
-private class IosMapSnapshotHolder {
-    private var activeSnapshotter: MKMapSnapshotter? = null
-    private var lastKey: String = ""
+private class LayoutAwareMapView(
+    frame: CValue<CGRect>,
+    private val onValidBounds: (MKMapView) -> Unit,
+) : MKMapView(frame = frame) {
+    private var lastLayoutSize: Pair<Int, Int> = 0 to 0
 
-    fun render(imageView: UIImageView, request: HistoryMapRequest, isDark: Boolean) {
-        val lat = request.latitude?.takeIf { it.isFinite() && it in -90.0..90.0 && (it != 0.0 || request.longitude != 0.0) }
-        val lon = request.longitude?.takeIf { it.isFinite() && it in -180.0..180.0 }
-        if (lat == null || lon == null) {
-            cancel()
-            imageView.image = null
-            lastKey = ""
-            return
+    override fun layoutSubviews() {
+        super.layoutSubviews()
+        val size = bounds.useContents { size.width.toInt() to size.height.toInt() }
+        if (size.first > 16 && size.second > 16 && size != lastLayoutSize) {
+            lastLayoutSize = size
+            onValidBounds(this)
         }
-        val (wgsLat, wgsLon) = gcj02ToWgs84(lat, lon)
-        val width = imageView.bounds.useContents { size.width }.takeIf { it >= 32.0 } ?: 360.0
-        val height = imageView.bounds.useContents { size.height }.takeIf { it >= 32.0 } ?: 180.0
-        val key = (wgsLat * 1e5).toInt().toString() + ":" + (wgsLon * 1e5).toInt() + ":" + request.zoom + ":" + request.satellite + ":" + isDark + ":" + width.toInt() + "x" + height.toInt()
-        if (key == lastKey) return
-        lastKey = key
-        snapshotCache[key]?.let { cached ->
-            imageView.image = cached
-            return
+    }
+}
+
+private object IosMapSnapshotRenderer {
+    private const val MAX_CACHE_ENTRIES = 24
+    private val cache = LinkedHashMap<String, ImageBitmap>()
+
+    suspend fun render(
+        request: HistoryMapRequest,
+        widthPt: Double,
+        heightPt: Double,
+        isDark: Boolean,
+    ): ImageBitmap? {
+        val validTrack = request.track.filter { it.latitude.isFinite() && it.longitude.isFinite() }
+        val region: CValue<MKCoordinateRegion>
+        val cacheKey: String
+        if (validTrack.isNotEmpty()) {
+            val wgsPoints = validTrack.map { gcj02ToWgs84(it.latitude, it.longitude) }
+            val minLat = wgsPoints.minOf { it.first }
+            val maxLat = wgsPoints.maxOf { it.first }
+            val minLon = wgsPoints.minOf { it.second }
+            val maxLon = wgsPoints.maxOf { it.second }
+            val centerLat = (minLat + maxLat) / 2.0
+            val centerLon = (minLon + maxLon) / 2.0
+            val spanLat = ((maxLat - minLat) * 1.45).coerceAtLeast(0.004)
+            val spanLon = ((maxLon - minLon) * 1.45).coerceAtLeast(0.004)
+            region = MKCoordinateRegionMake(CLLocationCoordinate2DMake(centerLat, centerLon), MKCoordinateSpanMake(spanLat, spanLon))
+            cacheKey = "track:" + validTrack.hashCode() + ":" + request.satellite + ":" + isDark + ":" + widthPt.toInt() + "x" + heightPt.toInt()
+        } else {
+            val lat = request.latitude?.takeIf { it.isFinite() && it in -90.0..90.0 && (it != 0.0 || request.longitude != 0.0) } ?: return null
+            val lon = request.longitude?.takeIf { it.isFinite() && it in -180.0..180.0 } ?: return null
+            val (wgsLat, wgsLon) = gcj02ToWgs84(lat, lon)
+            val spanMeters = (1200.0 * 2.0.pow(16.0 - request.zoom)).coerceIn(200.0, 50_000.0)
+            region = MKCoordinateRegionMakeWithDistance(CLLocationCoordinate2DMake(wgsLat, wgsLon), spanMeters, spanMeters)
+            cacheKey = "pt:" + (wgsLat * 1e5).toInt() + ":" + (wgsLon * 1e5).toInt() + ":" + request.zoom + ":" + request.satellite + ":" + isDark + ":" + widthPt.toInt() + "x" + heightPt.toInt()
         }
-        cancel()
-        val spanMeters = (1200.0 * 2.0.pow(16.0 - request.zoom)).coerceIn(200.0, 50_000.0)
+        cache[cacheKey]?.let { return it }
+
         val style = if (isDark) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight
         val options = MKMapSnapshotOptions().apply {
-            region = MKCoordinateRegionMakeWithDistance(CLLocationCoordinate2DMake(wgsLat, wgsLon), spanMeters, spanMeters)
+            this.region = region
             mapType = if (request.satellite) MKMapTypeHybrid else MKMapTypeStandard
-            size = platform.CoreGraphics.CGSizeMake(width, height)
-            scale = UIScreen.mainScreen.scale
+            size = CGSizeMake(widthPt, heightPt)
+            scale = UIScreen.mainScreen.scale.coerceAtMost(2.0)
             traitCollection = UITraitCollection.traitCollectionWithUserInterfaceStyle(style)
         }
         val snapshotter = MKMapSnapshotter(options = options)
-        activeSnapshotter = snapshotter
-        snapshotter.startWithCompletionHandler { snapshot, _ ->
-            if (activeSnapshotter === snapshotter && snapshot != null) {
-                putCachedSnapshot(key, snapshot.image)
-                imageView.image = snapshot.image
+        val renderedImage = suspendCancellableCoroutine<UIImage?> { cont ->
+            cont.invokeOnCancellation { snapshotter.cancel() }
+            snapshotter.startWithCompletionHandler { snapshot, _ ->
+                if (!cont.isActive) return@startWithCompletionHandler
+                if (snapshot == null) {
+                    cont.resume(null)
+                    return@startWithCompletionHandler
+                }
+                val finalImg = if (validTrack.size >= 2) drawTrackOnSnapshot(snapshot, validTrack) else snapshot.image
+                cont.resume(finalImg)
             }
+        } ?: return null
+        val pngData = UIImagePNGRepresentation(renderedImage) ?: return null
+        val bytes = pngData.iosBytes(16 * 1024 * 1024)
+        val bitmap = runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull() ?: return null
+        if (cache.size >= MAX_CACHE_ENTRIES) {
+            val oldest = cache.keys.firstOrNull()
+            if (oldest != null) cache.remove(oldest)
         }
+        cache[cacheKey] = bitmap
+        return bitmap
     }
 
-    fun cancel() {
-        activeSnapshotter?.cancel()
-        activeSnapshotter = null
-    }
-
-    private companion object {
-        private const val MAX_CACHE_ENTRIES = 24
-        private val snapshotCache = LinkedHashMap<String, UIImage>()
-        private fun putCachedSnapshot(key: String, image: UIImage) {
-            if (snapshotCache.size >= MAX_CACHE_ENTRIES) {
-                val oldest = snapshotCache.keys.firstOrNull()
-                if (oldest != null) snapshotCache.remove(oldest)
+    private fun drawTrackOnSnapshot(snapshot: MKMapSnapshot, track: List<HistoryMapPoint>): UIImage {
+        val base = snapshot.image
+        UIGraphicsBeginImageContextWithOptions(base.size, true, base.scale)
+        try {
+            base.drawAtPoint(CGPointMake(0.0, 0.0))
+            val ctx = UIGraphicsGetCurrentContext()
+            if (ctx != null) {
+                CGContextSetLineWidth(ctx, 3.5)
+                CGContextSetLineCap(ctx, CGLineCap.kCGLineCapRound)
+                CGContextSetLineJoin(ctx, CGLineJoin.kCGLineJoinRound)
+                UIColor.systemBlueColor.setStroke()
+                var open = false
+                for (pt in track) {
+                    val (wLat, wLon) = gcj02ToWgs84(pt.latitude, pt.longitude)
+                    val cgPt = snapshot.pointForCoordinate(CLLocationCoordinate2DMake(wLat, wLon))
+                    cgPt.useContents {
+                        if (!open || pt.gapBefore) {
+                            if (open) CGContextStrokePath(ctx)
+                            CGContextBeginPath(ctx)
+                            CGContextMoveToPoint(ctx, x, y)
+                            open = true
+                        } else {
+                            CGContextAddLineToPoint(ctx, x, y)
+                        }
+                    }
+                }
+                if (open) CGContextStrokePath(ctx)
             }
-            snapshotCache[key] = image
+            return UIGraphicsGetImageFromCurrentImageContext() ?: base
+        } finally {
+            UIGraphicsEndImageContext()
         }
     }
 }

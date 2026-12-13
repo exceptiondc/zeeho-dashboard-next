@@ -55,6 +55,7 @@ public sealed interface CouiRoute : NavKey {
     @Serializable public data object Controller : CouiRoute { override val path: String = "controller" }
     @Serializable public data object ExternalDevices : CouiRoute { override val path: String = "external_devices" }
     @Serializable public data object Inductive : CouiRoute { override val path: String = "inductive" }
+    @Serializable public data object Inductive3 : CouiRoute { override val path: String = "inductive3" }
     @Serializable public data object Gauge : CouiRoute { override val path: String = "gauge" }
     @Serializable public data object Catalog : CouiRoute { override val path: String = "catalog" }
 

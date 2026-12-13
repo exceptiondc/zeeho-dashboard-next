@@ -37,6 +37,7 @@ public fun SharedProfilePage(
     onStatClick: (String) -> Unit,
     onAppSettings: () -> Unit,
     androidFeaturesAvailable: Boolean = true,
+    tasksAvailable: Boolean = androidFeaturesAvailable,
     iosDiagnosticsEnabled: Boolean = false,
     onOpenDiagnostics: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -65,7 +66,7 @@ public fun SharedProfilePage(
         item("profile_notices") { notices() }
         item("user_card") {
             ProfileUserCard(model.user ?: ProfileUserModel(nickname = stringResource(Res.string.profile_shared_signed_out)),
-                onOpen, onStatClick, model.readOnly, androidFeaturesAvailable = androidFeaturesAvailable, avatar = avatar, onAvatarClick = onAvatarClick, cardSurface = cardSurface)
+                onOpen, onStatClick, model.readOnly, androidFeaturesAvailable = tasksAvailable, avatar = avatar, onAvatarClick = onAvatarClick, cardSurface = cardSurface)
         }
         item("ride_analyse") { ProfileRideCard(model.ride, onOpen, model.readOnly, cardSurface = cardSurface) }
         item("battery_card") {

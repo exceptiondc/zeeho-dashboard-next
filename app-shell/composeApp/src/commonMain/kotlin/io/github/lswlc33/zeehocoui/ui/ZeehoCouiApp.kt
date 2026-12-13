@@ -178,7 +178,7 @@ public fun ZeehoCouiApp(
                             DashboardPage(repository, state, initialTask, surfaceTicket, surfaceError,
                                 onDismissPending = { surfaces?.dismissPendingControl() }, onOpen = ::open,
                                 openCarPlay = openCarPlay, widgetsAvailable = capabilities.widgets,
-                                iosDiagnosticsEnabled = capabilities.diagnostics, androidFeaturesAvailable = capabilities.androidSystem, preferences = preferences, onThemeChange = themeStore::update)
+                                iosDiagnosticsEnabled = capabilities.diagnostics, androidFeaturesAvailable = capabilities.androidSystem, tasksAvailable = capabilities.tasks, preferences = preferences, onThemeChange = themeStore::update)
                         }
                     }
                     for (route in sharedAndroidDestinations) {

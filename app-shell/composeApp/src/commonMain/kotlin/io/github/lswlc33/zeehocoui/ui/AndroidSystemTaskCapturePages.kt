@@ -80,8 +80,8 @@ internal fun AndroidSystemTasksPage(state: AppState, onBack: () -> Unit, onOpen:
     fun cancel() { ticket?.let { repository?.cancelFeatureWrite(it.id) }; ticket = null; confirmation = "" }
     fun ask(action: String) {
         if (!ready) return
-        if (native) confirmation = action
-        else if (action == "task.sign" && repository != null) scope.launch {
+        if (native || action != "task.sign") confirmation = action
+        else if (repository != null) scope.launch {
             session.protect { ticket = repository.prepareFeatureWrite(identity, "signin"); confirmation = action }
         }
     }
@@ -159,7 +159,7 @@ internal fun AndroidSystemTasksPage(state: AppState, onBack: () -> Unit, onOpen:
                 } ?: stringResource(Res.string.profile_feedback_blind_waiting_hint)
             }
             AndroidSystemCard { item { BasicComponent(title = title, summary = summary, endActions = {
-                if (native && snapshot.blind == ProfileBlindState.Ready) LoadingButton(text = stringResource(Res.string.sys_task_claim),
+                if (snapshot.blind == ProfileBlindState.Ready) LoadingButton(text = stringResource(Res.string.sys_task_claim),
                     onClick = { ask("task.claim") }, enabled = ready, isLoading = session.busy,
                     colors = ButtonDefaults.textButtonColorsPrimary(), minWidth = ButtonDefaults.MinWidthSmall,
                     minHeight = ButtonDefaults.MinHeightSmall, insideMargin = ButtonDefaults.InsideMarginSmall, textStyle = ButtonDefaults.textStyleSmall())
@@ -181,7 +181,7 @@ internal fun AndroidSystemTasksPage(state: AppState, onBack: () -> Unit, onOpen:
                     summaryColor = BasicComponentDefaults.summaryColor(color = if (task.complete) COUITheme.colorScheme.labelTertiary else COUITheme.colorScheme.labelSecondary),
                     summary = listOf(stateText, points, task.remarks).filter(String::isNotBlank).joinToString(" · "),
                     endActions = {
-                        if (native && task.actionable && !task.complete) LoadingButton(text = stringResource(Res.string.profile_feedback_task_run),
+                        if (task.actionable && !task.complete) LoadingButton(text = stringResource(Res.string.profile_feedback_task_run),
                             onClick = { taskCode = task.code; ask("task.single") }, enabled = ready, isLoading = session.busy && taskCode == task.code,
                             colors = ButtonDefaults.textButtonColorsPrimary(), minWidth = ButtonDefaults.MinWidthSmall,
                             minHeight = ButtonDefaults.MinHeightSmall, insideMargin = ButtonDefaults.InsideMarginSmall, textStyle = ButtonDefaults.textStyleSmall())
@@ -189,7 +189,7 @@ internal fun AndroidSystemTasksPage(state: AppState, onBack: () -> Unit, onOpen:
             } } }
         } }
         item("log") {
-            if (native) LoadingButton(text = stringResource(Res.string.asp_cat_task_quick), onClick = { ask("task.quick") }, isLoading = session.busy, enabled = ready,
+            LoadingButton(text = stringResource(Res.string.asp_cat_task_quick), onClick = { ask("task.quick") }, isLoading = busy || session.busy, enabled = ready,
                 colors = ButtonDefaults.textButtonColorsPrimary(), materialBackdrop = false, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp))
             PreferenceCategory(title = stringResource(Res.string.asp_cat_task_log_title))
             AndroidSystemCard {

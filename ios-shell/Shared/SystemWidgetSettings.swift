@@ -22,14 +22,23 @@ public struct SystemWidgetSettings: Codable, Equatable, Sendable {
     /// 展示层按 family 截取（large 取 6、medium 取 2）。
     public var stats: [WidgetStatField]
     public var statsHidden: Bool
+    /// 充电态独立统计格（与 Android 4×2/4×4 的充电配置同语义）；空表示沿用默认充电指标。
+    public var chargingStats: [WidgetStatField]
+    /// 灵动岛紧凑态左右两个数值指标（只显示数值，不带图标/单位）。
+    public var compactLeading: WidgetStatField
+    public var compactTrailing: WidgetStatField
 
-    private enum CodingKeys: String, CodingKey { case accountHash, vehicleID, showName, showTime, darkMode, stats, statsHidden }
+    private enum CodingKeys: String, CodingKey { case accountHash, vehicleID, showName, showTime, darkMode, stats, statsHidden, chargingStats, compactLeading, compactTrailing }
 
     public init(accountHash: String, vehicleID: String? = nil, showName: Bool = true, showTime: Bool = true,
-                darkMode: Int = -1, stats: [WidgetStatField] = [], statsHidden: Bool = false) {
+                darkMode: Int = -1, stats: [WidgetStatField] = [], statsHidden: Bool = false,
+                chargingStats: [WidgetStatField] = [],
+                compactLeading: WidgetStatField = .soc, compactTrailing: WidgetStatField = .range) {
         self.accountHash = accountHash; self.vehicleID = vehicleID
         self.showName = showName; self.showTime = showTime
         self.darkMode = darkMode; self.stats = stats; self.statsHidden = statsHidden
+        self.chargingStats = chargingStats
+        self.compactLeading = compactLeading; self.compactTrailing = compactTrailing
     }
 
     /// 老 Widget 设置没有 darkMode/stats：按系统主题和空统计槽兼容读取，不能整份丢弃。
@@ -42,6 +51,9 @@ public struct SystemWidgetSettings: Codable, Equatable, Sendable {
         darkMode = (try? box.decodeIfPresent(Int.self, forKey: .darkMode)) ?? -1
         stats = (try? box.decodeIfPresent([WidgetStatField].self, forKey: .stats)) ?? []
         statsHidden = (try? box.decodeIfPresent(Bool.self, forKey: .statsHidden)) ?? false
+        chargingStats = (try? box.decodeIfPresent([WidgetStatField].self, forKey: .chargingStats)) ?? []
+        compactLeading = (try? box.decodeIfPresent(WidgetStatField.self, forKey: .compactLeading)) ?? .soc
+        compactTrailing = (try? box.decodeIfPresent(WidgetStatField.self, forKey: .compactTrailing)) ?? .range
     }
     public func validated() throws -> SystemWidgetSettings {
         guard accountHash.count == 64, accountHash.unicodeScalars.allSatisfy({
@@ -50,7 +62,12 @@ public struct SystemWidgetSettings: Codable, Equatable, Sendable {
               [-1, 0, 1].contains(darkMode),
               stats.count <= 6,
               stats.allSatisfy({ WidgetStatField.selectable.contains($0) }),
-              Set(stats).count == stats.count else {
+              Set(stats).count == stats.count,
+              WidgetStatField.selectable.contains(compactLeading),
+              WidgetStatField.selectable.contains(compactTrailing),
+              chargingStats.count <= 6,
+              chargingStats.allSatisfy({ WidgetStatField.selectable.contains($0) }),
+              Set(chargingStats).count == chargingStats.count else {
             throw SystemSnapshotError("invalid_widget_settings")
         }
         return self

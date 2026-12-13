@@ -21,7 +21,8 @@
     <string name="vs_cbt_title">Voltage &amp; temperature history</string>
     <string name="vs_cc_title">Controller tuning</string>
     <string name="vs_cext_title">Connect external device</string>
-    <string name="vs_cf_inductive">Inductive unlock</string>
+    <string name="vs_cf_inductive">Inductive unlock (2.0)</string>
+    <string name="vs_cf_inductive_3">Inductive unlock (3.0)</string>
     <string name="vs_cf_widgets">Home-screen widgets</string>
     <string name="vs_cf_widgets_hint">Existing widgets and the system pin flow</string>
     <string name="vs_cl_title">Vehicle Link</string>

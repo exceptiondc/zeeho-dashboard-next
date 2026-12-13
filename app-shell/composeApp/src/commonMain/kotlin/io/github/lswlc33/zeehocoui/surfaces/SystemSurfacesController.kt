@@ -24,6 +24,10 @@ public data class SystemSurfacesState(
     val liveVehicle: Boolean = false, val liveCharging: Boolean = false,
     val showName: Boolean = true, val showTime: Boolean = true, val darkMode: Int = -1,
     val stats: List<String> = emptyList(), val statsHidden: Boolean = false,
+    /** 充电态独立统计格（空表示沿用默认充电指标）。 */
+    val chargingStats: List<String> = emptyList(),
+    /** 灵动岛紧凑态左右两个数值指标 id。 */
+    val compactLeading: String = "soc", val compactTrailing: String = "range",
     val busy: Boolean = false, val errorCode: String = "", val statusCode: String = "",
     val keepAliveMode: String = "off",
     val keepAliveActive: Boolean = false,
@@ -93,8 +97,12 @@ public class SystemSurfacesController(
         val settings=c["settings"] as? JsonObject ?: buildJsonObject {}
         fun JsonObject.flag(key: String, default: Boolean=false)=(this[key] as? JsonPrimitive)?.booleanOrNull ?: default
         val stats=(settings["stats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
+        val chargingStats=(settings["chargingStats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
+        val compactLeading=(settings["compactLeading"] as? JsonPrimitive)?.contentOrNull?.takeIf { it in compactFields } ?: state.value.compactLeading
+        val compactTrailing=(settings["compactTrailing"] as? JsonPrimitive)?.contentOrNull?.takeIf { it in compactFields } ?: state.value.compactTrailing
         val dark=(settings["darkMode"] as? JsonPrimitive)?.intOrNull ?: -1
-        if (dark !in -1..1 || stats.size>6 || stats.distinct().size!=stats.size || stats.any { it !in statFields }) failure("SURFACE_CONFIGURATION_INVALID")
+        if (dark !in -1..1 || stats.size>6 || stats.distinct().size!=stats.size || stats.any { it !in statFields } ||
+            chargingStats.size>6 || chargingStats.distinct().size!=chargingStats.size || chargingStats.any { it !in statFields }) failure("SURFACE_CONFIGURATION_INVALID")
         val runtime = reply["runtime"] as? JsonObject
         val keepAlive = (runtime?.text("keepAliveMode") ?: c.text("keepAliveMode")).takeIf { it in keepAliveModes } ?: state.value.keepAliveMode
         val keepAliveActive = runtime?.flag("keepAliveActive", state.value.keepAliveActive) ?: state.value.keepAliveActive
@@ -105,7 +113,8 @@ public class SystemSurfacesController(
         mutableState.value=state.value.copy(loaded=true,enabled=c.flag("enabled"),
             backgroundRefresh=c.flag("independentRefreshEnabled"),liveVehicle=c.flag("liveVehicle"),liveCharging=c.flag("liveCharging"),
             showName=settings.flag("showName",true),showTime=settings.flag("showTime",true),darkMode=dark,
-            stats=stats,statsHidden=settings.flag("statsHidden"),
+            stats=stats,statsHidden=settings.flag("statsHidden"),chargingStats=chargingStats,
+            compactLeading=compactLeading,compactTrailing=compactTrailing,
             keepAliveMode=keepAlive,keepAliveActive=keepAliveActive,locationAuth=locationAuth,
             liveActivityAuthorized=liveAuthorized,liveActivityOutcome=liveOutcome,appGroupAvailable=appGroupOk)
     }
@@ -214,10 +223,18 @@ public class SystemSurfacesController(
         } else publish(f,state.value.copy(enabled=true,backgroundRefresh=false))
     }
     public suspend fun setPresentation(liveVehicle: Boolean, liveCharging: Boolean, showName: Boolean,
-        showTime: Boolean, darkMode: Int, stats: List<String>, statsHidden: Boolean): SystemSurfacesResult = transact { f ->
-        if (darkMode !in -1..1 || stats.size>6 || stats.distinct().size!=stats.size || stats.any { it !in statFields }) failure("INVALID_SETTINGS")
+        showTime: Boolean, darkMode: Int, stats: List<String>, statsHidden: Boolean,
+        compactLeading: String? = null, compactTrailing: String? = null,
+        chargingStats: List<String>? = null): SystemSurfacesResult = transact { f ->
+        val compactLead = compactLeading ?: state.value.compactLeading
+        val compactTrail = compactTrailing ?: state.value.compactTrailing
+        val charging = chargingStats?.toList() ?: state.value.chargingStats
+        if (darkMode !in -1..1 || stats.size>6 || stats.distinct().size!=stats.size || stats.any { it !in statFields } ||
+            charging.size>6 || charging.distinct().size!=charging.size || charging.any { it !in statFields } ||
+            compactLead !in compactFields || compactTrail !in compactFields) failure("INVALID_SETTINGS")
         publish(f,state.value.copy(liveVehicle=liveVehicle,liveCharging=liveCharging,showName=showName,
-            showTime=showTime,darkMode=darkMode,stats=stats.toList(),statsHidden=statsHidden))
+            showTime=showTime,darkMode=darkMode,stats=stats.toList(),statsHidden=statsHidden,
+            compactLeading=compactLead,compactTrailing=compactTrail,chargingStats=charging))
     }
     public suspend fun setBackgroundRefresh(enabled: Boolean, credentialApproved: Boolean = false,
         expectedAccountEpoch: Long? = null, expectedVehicleEpoch: Long? = null): SystemSurfacesResult = transact(expectedAccountEpoch,expectedVehicleEpoch) { f ->
@@ -248,6 +265,8 @@ public class SystemSurfacesController(
     private suspend fun publish(f: Frame?, desired: SystemSurfacesState, approved: Boolean=false) {
         val payload=buildJsonObject {
             put("configuration",configuration(desired))
+            val artUrl = SurfaceSnapshotSanitizer.artUrl(repository.state.value)
+            if (artUrl != null) put("vehicleArtURL", artUrl)
             if (desired.enabled) {
                 val captured=f ?: failure("NO_VEHICLE")
                 put("snapshot",snapshot(captured))
@@ -270,6 +289,8 @@ public class SystemSurfacesController(
         put("settings",buildJsonObject {
             put("showName",s.showName); put("showTime",s.showTime); put("darkMode",s.darkMode)
             put("stats",JsonArray(s.stats.map(::JsonPrimitive))); put("statsHidden",s.statsHidden)
+            put("chargingStats",JsonArray(s.chargingStats.map(::JsonPrimitive)))
+            put("compactLeading",s.compactLeading); put("compactTrailing",s.compactTrailing)
         })
     }
     private fun snapshot(f: Frame): JsonObject {
@@ -322,5 +343,7 @@ public class SystemSurfacesController(
     public companion object {
         public val keepAliveModes: Set<String> = setOf("off", "charging", "always")
         public val statFields: Set<String> = setOf("today","last","duration","total","soc","range","voltage","current","power","chargeState","fullAt","charged","tireFront","tireRear","tirePair","tireTempFront","tireTempRear","integral","unread")
+        /** 紧凑态只放纯数值指标（不带单位/状态文案）。 */
+        public val compactFields: Set<String> = statFields - setOf("chargeState","fullAt","charged","tirePair")
     }
 }

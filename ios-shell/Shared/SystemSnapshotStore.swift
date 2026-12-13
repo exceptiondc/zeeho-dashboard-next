@@ -232,7 +232,8 @@ public enum SystemSnapshotStore {
             }
             let shape = try object(data)
             guard Set(shape.keys).isSubset(of: ["accountHash", "vehicleID", "showName", "showTime",
-                                              "darkMode", "stats", "statsHidden"]) else {
+                                              "darkMode", "stats", "statsHidden", "chargingStats",
+                                              "compactLeading", "compactTrailing"]) else {
                 throw SystemSnapshotError("invalid_widget_settings")
             }
             let value = try JSONDecoder().decode(SystemWidgetSettings.self, from: data).validated()

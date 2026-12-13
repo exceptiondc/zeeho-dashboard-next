@@ -38,6 +38,7 @@ internal fun DashboardPage(
     widgetsAvailable: Boolean,
     iosDiagnosticsEnabled: Boolean = false,
     androidFeaturesAvailable: Boolean = false,
+    tasksAvailable: Boolean = androidFeaturesAvailable,
     preferences: CouiThemePreferences,
     onThemeChange: (CouiThemePreferences) -> Unit,
 ) {

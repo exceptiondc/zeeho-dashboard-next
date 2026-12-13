@@ -56,11 +56,13 @@ final class SystemSurfaceModelTests: XCTestCase {
     }
     func testSettingsCodableRoundTripPreservesEveryField() throws {
         let value = SystemWidgetSettings(accountHash: owner.accountHash!, vehicleID: owner.ownerIdentifierString,
-            showName: false, showTime: false, darkMode: 1, stats: [.voltage, .range], statsHidden: true)
+            showName: false, showTime: false, darkMode: 1, stats: [.voltage, .range], statsHidden: true,
+            chargingStats: [.current, .power])
         let data = try JSONEncoder().encode(value.validated())
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(Set(object.keys), Set(["accountHash", "vehicleID", "showName", "showTime",
-                                             "darkMode", "stats", "statsHidden"]))
+                                             "darkMode", "stats", "statsHidden", "chargingStats",
+                                             "compactLeading", "compactTrailing"]))
         let restored = try JSONDecoder().decode(SystemWidgetSettings.self, from: data).validated()
         XCTAssertEqual(restored, value)
         XCTAssertTrue(restored.statsHidden)
@@ -70,6 +72,8 @@ final class SystemSurfaceModelTests: XCTestCase {
         let compatible = try JSONDecoder().decode(SystemWidgetSettings.self, from: legacyData).validated()
         XCTAssertFalse(compatible.statsHidden)
         XCTAssertEqual(compatible.stats, value.stats)
+        XCTAssertEqual(compatible.chargingStats, [])
+        XCTAssertEqual(restored.chargingStats, [.current, .power])
     }
     func testCredentialTimeAndMaterialIsolation() {
         let value = WidgetCredential(ownerID: owner.ownerIdentifierString, vin: "SYNTHETIC_ONLY",

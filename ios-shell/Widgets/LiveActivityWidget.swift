@@ -66,6 +66,18 @@ private struct LiveActivityPresentation {
         speedDisplay ? WidgetValueText.speed(speed) : WidgetValueText.percent(vehicle.soc)
     }
     var primaryLabel: String { speedDisplay ? WidgetStrings.speed : WidgetStrings.soc }
+    var compactLeadingValue: String {
+        guard !speedDisplay else { return primaryText }
+        return WidgetStatValue.resolve(context.state.compactLeading ?? .soc, vehicle: snapshot?.vehicle, date: date).value
+    }
+    var compactTrailingValue: String {
+        guard !speedDisplay else { return elapsedText }
+        return WidgetStatValue.resolve(context.state.compactTrailing ?? .range, vehicle: snapshot?.vehicle, date: date).value
+    }
+    var activityStats: [WidgetStatValue] {
+        (context.state.stats ?? (kind == .charging ? [.voltage, .current, .power, .soc, .range, .total] : [.soc, .range]))
+            .prefix(6).map { WidgetStatValue.resolve($0, vehicle: snapshot?.vehicle, date: date) }
+    }
     var icon: String {
         guard available else { return "questionmark.circle" }
         // 过期不再换感叹号：图标只表达业务形态，时间新旧交给「最后更新」那一行。
@@ -159,7 +171,20 @@ private struct LiveActivityBanner: View {
                     }
                 }
             }
-            // 日期 Text 在 iOS 16.1 也会自动显示增长的同步年龄。
+            if !presentation.speedDisplay, !presentation.activityStats.isEmpty {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    ForEach(Array(presentation.activityStats.enumerated()), id: \.offset) { _, stat in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(stat.label).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                                Text(stat.value).font(.subheadline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
+                                Text(stat.unit).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                            }
+                        }
+                    }
+                }
+            }
+            // 日期 Text 在 iOS 16.1 也会自动显示增长的同步年龄.
             WidgetUpdatedAt(timestamp: presentation.updatedAt, stale: presentation.isStale,
                             annotatesStale: true, relativeAge: true)
         }
@@ -239,10 +264,7 @@ private struct LiveActivityCompactLeading: View {
 
     var body: some View {
         let presentation = LiveActivityPresentation(context: context, date: Date())
-        VStack(spacing: 1) {
-            Image(systemName: presentation.icon).font(.caption2)
-            WidgetSyncAge(timestamp: presentation.updatedAt, compact: true).font(.system(size: 8))
-        }
+        Text(presentation.compactLeadingValue).font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.55)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(presentation.accessibilityText)
     }
@@ -254,10 +276,7 @@ private struct LiveActivityCompactTrailing: View {
 
     var body: some View {
         let presentation = LiveActivityPresentation(context: context, date: Date())
-        VStack(spacing: 1) {
-            Text(presentation.primaryText).font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
-            WidgetSyncAge(timestamp: presentation.updatedAt, compact: true).font(.system(size: 8))
-        }
+        Text(presentation.compactTrailingValue).font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.55)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(presentation.accessibilityText)
     }
@@ -269,10 +288,7 @@ private struct LiveActivityMinimal: View {
 
     var body: some View {
         let presentation = LiveActivityPresentation(context: context, date: Date())
-        VStack(spacing: 1) {
-            Image(systemName: presentation.icon).font(.caption2)
-            WidgetSyncAge(timestamp: presentation.updatedAt, compact: true).font(.system(size: 7))
-        }
+        Text(presentation.primaryText).font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.55)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(presentation.accessibilityText)
     }

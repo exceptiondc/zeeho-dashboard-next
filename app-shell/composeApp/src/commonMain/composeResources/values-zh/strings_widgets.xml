@@ -19,6 +19,12 @@
     <string name="widget_theme_system">跟随系统</string>
     <string name="widget_theme_light">浅色</string>
     <string name="widget_theme_dark">深色</string>
+    <string name="carplay_entry_title">CarPlay 车机投屏</string>
+    <string name="carplay_entry_hint">连接车机热点后在 CarPlay 接收端查看仪表画面；连接与投屏由本机原生模块处理。</string>
+    <string name="carplay_entry_open">打开 CarPlay 仪表</string>
+    <string name="widget_compact_leading">灵动岛左侧数值</string>
+    <string name="widget_compact_trailing">灵动岛右侧数值</string>
+    <string name="widget_compact_hint">紧凑态只显示两个数值，不带图标与单位。</string>
     <string name="widget_show_statistics">显示统计指标</string>
     <string name="widget_statistics">统计指标</string>
     <string name="widget_stats_hint">中号小组件使用前两项，大号使用六项；缺失数据保持未知。</string>

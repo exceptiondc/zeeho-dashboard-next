@@ -84,6 +84,7 @@
         C10000000000000000000004 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009 /* Assets.xcassets */; };
         C10000000000000000000001 /* ZeehoCouiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* ZeehoCouiApp.swift */; };
         C10000000000000000000002 /* ComposeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* ComposeView.swift */; };
+        C1000000000000000000000E /* VehicleArtDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000E /* VehicleArtDownloader.swift */; };
         C10000000000000000000003 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* PrivacyInfo.xcprivacy */; };
         CC0000000000000000000001 /* AccessoryIdentityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC0000000000000000000001 /* AccessoryIdentityStore.swift */; };
         CC0000000000000000000002 /* AirPlayCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC0000000000000000000002 /* AirPlayCredentials.swift */; };
@@ -178,6 +179,7 @@
         B10000000000000000000009 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
         B10000000000000000000001 /* ZeehoCouiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZeehoCouiApp.swift; sourceTree = "<group>"; };
         B10000000000000000000002 /* ComposeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeView.swift; sourceTree = "<group>"; };
+        B1000000000000000000000E /* VehicleArtDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleArtDownloader.swift; sourceTree = "<group>"; };
         B10000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
         B10000000000000000000004 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
         B10000000000000000000005 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
@@ -281,7 +283,7 @@
 /* End PBXFrameworksBuildPhase section */
 /* Begin PBXGroup section */
         A10000000000000000000001 = {isa = PBXGroup; children = (A10000000000000000000002 /* ZeehoCouiApp */, A10000000000000000000003 /* Configuration */, A10000000000000000000004 /* Products */, A20000000000000000000001, A20000000000000000000002, AC0000000000000000000000 /* CarPlay */); sourceTree = "<group>"; };
-        A10000000000000000000002 /* ZeehoCouiApp */ = {isa = PBXGroup; children = (B10000000000000000000001, B10000000000000000000002, B10000000000000000000003, B10000000000000000000004, B10000000000000000000009, B20000000000000000000001); path = ZeehoCouiApp; sourceTree = "<group>"; };
+        A10000000000000000000002 /* ZeehoCouiApp */ = {isa = PBXGroup; children = (B10000000000000000000001, B10000000000000000000002, B1000000000000000000000E, B10000000000000000000003, B10000000000000000000004, B10000000000000000000009, B20000000000000000000001); path = ZeehoCouiApp; sourceTree = "<group>"; };
         A10000000000000000000003 /* Configuration */ = {isa = PBXGroup; children = (B10000000000000000000007, B10000000000000000000005, B10000000000000000000006, B2000000000000000000000A, B2000000000000000000000B, B2000000000000000000000C, B2000000000000000000000D); path = Configuration; sourceTree = "<group>"; };
         A10000000000000000000004 /* Products */ = {isa = PBXGroup; children = (B10000000000000000000008, B20000000000000000000002, B20000000000000000000003); name = Products; sourceTree = "<group>"; };
         AC0000000000000000000000 /* CarPlay */ = {isa = PBXGroup; children = (
@@ -432,7 +434,7 @@
         };
 /* End PBXShellScriptBuildPhase section */
 /* Begin PBXSourcesBuildPhase section */
-        D10000000000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C10000000000000000000001, C10000000000000000000002, C20000000000000000000001,
+        D10000000000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C10000000000000000000001, C10000000000000000000002, C1000000000000000000000E, C20000000000000000000001,
             CC0000000000000000000001 /* AccessoryIdentityStore.swift in Sources */,
             CC0000000000000000000002 /* AirPlayCredentials.swift in Sources */,
             CC0000000000000000000003 /* AppMarket.swift in Sources */,

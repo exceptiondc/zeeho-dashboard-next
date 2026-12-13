@@ -48,10 +48,14 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
         let darkMode: Int?
         let stats: [WidgetStatField]?
         let statsHidden: Bool?
+        let chargingStats: [WidgetStatField]?
+        let compactLeading: WidgetStatField?
+        let compactTrailing: WidgetStatField?
         func bind(to owner: SystemSnapshotOwner) throws -> SystemWidgetSettings {
             try SystemWidgetSettings(accountHash: owner.accountHash ?? owner.accountVINHash,
                 showName: showName ?? true, showTime: showTime ?? true, darkMode: darkMode ?? -1,
-                stats: stats ?? [], statsHidden: statsHidden ?? false).validated()
+                stats: stats ?? [], statsHidden: statsHidden ?? false,
+                chargingStats: chargingStats ?? []).validated()
         }
     }
 
@@ -65,6 +69,7 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
         let clear: Bool?
         let keepAliveMode: String?
         let chargingHint: Bool?
+        let vehicleArtURL: String?
     }
 
     func synchronize(payload: String) -> String {
@@ -159,6 +164,9 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
             UserDefaults.standard.set(try JSONEncoder().encode(configuration), forKey: configurationKey)
             enabled = true
             WidgetCenter.shared.reloadTimelines(ofKind: "ZeehoVehicleWidget")
+            if let url = envelope.vehicleArtURL {
+                VehicleArtDownloader.downloadIfNeeded(url, ownerID: snapshot.owner.ownerIdentifierString)
+            }
 
             let selectedKind: ZeehoActivityKind?
             if configuration.liveCharging == true && snapshot.vehicle?.visibleCharging() == true { selectedKind = .charging }
@@ -560,8 +568,16 @@ private actor CouiLiveActivities {
                 if #available(iOS 16.2, *) { previous = activity.content.state }
                 else { previous = activity.contentState }
                 let next = SystemActivityPolicy.presentation(snapshot, previous: previous.snapshot, kind: kind)
+                let settings = (try? SystemSnapshotStore.widgetSettings(expectedOwner: snapshot.owner))
+                let isChargingKind = kind == .charging
+                let visibleStats = isChargingKind
+                    ? (settings?.chargingStats.isEmpty == false ? settings?.chargingStats : [.voltage, .current, .power, .soc, .range, .total])
+                    : (settings?.stats.isEmpty == false ? settings?.stats : [.soc, .range])
                 let state = ZeehoActivityAttributes.ContentState(snapshot: next,
-                    chargeStartedAt: SystemActivityPolicy.chargeStartedAt(kind: kind, snapshot: next, previous: previous.chargeStartedAt))
+                    chargeStartedAt: SystemActivityPolicy.chargeStartedAt(kind: kind, snapshot: next, previous: previous.chargeStartedAt),
+                    compactLeading: settings?.compactLeading,
+                    compactTrailing: settings?.compactTrailing,
+                    stats: visibleStats)
                 if #available(iOS 16.2, *) {
                     await activity.update(ActivityContent(state: state, staleDate: SystemActivityPolicy.staleDate(next, kind: kind)))
                 } else { await activity.update(using: state) }

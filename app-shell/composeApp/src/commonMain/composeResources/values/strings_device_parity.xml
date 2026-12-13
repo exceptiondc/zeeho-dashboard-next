@@ -5,6 +5,14 @@
     <string name="device_parity_cg_gen3_unsupported_body">Dear C-link OS user, your system does not support Twin Gauge.</string>
     <string name="device_parity_cg_gen3_unsupported_exit">Exit</string>
     <string name="device_parity_cg_gen3_unsupported_ok">Got it</string>
+    <string name="device_parity_ciu3_title">Inductive unlock 3.0</string>
+    <string name="device_parity_ciu3_ble1_label">BLE1 (T-Box)</string>
+    <string name="device_parity_ciu3_ble2_label">BLE2 (HMI cluster)</string>
+    <string name="device_parity_ciu3_flow_title">3.0 Dual-BLE Pairing Flow</string>
+    <string name="device_parity_ciu3_flow_body">Registers uniqueIdentify (3.0) in cloud, binds LTK (0x77) on BLE1 T-Box and BLE2 HMI cluster separately, then verifies pair status and dual-BLE RSSI (0x99).</string>
+    <string name="device_parity_ciu3_not_gen3">Current vehicle is not on Inductive Unlock 3.0; viewing status only.</string>
+    <string name="device_parity_ciu3_pair_action">Start 3.0 Pairing</string>
+    <string name="device_parity_ciu3_pair_confirm">Turn on the vehicle and stay nearby. Pairing will register this device in cloud (3.0) and bind LTK on both BLE1 (T-Box) and BLE2 (HMI cluster).</string>
     <string name="device_parity_cap_choose_vehicle">Select a verified vehicle first. This feature is unavailable in demo mode.</string>
     <string name="device_parity_cap_confirm">Confirm and save</string>
     <string name="device_parity_cap_learn_confirm">Turn on the vehicle and prepare an NFC card. After learning starts, hold the card near the vehicle sensor.</string>

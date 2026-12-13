@@ -16,9 +16,20 @@ public struct ZeehoActivityAttributes: ActivityAttributes, Sendable {
         /// 让「已充电」时长在锁屏/灵动岛上自动走表，不依赖 App 进程存活。
         /// optional 保证旧版本写入的活动内容 decode 时缺字段落 nil，向后兼容。
         public let chargeStartedAt: Double?
-        public init(snapshot: SystemSnapshot, chargeStartedAt: Double? = nil) {
+        /// 灵动岛紧凑态左右两个数值指标；nil 时视图回退电量/续航。
+        /// 放在 ContentState 而不是 attributes，才能在活动运行中热更新。
+        public let compactLeading: WidgetStatField?
+        public let compactTrailing: WidgetStatField?
+        /// 展开态与锁屏横幅的统计格（日常或充电两套之一，最多 6 项）。
+        public let stats: [WidgetStatField]?
+        public init(snapshot: SystemSnapshot, chargeStartedAt: Double? = nil,
+                    compactLeading: WidgetStatField? = nil, compactTrailing: WidgetStatField? = nil,
+                    stats: [WidgetStatField]? = nil) {
             self.snapshot = snapshot
             self.chargeStartedAt = chargeStartedAt
+            self.compactLeading = compactLeading
+            self.compactTrailing = compactTrailing
+            self.stats = stats
         }
     }
     public let owner: SystemSnapshotOwner

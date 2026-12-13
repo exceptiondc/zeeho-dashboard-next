@@ -121,7 +121,7 @@ object CouiVehicleSettingCatalog {
     private val groups = Order(listOf("Key", "Ride", "Assist", "Meter", "Battery", "Shortcut", "Sound", "Light", "Safety", "Smart"))
     private val rowOrder = mapOf(
         "Key" to Order(listOf(
-            "inductive-unlock", "inductiveDistance", "passwordUnlocking", "originNfc", "vehicleShare",
+            "inductive-unlock", "inductive-unlock-3", "inductiveDistance", "passwordUnlocking", "originNfc", "vehicleShare",
             "easyReadyGo", "easyReadyGoV2", "cushionSensor", "edgeSupportSensing", "local-seat-visibility",
         )),
         "Ride" to Order(listOf(
@@ -171,6 +171,8 @@ object CouiVehicleSettingCatalog {
             kind = VehicleEntryKind.LocalSetting, slot = VehicleEntrySlot.Append),
         VehicleEntryDefinition("inductive-unlock", VehicleGroup.Key, VehicleSettingsText.cf_inductive,
             kind = VehicleEntryKind.Navigation, slot = VehicleEntrySlot.Prepend, destination = "inductive"),
+        VehicleEntryDefinition("inductive-unlock-3", VehicleGroup.Key, VehicleSettingsText.cf_inductive_3,
+            kind = VehicleEntryKind.Navigation, slot = VehicleEntrySlot.Prepend, destination = "inductive3"),
         VehicleEntryDefinition("local-seat-visibility", VehicleGroup.Key, VehicleSettingsText.cvs_seat_title,
             kind = VehicleEntryKind.LocalSetting, slot = VehicleEntrySlot.Append,
             naming = VehicleEntryNaming(value = VehicleValueNaming.LocalChoice)),

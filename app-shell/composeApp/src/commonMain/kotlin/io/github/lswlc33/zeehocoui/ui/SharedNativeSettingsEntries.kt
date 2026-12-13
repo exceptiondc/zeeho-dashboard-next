@@ -11,24 +11,13 @@ import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import org.jetbrains.compose.resources.stringResource
 
-/** Native Apple destinations remain reachable beside the shared Android settings. */
+/**
+ * iOS 的小组件/实时活动只在「车辆设置」底部与系统设置中进入，CarPlay 由「车机互联」承载。
+ * APP 设置面板不再重复这两个入口，因此该槽位保持为空。
+ */
 @Composable
 internal fun SharedNativeSettingsEntries(
     widgetsAvailable: Boolean,
     carPlayAvailable: Boolean,
     onOpen: (String) -> Unit,
-) {
-    if (widgetsAvailable || carPlayAvailable) Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 10.dp)) {
-        CardListGroup {
-            if (widgetsAvailable) item { ArrowPreference(
-                title = stringResource(Res.string.widget_title),
-                summary = stringResource(Res.string.widget_summary),
-                onClick = { onOpen("system_surfaces") },
-            ) }
-            if (carPlayAvailable) item { ArrowPreference(
-                title = stringResource(Res.string.ios_carplay),
-                onClick = { onOpen("carplay") },
-            ) }
-        }
-    }
-}
+) = Unit

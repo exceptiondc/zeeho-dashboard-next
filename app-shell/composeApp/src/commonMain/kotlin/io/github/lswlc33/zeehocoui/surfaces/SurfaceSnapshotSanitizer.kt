@@ -2,10 +2,24 @@ package io.github.lswlc33.zeehocoui.surfaces
 
 import io.github.lswlc33.zeehocoui.data.*
 import kotlinx.serialization.json.*
+import io.ktor.http.Url
 
 /** Scalar allowlist only. A newer unrelated reply cannot renew an older measurement. */
 internal object SurfaceSnapshotSanitizer {
     private data class Source(val data: JsonObject, val time: Long)
+    fun artUrl(s: AppState): String? {
+        val home = s.responses["vehicle_home"]?.takeIf { it.ok }?.obj() ?: return null
+        val candidate = sequenceOf("vehicleScalePicUrl", "scalePic", "vehiclePicUrl")
+            .mapNotNull { (home[it] as? JsonPrimitive)?.contentOrNull?.trim() }
+            .firstOrNull { it.startsWith("https://", ignoreCase = true) && it.length <= 2048 }
+            ?: return null
+        val host = runCatching { Url(candidate).host.lowercase() }.getOrNull() ?: return null
+        if (!host.endsWith(".aliyuncs.com") && host != "aliyuncs.com" &&
+            !host.endsWith(".zeehoev.com") && host != "zeehoev.com" &&
+            !host.endsWith(".cfmoto.com") && host != "cfmoto.com") return null
+        return candidate
+    }
+
     fun vehicle(s: AppState, at: Long, now: Long = at): JsonObject = buildJsonObject {
         fun source(id: String): Source? = s.responses[id]?.takeIf {
             it.ok && it.receivedAt in 946_684_800_000L..minOf(at,now+30_000) && now-it.receivedAt<900_000

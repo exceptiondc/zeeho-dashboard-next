@@ -38,6 +38,7 @@ public fun AndroidDevicePage(
                 "controller" -> AndroidDeviceControllerPage(observed, onBack, modifier)
                 "external_devices" -> AndroidDeviceExternalPage(onBack, modifier)
                 "inductive" -> AndroidDeviceInductivePage(observed, onBack, modifier)
+                "inductive3" -> AndroidDeviceInductive3Page(observed, onBack, modifier)
                 "gauge" -> AndroidDeviceGaugePage(observed, onBack, onOpen, modifier)
                 "gauge_settings" -> AndroidDeviceGaugeSettingsPage(onBack, onOpen, modifier)
                 "vehicle_share" -> AndroidDeviceSharePage(observed, onBack, modifier)

@@ -57,10 +57,17 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
     var consentEpoch by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var themeSheetOpen by remember { mutableStateOf(false) }
     var editingSlot by remember { mutableStateOf<Int?>(null) }
+    var editingCharging by remember { mutableStateOf(false) }
+    var compactSheet by remember { mutableStateOf("") }
 
     val busy = task.busy || state.busy
     val canShare = app.accountsLoaded && app.vehicle != null && state.supported
     val displayedStats = remember(state.stats) { visibleWidgetStats(state.stats) }
+    val displayedChargingStats = remember(state.chargingStats) { visibleWidgetStats(state.chargingStats) }
+    val compactOptions = remember { listOf("soc","range","voltage","current","power","total","today","last","duration",
+        "tireFront","tireRear","tireTempFront","tireTempRear","integral","unread")
+        .mapNotNull { key -> widgetStatOptions.firstOrNull { it.first == key }?.let { key to it.second } } }
+    fun compactLabel(key: String): String = widgetStatOptions.firstOrNull { it.first == key }?.second?.let { stringResource(it) } ?: key
 
     LaunchedEffect(controller) { runAction(notifySuccess = false) { controller.synchronize() } }
     LaunchedEffect(app.accountEpoch, app.vehicleEpoch) {
@@ -83,8 +90,11 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
         dark: Int = state.darkMode,
         stats: List<String> = state.stats,
         hidden: Boolean = state.statsHidden,
+        leading: String = state.compactLeading,
+        trailing: String = state.compactTrailing,
+        chargingStats: List<String> = state.chargingStats,
     ) {
-        runAction { controller.setPresentation(vehicle, charging, name, time, dark, stats, hidden) }
+        runAction { controller.setPresentation(vehicle, charging, name, time, dark, stats, hidden, leading, trailing, chargingStats) }
     }
 
     val themeLabels = listOf(
@@ -183,6 +193,33 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                             onClick = choose,
                         )
                         if (idx < themeLabels.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    }
+                }
+            }
+
+            CouiBottomSheet(
+                show = compactSheet.isNotEmpty(),
+                title = stringResource(if (compactSheet == "leading") Res.string.widget_compact_leading else Res.string.widget_compact_trailing),
+                onDismiss = { compactSheet = "" },
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
+                ) {
+                    val kind = compactSheet
+                    val currentKey = if (kind == "leading") state.compactLeading else state.compactTrailing
+                    compactOptions.forEachIndexed { idx, (key, labelRes) ->
+                        val choose = {
+                            compactSheet = ""
+                            if (!busy && key != currentKey) {
+                                if (kind == "leading") presentation(leading = key) else presentation(trailing = key)
+                            }
+                        }
+                        BasicComponent(
+                            title = stringResource(labelRes),
+                            endActions = { RadioButton(selected = currentKey == key, onClick = choose) },
+                            onClick = choose,
+                        )
+                        if (idx < compactOptions.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     }
                 }
             }
@@ -335,9 +372,27 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                         onCheckedChange = { presentation(charging = it) },
                     )
                 }
+            }
+        }
+
+        // 3b. Dynamic Island compact parameters (two numeric values only)
+        item(key = "card-compact") {
+            RowsCard {
                 item {
-                    BasicComponent(
-                        title = stringResource(Res.string.widget_activity_hint),
+                    ArrowPreference(
+                        title = stringResource(Res.string.widget_compact_leading),
+                        summary = stringResource(Res.string.widget_compact_hint),
+                        enabled = !busy && state.enabled,
+                        endActions = { SurfaceTrailingText(compactLabel(state.compactLeading)) },
+                        onClick = { compactSheet = "leading" },
+                    )
+                }
+                item {
+                    ArrowPreference(
+                        title = stringResource(Res.string.widget_compact_trailing),
+                        enabled = !busy && state.enabled,
+                        endActions = { SurfaceTrailingText(compactLabel(state.compactTrailing)) },
+                        onClick = { compactSheet = "trailing" },
                     )
                 }
             }
@@ -459,24 +514,7 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
             }
         }
 
-        // 7. Privacy & Diagnostics
-        item(key = "sec-about") {
-            PreferenceCategory(title = stringResource(Res.string.widget_section_about))
-        }
-        item(key = "card-about") {
-            RowsCard {
-                item {
-                    ArrowPreference(
-                        title = stringResource(Res.string.widget_reload),
-                        enabled = !busy,
-                        onClick = { runAction { controller.synchronize() } },
-                    )
-                }
-                item { BasicComponent(title = stringResource(Res.string.widget_controls_hint)) }
-                item { BasicComponent(title = stringResource(Res.string.widget_privacy)) }
-                item { BasicComponent(title = stringResource(Res.string.widget_limitations)) }
-            }
-        }
+    }
     }
 }
 

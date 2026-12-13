@@ -73,7 +73,7 @@ data class VehicleSettingsPageModel(
 object CouiVehicleSettingResolver {
     private fun displayPriority(row: ResolvedVehicleEntry): Int {
         // 感应解锁入口固定排在感应解锁距离上方（遵循 Catalog 顺序），不被其它下拉项挤到下方。
-        if (row.definition.id == "inductive-unlock") return 0
+        if (row.definition.id == "inductive-unlock" || row.definition.id == "inductive-unlock-3") return 0
         val spec = row.setting?.spec ?: return 2
         return when {
             spec.bodyKind == "ck_mode" -> 0
@@ -277,15 +277,16 @@ object CouiVehicleSettingResolver {
             val rowContext = availabilityContext
             val setting = definition.setting?.let { resolve(it, rowContext, snapshot, text) }
             val enabled = setting?.supported ?: when (definition.id) {
-                "inductive-unlock" -> !rowContext.demo
+                "inductive-unlock" -> !rowContext.demo && snapshot.inductiveGeneration != 3
+                "inductive-unlock-3" -> !rowContext.demo && snapshot.inductiveGeneration == 3
                 "local-seat-visibility" -> !rowContext.demo
                 "custom-drive-mode" -> true
                 "local-controller" -> CouiVehicleSettingPolicy.controllerSupported(rowContext.model)
                 else -> true
             }
             val open = setting?.canOpen ?: when (definition.id) {
-                // 控制器与自定义模式入口可打开查看说明，目标页面仍执行自己的能力与写入门禁。
-                "local-controller", "custom-drive-mode" -> true
+                // 控制器、自定义模式及感应解锁 2.0/3.0 入口可打开查看说明，目标页面仍执行自己的能力与写入门禁。
+                "local-controller", "custom-drive-mode", "inductive-unlock", "inductive-unlock-3" -> !rowContext.demo
                 else -> enabled
             }
             return ResolvedVehicleEntry(definition, setting, enabled, open,

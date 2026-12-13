@@ -11,12 +11,16 @@ public data class AppHostCapabilities(
     val carPlay: Boolean = false,
     val androidProjection: Boolean = false,
     val diagnostics: Boolean = false,
+    /** Shared cloud task page/shortcuts can run without Android system services. */
+    val tasks: Boolean = false,
 ) {
     public fun allowsRoute(path: String): Boolean = when (path.substringBefore('/').substringBefore('?')) {
-        "background", "notifications", "notification_history", "logs", "cache", "automation", "recovery", "tasks", "capture" -> androidSystem
+        "background", "notifications", "notification_history", "logs", "cache", "automation", "recovery", "capture" -> androidSystem
+        "tasks" -> androidSystem || tasks
         "widgets" -> widgets
         "system_surfaces" -> widgets && !androidSystem
-        "cast", "carlife" -> androidProjection
+        "cast" -> androidProjection
+        "carlife" -> androidProjection || carPlay
         "carplay" -> carPlay
         "ios_diagnostics" -> diagnostics
         else -> true
