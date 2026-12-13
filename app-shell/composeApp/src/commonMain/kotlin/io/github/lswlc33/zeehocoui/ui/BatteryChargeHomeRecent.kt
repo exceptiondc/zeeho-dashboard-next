@@ -137,8 +137,7 @@ internal fun HomeRecentChargeCard(repository: AppRepository, state: AppState, on
                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
-                        if (snapshot?.preferences?.mode == "estimated" && remaining != null) Text(stringResource(Res.string.battery_recent_range_note, "5%"),
-                            style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
+
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (last != null) Text(stringResource(Res.string.battery_recent_estimate_note), Modifier.weight(1f),
