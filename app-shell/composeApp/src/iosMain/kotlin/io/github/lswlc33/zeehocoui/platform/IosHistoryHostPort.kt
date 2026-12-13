@@ -15,6 +15,8 @@ import platform.Foundation.*
 import platform.MapKit.*
 import platform.UIKit.*
 import platform.darwin.NSObject
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlin.math.*
 
 /**
@@ -30,6 +32,12 @@ public class IosHistoryHostPort(
 ) : HistoryHostPort {
     private val defaults = NSUserDefaults.standardUserDefaults
     private val json = Json { ignoreUnknownKeys = true }
+    private var selectedMapProvider by mutableStateOf(loadMapProvider())
+
+    private fun loadMapProvider(): String {
+        val raw = defaults.stringForKey(MAP_PROVIDER_KEY).orEmpty().trim().lowercase()
+        return if (raw in SUPPORTED_MAP_PROVIDERS) raw else "apple"
+    }
 
     private fun normVin(vin: String): String = vin.trim().uppercase()
     private fun samplesKey(vin: String): String = "zeehocoui.ios.samples.v1." + normVin(vin)
@@ -327,8 +335,19 @@ public class IosHistoryHostPort(
         return true
     }
 
+    override fun supportedMapProviders(): List<String> = SUPPORTED_MAP_PROVIDERS
+
     @Composable
-    override fun mapProvider(): String = "apple"
+    override fun mapProvider(): String = selectedMapProvider
+
+    override suspend fun saveMapProvider(provider: String): Boolean {
+        val normalized = provider.trim().lowercase()
+        if (normalized !in SUPPORTED_MAP_PROVIDERS) return false
+        defaults.setObject(normalized, forKey = MAP_PROVIDER_KEY)
+        defaults.synchronize()
+        selectedMapProvider = normalized
+        return true
+    }
 
     override fun openLocationSettings(): Boolean {
         val url = NSURL.URLWithString(UIApplicationOpenSettingsURLString) ?: return false
@@ -336,9 +355,36 @@ public class IosHistoryHostPort(
         return true
     }
 
+    override suspend fun address(identity: AppFeatureIdentity, latitude: Double, longitude: Double): String? {
+        if (!repository.featureIdentityCurrent(identity)) return null
+        if (!latitude.isFinite() || !longitude.isFinite()) return null
+        val (wgsLat, wgsLon) = gcj02ToWgs84(latitude, longitude)
+        return suspendCancellableCoroutine { cont ->
+            val geocoder = CLGeocoder()
+            cont.invokeOnCancellation { geocoder.cancelGeocode() }
+            val loc = CLLocation(latitude = wgsLat, longitude = wgsLon)
+            geocoder.reverseGeocodeLocation(loc) { placemarks, _ ->
+                if (!cont.isActive) return@reverseGeocodeLocation
+                val mark = placemarks?.firstOrNull() as? CLPlacemark
+                val formatted = mark?.let { pm ->
+                    listOfNotNull(
+                        pm.administrativeArea,
+                        pm.locality?.takeIf { it != pm.administrativeArea },
+                        pm.subLocality,
+                        pm.thoroughfare,
+                        pm.subThoroughfare,
+                        pm.name?.takeIf { it != pm.thoroughfare && it != pm.subLocality },
+                    ).distinct().joinToString("").trim().take(512).takeIf { it.isNotBlank() }
+                }
+                cont.resume(formatted)
+            }
+        }
+    }
+
     @Composable
     override fun MapSurface(request: HistoryMapRequest, modifier: Modifier) {
         if (!request.visible) return
+        val provider = selectedMapProvider
         val holder = remember { IosMapHolder() }
         val latestOnLocation by rememberUpdatedState(request.onLocation)
 
@@ -355,12 +401,17 @@ public class IosHistoryHostPort(
         UIKitView(
             modifier = modifier,
             factory = {
-                holder.createMapView(request)
+                holder.createMapView(request, provider)
             },
             update = { mapView ->
-                holder.updateMapView(mapView, request)
+                holder.updateMapView(mapView, request, provider)
             },
         )
+    }
+
+    private companion object {
+        private const val MAP_PROVIDER_KEY = "zeehocoui.map_provider.v1"
+        private val SUPPORTED_MAP_PROVIDERS = listOf("apple", "amap", "amap2")
     }
 }
 
@@ -377,8 +428,12 @@ private class IosMapHolder {
     private var hasPositionedCamera: Boolean = false
     private var carAnnotation: MKPointAnnotation? = null
     private var playheadAnnotation: MKPointAnnotation? = null
+    private var tileOverlay: MKTileOverlay? = null
+    private var trackOverlays: MutableList<MKPolyline> = mutableListOf()
+    private var lastTrackBounds: CValue<MKMapRect>? = null
+    private var lastProviderKey: String = ""
 
-    fun createMapView(request: HistoryMapRequest): MKMapView {
+    fun createMapView(request: HistoryMapRequest, provider: String): MKMapView {
         val mapView = MKMapView()
         val delegate = IosMapViewDelegate()
         mapDelegate = delegate
@@ -386,7 +441,7 @@ private class IosMapHolder {
         mapView.showsCompass = request.interactive
         mapView.showsScale = request.interactive
         applyInteraction(mapView, request.interactive)
-        updateMapView(mapView, request)
+        updateMapView(mapView, request, provider)
         return mapView
     }
 
@@ -398,44 +453,84 @@ private class IosMapHolder {
         mapView.userInteractionEnabled = interactive
     }
 
-    fun updateMapView(mapView: MKMapView, request: HistoryMapRequest) {
+    private fun mapCoord(gcjLat: Double, gcjLon: Double, useTileGcj: Boolean): Pair<Double, Double> =
+        if (useTileGcj) gcjLat to gcjLon else gcj02ToWgs84(gcjLat, gcjLon)
+
+    private fun userCoordForMap(useTileGcj: Boolean): Pair<Double, Double>? =
+        lastUserCoord?.let { (wgsLat, wgsLon) -> if (useTileGcj) wgs84ToGcj02(wgsLat, wgsLon) else wgsLat to wgsLon }
+
+    private fun applyBasemapProvider(mapView: MKMapView, provider: String, satellite: Boolean) {
+        val key = "$provider:$satellite"
+        if (key == lastProviderKey) return
+        lastProviderKey = key
+        tileOverlay?.let { mapView.removeOverlay(it) }
+        tileOverlay = null
+        if (provider == "apple") {
+            val targetMapType = if (satellite) MKMapTypeHybrid else MKMapTypeStandard
+            if (mapView.mapType != targetMapType) mapView.mapType = targetMapType
+        } else {
+            if (mapView.mapType != MKMapTypeStandard) mapView.mapType = MKMapTypeStandard
+            val template = when {
+                satellite -> "https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}"
+                provider == "amap2" -> "https://wprd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=7&x={x}&y={y}&z={z}"
+                else -> "https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x={x}&y={y}&z={z}"
+            }
+            val overlay = MKTileOverlay(URLTemplate = template).apply {
+                canReplaceMapContent = true
+                minimumZ = 3
+                maximumZ = if (provider == "amap2" && !satellite) 17 else 18
+            }
+            tileOverlay = overlay
+            mapView.addOverlay(overlay, level = MKOverlayLevelAboveLabels)
+        }
+        // Force marker & track coordinate refresh when switching between Apple (WGS-84) and AMap tiles (GCJ-02).
+        lastCarCoord = null
+        lastTrackKey = 0
+        lastPlayhead = null
+    }
+
+    fun updateMapView(mapView: MKMapView, request: HistoryMapRequest, provider: String) {
         applyInteraction(mapView, request.interactive)
-        val targetMapType = if (request.satellite) MKMapTypeHybrid else MKMapTypeStandard
-        if (mapView.mapType != targetMapType) mapView.mapType = targetMapType
-        mapView.showsUserLocation = request.mode == HistoryMapMode.Me || request.mode == HistoryMapMode.Both
+        applyBasemapProvider(mapView, provider, request.satellite)
+        val useTileGcj = provider != "apple"
+        mapView.showsUserLocation = !useTileGcj && (request.mode == HistoryMapMode.Me || request.mode == HistoryMapMode.Both)
 
         // 1. Vehicle marker
         val lat = request.latitude?.takeIf { it.isFinite() && it in -90.0..90.0 && (it != 0.0 || request.longitude != 0.0) }
         val lon = request.longitude?.takeIf { it.isFinite() && it in -180.0..180.0 }
-        val carWgs = if (lat != null && lon != null) gcj02ToWgs84(lat, lon) else null
-        if (carWgs != lastCarCoord) {
+        val carPos = if (lat != null && lon != null) mapCoord(lat, lon, useTileGcj) else null
+        if (carPos != lastCarCoord) {
             carAnnotation?.let { mapView.removeAnnotation(it) }
-            carAnnotation = if (carWgs != null) {
+            carAnnotation = if (carPos != null) {
                 MKPointAnnotation().apply {
-                    setCoordinate(CLLocationCoordinate2DMake(carWgs.first, carWgs.second))
+                    setCoordinate(CLLocationCoordinate2DMake(carPos.first, carPos.second))
                     setTitle("车辆位置")
                     mapView.addAnnotation(this)
                 }
             } else null
             val positionChanged = lastCarCoord != null
-            lastCarCoord = carWgs
-            if (carWgs != null && (!hasPositionedCamera || !request.preserveViewportOnPositionUpdate || !positionChanged)) {
-                centerOn(mapView, carWgs.first, carWgs.second, request.zoom)
+            lastCarCoord = carPos
+            if (carPos != null && (!hasPositionedCamera || !request.preserveViewportOnPositionUpdate || !positionChanged)) {
+                centerOn(mapView, carPos.first, carPos.second, request.zoom)
                 hasPositionedCamera = true
             }
         }
 
         // 2. Track polylines (segmented at gapBefore, never connecting gaps)
-        val trackKey = request.track.hashCode()
+        val trackKey = request.track.hashCode() * 31 + (if (useTileGcj) 1 else 0)
         if (trackKey != lastTrackKey) {
             lastTrackKey = trackKey
-            mapView.removeOverlays(mapView.overlays)
+            if (trackOverlays.isNotEmpty()) {
+                mapView.removeOverlays(trackOverlays.toList())
+                trackOverlays.clear()
+            }
+            lastTrackBounds = null
             if (request.track.isNotEmpty()) {
                 val segments = mutableListOf<MutableList<Pair<Double, Double>>>()
                 for (pt in request.track) {
                     if (!pt.latitude.isFinite() || !pt.longitude.isFinite()) continue
                     if (segments.isEmpty() || pt.gapBefore) segments.add(mutableListOf())
-                    segments.last().add(gcj02ToWgs84(pt.latitude, pt.longitude))
+                    segments.last().add(mapCoord(pt.latitude, pt.longitude, useTileGcj))
                 }
                 var boundingRect: CValue<MKMapRect>? = null
                 for (seg in segments) {
@@ -447,11 +542,13 @@ private class IosMapHolder {
                             coords[i].longitude = sLon
                         }
                         val polyline = MKPolyline.polylineWithCoordinates(coords, count = seg.size.convert())
-                        mapView.addOverlay(polyline)
+                        trackOverlays.add(polyline)
+                        mapView.addOverlay(polyline, level = MKOverlayLevelAboveLabels)
                         val r = polyline.boundingMapRect
                         boundingRect = if (boundingRect == null) r else MKMapRectUnion(boundingRect!!, r)
                     }
                 }
+                lastTrackBounds = boundingRect
                 boundingRect?.let { rect ->
                     mapView.setVisibleMapRect(rect, edgePadding = UIEdgeInsetsMake(32.0, 32.0, 32.0, 32.0), animated = false)
                     hasPositionedCamera = true
@@ -465,7 +562,7 @@ private class IosMapHolder {
             playheadAnnotation?.let { mapView.removeAnnotation(it) }
             val ph = request.playhead
             playheadAnnotation = if (ph != null && ph.latitude.isFinite() && ph.longitude.isFinite()) {
-                val (pLat, pLon) = gcj02ToWgs84(ph.latitude, ph.longitude)
+                val (pLat, pLon) = mapCoord(ph.latitude, ph.longitude, useTileGcj)
                 if (request.followPlayhead) centerOn(mapView, pLat, pLon, request.zoom)
                 MKPointAnnotation().apply {
                     setCoordinate(CLLocationCoordinate2DMake(pLat, pLon))
@@ -478,15 +575,18 @@ private class IosMapHolder {
         // 4. Explicit recenter / mode change
         if (request.recenter != lastRecenter) {
             lastRecenter = request.recenter
-            fitMode(mapView, request.mode, carWgs, lastUserCoord, request.zoom)
+            fitMode(mapView, request.mode, carPos, userCoordForMap(useTileGcj), request.zoom)
         }
 
         // 5. Explicit viewport actions
         if (request.viewportActionId != lastViewportActionId && request.viewportAction.isNotBlank()) {
             lastViewportActionId = request.viewportActionId
             when (request.viewportAction) {
-                "recenter_vehicle" -> carWgs?.let { centerOn(mapView, it.first, it.second, request.zoom) }
-                "recenter_me" -> lastUserCoord?.let { centerOn(mapView, it.first, it.second, request.zoom) }
+                "recenter_vehicle" -> carPos?.let { centerOn(mapView, it.first, it.second, request.zoom) }
+                "recenter_me" -> userCoordForMap(useTileGcj)?.let { centerOn(mapView, it.first, it.second, request.zoom) }
+                "fit" -> lastTrackBounds?.let { rect ->
+                    mapView.setVisibleMapRect(rect, edgePadding = UIEdgeInsetsMake(32.0, 32.0, 32.0, 32.0), animated = true)
+                }
                 "zoom_in" -> zoomBy(mapView, 0.5)
                 "zoom_out" -> zoomBy(mapView, 2.0)
             }
@@ -589,6 +689,10 @@ private class IosMapHolder {
 
 private class IosMapViewDelegate : NSObject(), MKMapViewDelegateProtocol {
     override fun mapView(mapView: MKMapView, rendererForOverlay: MKOverlayProtocol): MKOverlayRenderer {
+        val tile = rendererForOverlay as? MKTileOverlay
+        if (tile != null) {
+            return MKTileOverlayRenderer(tileOverlay = tile)
+        }
         val polyline = rendererForOverlay as? MKPolyline
         if (polyline != null) {
             return MKPolylineRenderer(polyline = polyline).apply {

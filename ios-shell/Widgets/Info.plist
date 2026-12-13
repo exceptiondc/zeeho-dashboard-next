@@ -11,6 +11,7 @@
     <key>CFBundlePackageType</key><string>XPC!</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>ZeehoAppGroupIdentifier</key><string>group.io.github.lswlc33.zeehocoui.ios</string>
     <key>ZeehoWidgetKeychainAccessGroup</key><string>$(AppIdentifierPrefix)io.github.lswlc33.zeehocoui.widgets</string>
     <key>NSExtension</key><dict>
         <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>

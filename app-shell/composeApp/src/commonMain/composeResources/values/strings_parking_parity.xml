@@ -36,6 +36,7 @@
     <string name="parking_standard">Standard</string>
     <string name="parking_satellite">Satellite</string>
     <string name="parking_map_source">Map source</string>
+    <string name="parking_source_apple">Apple Maps</string>
     <string name="parking_source_amap">AMap tiles</string>
     <string name="parking_source_amap2">AMap static map</string>
     <string name="parking_refresh">Refresh vehicle location</string>

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import org.jetbrains.skia.Image as SkiaImage
@@ -47,7 +48,13 @@ public class IosMediaHostPort(
     private val repository: AppRepository,
     private val client: HttpClient,
 ) : MediaHostPort {
-    override val capabilities: Set<MediaCapability> = setOf(MediaCapability.VehicleArtwork)
+    override val capabilities: Set<MediaCapability> = setOf(
+        MediaCapability.VehicleArtwork,
+        MediaCapability.SoundTransfer,
+        MediaCapability.WallpaperTransfer,
+    )
+
+    private val bleSound = IosBleTransport()
 
     private val defaults = NSUserDefaults.standardUserDefaults
     private val json = Json { ignoreUnknownKeys = true }
@@ -135,6 +142,85 @@ public class IosMediaHostPort(
         defaults.synchronize()
         mutable.update { it.copy(artwork = value, artworkRevision = it.artworkRevision + 1) }
         return true
+    }
+
+    override suspend fun scanSound(identity: AppFeatureIdentity): Boolean {
+        if (!repository.featureIdentityCurrent(identity)) return false
+        if (!bleSound.isAuthorized() || !bleSound.waitForPoweredOn()) return false
+        val found = mutableListOf<JsonObject>()
+        bleSound.startScan(listOf(ZeehoBleUuids.BLE2_SOUND_SERVICE)) { dev ->
+            found.add(buildJsonObject {
+                put("address", dev.id)
+                put("name", dev.name)
+                put("rssi", dev.rssi)
+            })
+        }
+        delay(3_000L)
+        bleSound.stopScan()
+        mutable.update { snap ->
+            snap.copy(sound = buildJsonObject {
+                put("scanning", false)
+                put("devices", buildJsonArray { found.forEach { add(it) } })
+            })
+        }
+        return true
+    }
+
+    override suspend fun sendSound(
+        identity: AppFeatureIdentity,
+        address: String,
+        audioNo: Int,
+        payload: ByteArray,
+    ): Boolean {
+        if (!repository.featureIdentityCurrent(identity) || payload.isEmpty()) return false
+        val peripheral = bleSound.findPeripheral(address) ?: return false
+        val chars = bleSound.connect(peripheral) ?: return false
+        if (chars.isEmpty()) return false
+        bleSound.enableNotify(ZeehoBleUuids.NOTIFY_CHAR)
+        val chunkSize = bleSound.maxWriteLength(withResponse = true).coerceIn(20, 200)
+        var offset = 0
+        while (offset < payload.size) {
+            val end = (offset + chunkSize).coerceAtMost(payload.size)
+            val ok = bleSound.write(ZeehoBleUuids.WRITE_CHAR, payload.copyOfRange(offset, end), withResponse = true)
+            if (!ok) {
+                bleSound.disconnect()
+                return false
+            }
+            offset = end
+        }
+        bleSound.disconnect()
+        return true
+    }
+
+    override suspend fun wallpaper(
+        identity: AppFeatureIdentity,
+        action: String,
+        spec: JsonObject,
+        main: MediaAsset?,
+        speed: MediaAsset?,
+        manual: Boolean,
+    ): Boolean {
+        if (!repository.featureIdentityCurrent(identity)) return false
+        val host = spec["host"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "192.168.0.1"
+        val port = spec["port"]?.jsonPrimitive?.intOrNull ?: IosMeterNetworkClient.DEFAULT_OTA_PORT
+        return when (action) {
+            "scan", "connect" -> {
+                val endpoints = IosMeterNetworkClient.discoverMeters()
+                mutable.update { snap ->
+                    snap.copy(wallpaper = buildJsonObject {
+                        put("connected", endpoints.isNotEmpty())
+                        put("host", endpoints.firstOrNull()?.host ?: host)
+                    })
+                }
+                endpoints.isNotEmpty()
+            }
+            "send", "upload" -> {
+                val bytes = main?.bytes ?: speed?.bytes ?: return false
+                val reply = IosMeterNetworkClient.sendBinary(host, port, "WALLPAPER " + bytes.size, bytes)
+                reply.ok
+            }
+            else -> true
+        }
     }
 
     override suspend fun copyText(value: String): Boolean {

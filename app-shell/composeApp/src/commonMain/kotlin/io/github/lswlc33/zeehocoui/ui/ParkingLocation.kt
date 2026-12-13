@@ -126,15 +126,25 @@ internal fun rememberParkingPointAddress(
 @Composable
 internal fun ParkingMapProviderPreference(onUnavailable: () -> Unit) {
     val host = LocalHistoryHostPort.current
-    val provider = host?.mapProvider() ?: "amap"
+    val providers = remember(host) { host?.supportedMapProviders()?.ifEmpty { listOf("amap", "amap2") } ?: listOf("amap", "amap2") }
+    val provider = host?.mapProvider() ?: providers.first()
+    val labels = providers.map { id ->
+        when (id) {
+            "apple" -> stringResource(Res.string.parking_source_apple)
+            "amap2" -> stringResource(Res.string.parking_source_amap2)
+            else -> stringResource(Res.string.parking_source_amap)
+        }
+    }
+    val selectedIndex = providers.indexOf(provider).coerceAtLeast(0)
     val scope = rememberCoroutineScope()
     CouiOverlayLifetime {
         OverlayDropdownPreference(
-            items = listOf(stringResource(Res.string.parking_source_amap), stringResource(Res.string.parking_source_amap2)),
-            selectedIndex = if (provider == "amap2") 1 else 0,
+            items = labels,
+            selectedIndex = selectedIndex,
             title = stringResource(Res.string.parking_map_source),
             onSelectedIndexChange = { index -> scope.launch {
-                val saved = try { host?.saveMapProvider(if (index == 1) "amap2" else "amap") == true }
+                val chosen = providers.getOrNull(index) ?: return@launch
+                val saved = try { host?.saveMapProvider(chosen) == true }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { false }
                 if (!saved) onUnavailable()

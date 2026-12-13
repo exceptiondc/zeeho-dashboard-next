@@ -87,6 +87,7 @@ interface HistoryHostPort {
     fun navigate(identity: AppFeatureIdentity, latitude: Double, longitude: Double, address: String): Boolean
     fun navigate(identity: AppFeatureIdentity, latitude: Double, longitude: Double, address: String,
         provider: HistoryMapNavigationProvider): Boolean = navigate(identity, latitude, longitude, address)
+    fun supportedMapProviders(): List<String> = listOf("amap", "amap2")
     @Composable fun mapProvider(): String = "amap"
     suspend fun saveMapProvider(provider: String): Boolean = false
     fun openLocationSettings(): Boolean = false

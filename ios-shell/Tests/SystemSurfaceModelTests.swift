@@ -80,7 +80,13 @@ final class SystemSurfaceModelTests: XCTestCase {
         XCTAssertFalse(value.matchesMaterial(rotated))
     }
     func testIsolatedGroupNeverProbesLegacyContainer() {
-        let identifier = AppGroup.current(containerProbe: { _ in XCTFail("current must never auto-probe a group"); return nil })
+        var probed: [String] = []
+        let identifier = AppGroup.current(containerProbe: { candidate in
+            probed.append(candidate)
+            XCTAssertFalse(candidate.hasPrefix("group.io.github.lswlc33.dashboard"), "must never probe legacy dashboard group")
+            return nil
+        })
         XCTAssertEqual(identifier, "group.io.github.lswlc33.zeehocoui.ios")
+        XCTAssertTrue(probed.contains("group.io.github.lswlc33.zeehocoui.ios"))
     }
 }

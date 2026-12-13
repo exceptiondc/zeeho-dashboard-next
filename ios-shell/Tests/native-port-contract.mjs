@@ -20,7 +20,7 @@ const widgetInfo=read('Widgets/Info.plist');not(widgetInfo,'ZeehoPrivateKeychain
 const keychainStore=read('../app-shell/composeApp/src/iosMain/kotlin/io/github/lswlc33/zeehocoui/platform/KeychainAppStore.kt');
 const activeKeychainQuery=keychainStore.split('private fun keychainQuery()')[1].split('private fun legacyWidgetKeychainQuery()')[0];
 not(activeKeychainQuery,'kSecAttrAccessGroup');has(keychainStore,'legacyPrivateKeychainQueryOrNull');has(keychainStore,'SECURE_STORE_KEYCHAIN_READ_-34018');has(keychainStore,'contentEquals(bytes)');has(keychainStore,'iosCanRecoverOrphanedManifest');has(keychainStore,'deleteManifest(keychainQuery())');
-for(const m of ['mobileprovision','ALTAppGroups','group.io.github.lswlc33.dashboard'])not(group,m);
+not(group,'group.io.github.lswlc33.dashboard');has(group,'ALTAppGroups');has(group,'com.apple.security.application-groups');has(group,'legacyPrefix');
 // Extract actual Swift schema declarations, not a duplicate hardcoded allowlist.
 const settingsModel=read('Shared/SystemWidgetSettings.swift');
 const coding=settingsModel.match(/private enum CodingKeys[^\n]*\{ case ([^}]+)\}/);

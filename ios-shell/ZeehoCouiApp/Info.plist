@@ -12,6 +12,7 @@
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>NSSupportsLiveActivities</key><true/>
+    <key>ZeehoAppGroupIdentifier</key><string>group.io.github.lswlc33.zeehocoui.ios</string>
     <key>ZeehoWidgetKeychainAccessGroup</key><string>$(AppIdentifierPrefix)io.github.lswlc33.zeehocoui.widgets</string>
     <key>ZeehoLegacyPrivateKeychainAccessGroup</key><string>$(AppIdentifierPrefix)io.github.lswlc33.zeehocoui.private</string>
     <key>CFBundleURLTypes</key><array><dict>

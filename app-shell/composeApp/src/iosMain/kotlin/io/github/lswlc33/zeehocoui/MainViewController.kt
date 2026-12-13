@@ -17,8 +17,12 @@ import androidx.compose.runtime.LaunchedEffect
 import io.github.lswlc33.zeehocoui.platform.IosAppPlatform
 import io.github.lswlc33.zeehocoui.platform.IosHistoryHostPort
 import io.github.lswlc33.zeehocoui.platform.IosMediaHostPort
+import io.github.lswlc33.zeehocoui.platform.IosDeviceHostPort
 import io.github.lswlc33.zeehocoui.platform.IosProfileHostPort
+import io.github.lswlc33.zeehocoui.platform.IosSystemHostPort
+import io.github.lswlc33.zeehocoui.platform.LocalDeviceHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalMediaHostPort
+import io.github.lswlc33.zeehocoui.platform.LocalSystemHostPort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -57,6 +61,8 @@ private fun createMainViewController(
         val transport = remember { KtorAppTransport(client, platform, generatedProtocolCredentials()) }
         val repository = remember { AppRepository(KeychainAppStore(), platform, transport, snapshotDispatcher = kotlinx.coroutines.Dispatchers.Default) }
         val files = remember { IosPlatformFileExchange { controller } }
+        val systemHostPort = remember(repository) { IosSystemHostPort(repository) }
+        val deviceHostPort = remember(repository) { IosDeviceHostPort(repository) { controller } }
         val profilePort = remember(repository, client) { IosProfileHostPort(repository, client) }
         val mediaPort = remember(repository, client) { IosMediaHostPort(repository, client) }
         val vehicleSettingsPort = remember { IosVehicleSettingsPlatformPort() }
@@ -85,6 +91,8 @@ private fun createMainViewController(
             onDispose { surfaces?.stop(); transport.close(); client.close() }
         }
         CompositionLocalProvider(
+            LocalSystemHostPort provides systemHostPort,
+            LocalDeviceHostPort provides deviceHostPort,
             LocalProfileHostPort provides profilePort,
             LocalMediaHostPort provides mediaPort,
             LocalVehicleSettingsPlatformPort provides vehicleSettingsPort,

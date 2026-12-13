@@ -36,6 +36,7 @@
     <string name="parking_standard">标准地图</string>
     <string name="parking_satellite">卫星图</string>
     <string name="parking_map_source">地图源</string>
+    <string name="parking_source_apple">iOS 地图</string>
     <string name="parking_source_amap">高德地图</string>
     <string name="parking_source_amap2">高德地图 2</string>
     <string name="parking_refresh">刷新车辆位置</string>

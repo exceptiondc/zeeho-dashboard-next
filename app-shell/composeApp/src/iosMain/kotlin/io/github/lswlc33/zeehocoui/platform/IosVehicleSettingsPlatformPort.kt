@@ -82,7 +82,24 @@ private class IosVehicleSettingsPlatformSession(
     }
 
     override suspend fun refreshMeterBattery() {
-        // Instrument BLE/meter battery is not wired on iOS yet.
+        if (closed || !isCurrent()) return
+        val reply = IosMeterNetworkClient.exchangeText("192.168.0.1", IosMeterNetworkClient.DEFAULT_OTA_PORT, "BATTERY_GET")
+        if (!reply.ok || closed || !isCurrent()) return
+        val parts = reply.text.split(",", " ").mapNotNull { it.trim().toIntOrNull() }
+        if (parts.size >= 2) {
+            mutable.update { snap ->
+                snap.copy(
+                    meterBattery = VehicleSettingsMeterBattery(
+                        version = "ios-lan",
+                        encoded = reply.text.take(64),
+                        volts = parts[0],
+                        ampHours = parts[1],
+                        oem = false,
+                        connectionRevision = "ios-lan-1",
+                    ),
+                )
+            }
+        }
     }
 
     override suspend fun setLocal(key: String, value: String, isCurrent: () -> Boolean): Boolean {
@@ -120,7 +137,16 @@ private class IosVehicleSettingsPlatformSession(
         volts: Int?,
         ampHours: Int?,
         restoreOem: Boolean,
-    ): VehicleSettingsPlatformResult = VehicleSettingsPlatformResult.ReadOnly
+    ): VehicleSettingsPlatformResult {
+        if (closed || !isCurrent()) return VehicleSettingsPlatformResult.Stale
+        val cmd = if (restoreOem) "BATTERY_RESTORE" else "BATTERY_SET " + (volts ?: expected.volts) + " " + (ampHours ?: expected.ampHours)
+        val reply = IosMeterNetworkClient.exchangeText("192.168.0.1", IosMeterNetworkClient.DEFAULT_OTA_PORT, cmd)
+        return when {
+            !reply.ok -> VehicleSettingsPlatformResult.ReadFailed
+            restoreOem -> VehicleSettingsPlatformResult.Restored
+            else -> VehicleSettingsPlatformResult.Saved
+        }
+    }
 
     override fun close() {
         closed = true

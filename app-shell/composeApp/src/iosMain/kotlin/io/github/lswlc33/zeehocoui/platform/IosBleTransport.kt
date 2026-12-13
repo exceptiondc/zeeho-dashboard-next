@@ -1,0 +1,354 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
+
+package io.github.lswlc33.zeehocoui.platform
+
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import platform.CoreBluetooth.*
+import platform.Foundation.NSData
+import platform.Foundation.NSError
+import platform.Foundation.NSNumber
+import platform.Foundation.dataWithBytes
+import platform.darwin.NSObject
+import platform.darwin.dispatch_get_main_queue
+import platform.posix.memcpy
+import kotlin.coroutines.resume
+
+internal object ZeehoBleUuids {
+    const val BLE1_SERVICE = "0000B354-D6D8-C7EC-BDF0-EAB1BFC6BCBC"
+    const val BLE2_SOUND_SERVICE = "0000B555-D6D8-C7EC-BDF0-EAB1BFC6BCBC"
+    const val WRITE_CHAR = "0000B356-D6D8-C7EC-BDF0-EAB1BFC6BCBC"
+    const val NOTIFY_CHAR = "0000B357-D6D8-C7EC-BDF0-EAB1BFC6BCBC"
+    const val OBD_SERVICE = "FFE0"
+    const val OBD_WRITE_CHAR = "FFE1"
+    const val OBD_NOTIFY_CHAR = "FFE2"
+}
+
+internal data class IosBleScannedDevice(
+    val id: String,
+    val name: String,
+    val rssi: Int,
+    val serviceUuids: List<String>,
+    val peripheral: CBPeripheral,
+)
+
+internal data class IosBleCharacteristicInfo(
+    val uuid: String,
+    val serviceUuid: String,
+    val writable: Boolean,
+    val notifiable: Boolean,
+    val characteristic: CBCharacteristic,
+)
+
+/**
+ * Shared CoreBluetooth central transport for iOS device pages (gauge, controller, external BMS,
+ * inductive key, and BLE2 sound transfer). Starts scanning/connecting only on explicit user action.
+ */
+internal class IosBleTransport {
+    private val delegate = CentralDelegate()
+    private val peripheralDelegate = PeripheralDelegate()
+    private var central: CBCentralManager? = null
+    private var connectedPeripheral: CBPeripheral? = null
+    private val discoveredPeripherals = LinkedHashMap<String, IosBleScannedDevice>()
+    private val characteristics = LinkedHashMap<String, IosBleCharacteristicInfo>()
+
+    private var onScanDevice: ((IosBleScannedDevice) -> Unit)? = null
+    private var onNotifyData: ((String, ByteArray) -> Unit)? = null
+    private var onDisconnected: ((String?) -> Unit)? = null
+    private var pendingPowerOn: CancellableContinuation<Boolean>? = null
+    private var pendingConnect: CancellableContinuation<Boolean>? = null
+    private var pendingDiscover: CancellableContinuation<List<IosBleCharacteristicInfo>>? = null
+    private var pendingWrite: CancellableContinuation<Boolean>? = null
+    private var pendingServicesCount = 0
+
+    fun ensureCentral(): CBCentralManager {
+        return central ?: CBCentralManager(delegate = delegate, queue = dispatch_get_main_queue()).also {
+            central = it
+        }
+    }
+
+    fun isAuthorized(): Boolean {
+        val auth = CBCentralManager.authorization
+        return auth == CBManagerAuthorizationAllowedAlways || auth == CBManagerAuthorizationNotDetermined
+    }
+
+    fun isPoweredOn(): Boolean = central?.state == CBManagerStatePoweredOn
+
+    suspend fun waitForPoweredOn(timeoutMs: Long = 3_500L): Boolean {
+        val mgr = ensureCentral()
+        if (mgr.state == CBManagerStatePoweredOn) return true
+        if (mgr.state == CBManagerStateUnsupported || mgr.state == CBManagerStateUnauthorized) return false
+        return withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine { cont ->
+                pendingPowerOn = cont
+                cont.invokeOnCancellation { pendingPowerOn = null }
+            }
+        } ?: (mgr.state == CBManagerStatePoweredOn)
+    }
+
+    fun startScan(
+        serviceUuids: List<String> = emptyList(),
+        onDevice: (IosBleScannedDevice) -> Unit,
+    ): Boolean {
+        val mgr = ensureCentral()
+        if (mgr.state != CBManagerStatePoweredOn) return false
+        discoveredPeripherals.clear()
+        onScanDevice = onDevice
+        val uuids = serviceUuids.takeIf { it.isNotEmpty() }?.map { CBUUID.UUIDWithString(it) }
+        mgr.scanForPeripheralsWithServices(
+            serviceUUIDs = uuids,
+            options = mapOf(CBCentralManagerScanOptionAllowDuplicatesKey to false),
+        )
+        return true
+    }
+
+    fun stopScan() {
+        central?.stopScan()
+        onScanDevice = null
+    }
+
+    fun scannedDevices(): List<IosBleScannedDevice> = discoveredPeripherals.values.toList()
+
+    fun findPeripheral(id: String): CBPeripheral? = discoveredPeripherals[id]?.peripheral
+
+    suspend fun connect(
+        peripheral: CBPeripheral,
+        timeoutMs: Long = 10_000L,
+        onNotify: (String, ByteArray) -> Unit = { _, _ -> },
+        onDisconnect: (String?) -> Unit = {},
+    ): List<IosBleCharacteristicInfo>? {
+        val mgr = ensureCentral()
+        if (mgr.state != CBManagerStatePoweredOn) return null
+        disconnect()
+        onNotifyData = onNotify
+        onDisconnected = onDisconnect
+        val connected = withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine { cont ->
+                pendingConnect = cont
+                cont.invokeOnCancellation { pendingConnect = null }
+                mgr.connectPeripheral(peripheral, options = null)
+            }
+        } ?: false
+        if (!connected) {
+            mgr.cancelPeripheralConnection(peripheral)
+            return null
+        }
+        connectedPeripheral = peripheral
+        peripheral.delegate = peripheralDelegate
+        characteristics.clear()
+        return withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine { cont ->
+                pendingDiscover = cont
+                cont.invokeOnCancellation { pendingDiscover = null }
+                peripheral.discoverServices(null)
+            }
+        }
+    }
+
+    fun enableNotify(characteristicUuid: String): Boolean {
+        val peripheral = connectedPeripheral ?: return false
+        val target = characteristics.values.firstOrNull {
+            it.uuid.equals(characteristicUuid, ignoreCase = true) ||
+                it.uuid.endsWith(characteristicUuid, ignoreCase = true)
+        } ?: return false
+        peripheral.setNotifyValue(true, forCharacteristic = target.characteristic)
+        return true
+    }
+
+    suspend fun write(
+        characteristicUuid: String,
+        payload: ByteArray,
+        withResponse: Boolean = true,
+        timeoutMs: Long = 5_000L,
+    ): Boolean {
+        val peripheral = connectedPeripheral ?: return false
+        val target = characteristics.values.firstOrNull {
+            it.uuid.equals(characteristicUuid, ignoreCase = true) ||
+                it.uuid.endsWith(characteristicUuid, ignoreCase = true)
+        } ?: return false
+        val nsData = payload.toNSData()
+        val writeType = if (withResponse && (target.characteristic.properties and CBCharacteristicPropertyWrite) != 0uL) {
+            CBCharacteristicWriteWithResponse
+        } else {
+            CBCharacteristicWriteWithoutResponse
+        }
+        if (writeType == CBCharacteristicWriteWithoutResponse) {
+            peripheral.writeValue(nsData, forCharacteristic = target.characteristic, type = writeType)
+            return true
+        }
+        return withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine { cont ->
+                pendingWrite = cont
+                cont.invokeOnCancellation { pendingWrite = null }
+                peripheral.writeValue(nsData, forCharacteristic = target.characteristic, type = writeType)
+            }
+        } ?: false
+    }
+
+    fun maxWriteLength(withResponse: Boolean = false): Int {
+        val peripheral = connectedPeripheral ?: return 20
+        val type = if (withResponse) CBCharacteristicWriteWithResponse else CBCharacteristicWriteWithoutResponse
+        return peripheral.maximumWriteValueLengthForType(type).toInt().coerceAtLeast(20)
+    }
+
+    fun disconnect() {
+        val mgr = central
+        val p = connectedPeripheral
+        connectedPeripheral = null
+        characteristics.clear()
+        if (mgr != null && p != null) {
+            mgr.cancelPeripheralConnection(p)
+        }
+    }
+
+    fun close() {
+        stopScan()
+        disconnect()
+        pendingPowerOn?.resume(false); pendingPowerOn = null
+        pendingConnect?.resume(false); pendingConnect = null
+        pendingDiscover?.resume(emptyList()); pendingDiscover = null
+        pendingWrite?.resume(false); pendingWrite = null
+        onNotifyData = null
+        onDisconnected = null
+    }
+
+    private inner class CentralDelegate : NSObject(), CBCentralManagerDelegateProtocol {
+        override fun centralManagerDidUpdateState(central: CBCentralManager) {
+            val state = central.state
+            if (state == CBManagerStatePoweredOn) {
+                pendingPowerOn?.resume(true); pendingPowerOn = null
+            } else if (state == CBManagerStateUnsupported || state == CBManagerStateUnauthorized || state == CBManagerStatePoweredOff) {
+                pendingPowerOn?.resume(false); pendingPowerOn = null
+            }
+        }
+
+        override fun centralManager(
+            central: CBCentralManager,
+            didDiscoverPeripheral: CBPeripheral,
+            advertisementData: Map<Any?, *>,
+            RSSI: NSNumber,
+        ) {
+            val id = didDiscoverPeripheral.identifier.UUIDString
+            val advName = (advertisementData[CBAdvertisementDataLocalNameKey] as? String).orEmpty().trim()
+            val name = advName.ifBlank { didDiscoverPeripheral.name.orEmpty().trim() }.ifBlank { id.take(8) }
+            val services = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? List<*>)
+                ?.mapNotNull { (it as? CBUUID)?.UUIDString }
+                .orEmpty()
+            val device = IosBleScannedDevice(
+                id = id,
+                name = name,
+                rssi = RSSI.intValue,
+                serviceUuids = services,
+                peripheral = didDiscoverPeripheral,
+            )
+            discoveredPeripherals[id] = device
+            onScanDevice?.invoke(device)
+        }
+
+        override fun centralManager(central: CBCentralManager, didConnectPeripheral: CBPeripheral) {
+            pendingConnect?.resume(true); pendingConnect = null
+        }
+
+        override fun centralManager(
+            central: CBCentralManager,
+            didFailToConnectPeripheral: CBPeripheral,
+            error: NSError?,
+        ) {
+            pendingConnect?.resume(false); pendingConnect = null
+        }
+
+        override fun centralManager(
+            central: CBCentralManager,
+            didDisconnectPeripheral: CBPeripheral,
+            error: NSError?,
+        ) {
+            if (connectedPeripheral?.identifier?.UUIDString == didDisconnectPeripheral.identifier.UUIDString) {
+                connectedPeripheral = null
+            }
+            onDisconnected?.invoke(error?.localizedDescription)
+        }
+    }
+
+    private inner class PeripheralDelegate : NSObject(), CBPeripheralDelegateProtocol {
+        override fun peripheral(peripheral: CBPeripheral, didDiscoverServices: NSError?) {
+            val services = peripheral.services?.mapNotNull { it as? CBService }.orEmpty()
+            if (services.isEmpty()) {
+                pendingDiscover?.resume(emptyList()); pendingDiscover = null
+                return
+            }
+            pendingServicesCount = services.size
+            for (service in services) {
+                peripheral.discoverCharacteristics(null, forService = service)
+            }
+        }
+
+        override fun peripheral(
+            peripheral: CBPeripheral,
+            didDiscoverCharacteristicsForService: CBService,
+            error: NSError?,
+        ) {
+            val svcUuid = didDiscoverCharacteristicsForService.UUID.UUIDString
+            val chars = didDiscoverCharacteristicsForService.characteristics?.mapNotNull { it as? CBCharacteristic }.orEmpty()
+            for (ch in chars) {
+                val uuid = ch.UUID.UUIDString
+                val props = ch.properties
+                val writable = (props and (CBCharacteristicPropertyWrite or CBCharacteristicPropertyWriteWithoutResponse)) != 0uL
+                val notifiable = (props and (CBCharacteristicPropertyNotify or CBCharacteristicPropertyIndicate)) != 0uL
+                characteristics["$svcUuid/$uuid"] = IosBleCharacteristicInfo(
+                    uuid = uuid,
+                    serviceUuid = svcUuid,
+                    writable = writable,
+                    notifiable = notifiable,
+                    characteristic = ch,
+                )
+            }
+            pendingServicesCount = (pendingServicesCount - 1).coerceAtLeast(0)
+            if (pendingServicesCount == 0) {
+                pendingDiscover?.resume(characteristics.values.toList())
+                pendingDiscover = null
+            }
+        }
+
+        override fun peripheral(
+            peripheral: CBPeripheral,
+            didUpdateValueForCharacteristic: CBCharacteristic,
+            error: NSError?,
+        ) {
+            val data = didUpdateValueForCharacteristic.value ?: return
+            val bytes = data.toByteArray()
+            if (bytes.isNotEmpty()) {
+                onNotifyData?.invoke(didUpdateValueForCharacteristic.UUID.UUIDString, bytes)
+            }
+        }
+
+        override fun peripheral(
+            peripheral: CBPeripheral,
+            didWriteValueForCharacteristic: CBCharacteristic,
+            error: NSError?,
+        ) {
+            pendingWrite?.resume(error == null)
+            pendingWrite = null
+        }
+    }
+}
+
+private fun ByteArray.toNSData(): NSData {
+    if (isEmpty()) return NSData()
+    return usePinned { pinned ->
+        NSData.dataWithBytes(pinned.addressOf(0), size.convert())
+    }
+}
+
+private fun NSData.toByteArray(): ByteArray {
+    val len = length.toInt()
+    if (len <= 0) return ByteArray(0)
+    val result = ByteArray(len)
+    result.usePinned { pinned ->
+        memcpy(pinned.addressOf(0), bytes, length)
+    }
+    return result
+}
