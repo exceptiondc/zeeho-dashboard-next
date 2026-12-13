@@ -44,6 +44,13 @@ public object CiReleasePolicy {
     private val commitPattern = Regex("^[a-f0-9]{40}$")
     private val order = compareBy<CiReleaseCandidate> { it.versionCode }.thenBy { it.runId }.thenBy { it.runAttempt }
 
+    /**
+     * Two-argument overload kept for the Android Java updater (`UpdateChecker`): Kotlin default
+     * arguments are not visible from Java, so the 3-argument form alone breaks that call site.
+     */
+    public fun select(body: String, platform: CiUpdatePlatform): CiReleaseCandidate? =
+        select(body, platform, CiUpdateChannel.PRERELEASE)
+
     /** Invalid envelopes are errors, never a false 'up to date'; unrelated releases are skipped. */
     public fun select(
         body: String,
