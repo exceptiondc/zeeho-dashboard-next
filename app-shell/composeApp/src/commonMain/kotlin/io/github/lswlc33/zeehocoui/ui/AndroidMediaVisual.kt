@@ -83,18 +83,48 @@ internal fun AndroidMediaWallpaperPage(state:AppState,onBack:()->Unit,onOpen:(St
                 item("loading") { LoadingPlaceholder(height = 160.dp) }
             } else {
                 item("grid_head") { AndroidMediaNote(stringResource(Res.string.media_cw_count,rows.size)) }
-                if(rows.isEmpty()) item("empty") { AndroidMediaCard { item { BasicComponent(title=stringResource(Res.string.media_cw_empty),onClick=::refresh) } } }
-            }
-            items(count=(rows.size+2)/3,key={ rowIndex -> "wall-grid:"+mediaId(rows[rowIndex*3]) },contentType={ "wallpaper-grid-row" }) { rowIndex ->
-                val group=rows.subList(rowIndex*3,minOf(rowIndex*3+3,rows.size))
-                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    group.forEach { row ->
-                        AndroidMediaWallpaperGridTile(session,mediaWallpaperThumbnail(row),mediaName(row),onClick={
-                            val id=mediaId(row)
-                            if(id.isNotBlank()) onOpen("wallpaper_detail/"+id)
-                        },modifier=Modifier.weight(1f),enabled=!session.busy)
+                val anyCloudActive = rows.any { it.text("usingFlag","useFlag","isUse") in setOf("1","true") }
+                val allTiles: List<JsonObject?> = listOf(null) + rows
+                items(count=(allTiles.size+2)/3,key={ rowIndex -> "wall-grid:"+(allTiles[rowIndex*3]?.let(::mediaId) ?: "default") },contentType={ "wallpaper-grid-row" }) { rowIndex ->
+                    val group=allTiles.subList(rowIndex*3,minOf(rowIndex*3+3,allTiles.size))
+                    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        group.forEach { row ->
+                            if (row == null) {
+                                AndroidMediaWallpaperGridTile(
+                                    session = session,
+                                    url = "",
+                                    title = "默认壁纸",
+                                    onClick = {
+                                        session.launch {
+                                            offerWrite(review, writeNote, "wallpaper_use", body = mediaJson("wallpaperId" to "0", "vinNo" to state.selectedVin)) { sent ->
+                                                val back = read("wallpaper_page", mapOf("pageNum" to "1", "pageSize" to "50"))
+                                                mediaMutationAccepted(sent) && back.ok && androidMediaRows(back.data).none { it.text("usingFlag","useFlag","isUse") in setOf("1","true") }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    enabled = !session.busy && state.vehicle?.shared == false,
+                                    selectedBadge = mineLoaded && !anyCloudActive,
+                                    solidBlackPreview = true,
+                                )
+                            } else {
+                                val isActive = row.text("usingFlag","useFlag","isUse") in setOf("1","true")
+                                AndroidMediaWallpaperGridTile(
+                                    session = session,
+                                    url = mediaWallpaperThumbnail(row),
+                                    title = mediaName(row),
+                                    onClick = {
+                                        val id = mediaId(row)
+                                        if (id.isNotBlank()) onOpen("wallpaper_detail/" + id)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    enabled = !session.busy,
+                                    selectedBadge = isActive,
+                                )
+                            }
+                        }
+                        repeat(3-group.size) { Spacer(Modifier.weight(1f)) }
                     }
-                    repeat(3-group.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -785,6 +815,8 @@ internal fun AndroidMediaWallpaperGridTile(
     modifier:Modifier=Modifier,
     enabled:Boolean=true,
     footerHeight: androidx.compose.ui.unit.Dp = AndroidMediaWallpaperGridDefaults.MineFooterHeight,
+    selectedBadge:Boolean=false,
+    solidBlackPreview:Boolean=false,
     metadata:@Composable ColumnScope.()->Unit = {},
 ) {
     Card(modifier=modifier.height(AndroidMediaWallpaperGridDefaults.PreviewHeight+footerHeight),insideMargin=PaddingValues(0.dp),onClick=onClick.takeIf { enabled }) {
@@ -793,7 +825,20 @@ internal fun AndroidMediaWallpaperGridTile(
                 val previewHeight=AndroidMediaWallpaperGridDefaults.PreviewHeight
                 Box(Modifier.fillMaxWidth().height(previewHeight)
                     .clip(RoundedCornerShape(topStart=CardDefaults.CornerRadius,topEnd=CardDefaults.CornerRadius))) {
-                    AndroidMediaRemoteImage(session,url,title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                    if (solidBlackPreview) {
+                        Box(Modifier.fillMaxSize().background(Color.Black))
+                    } else {
+                        AndroidMediaRemoteImage(session,url,title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                    }
+                    if (selectedBadge) {
+                        Box(
+                            Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp)
+                                .clip(CircleShape).background(COUITheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(COUIIcons.Ok, contentDescription = "当前应用", modifier = Modifier.size(13.dp), tint = Color.White)
+                        }
+                    }
                 }
             }
             Column(Modifier.fillMaxWidth().height(footerHeight).padding(horizontal=8.dp,vertical=4.dp),
