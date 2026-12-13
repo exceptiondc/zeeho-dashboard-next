@@ -132,8 +132,10 @@ public class SystemSurfacesController(
             apply(call(buildJsonObject { put("clear",true) },f))
             persistedOwner=null
         } else {
-            // Preserve same-owner display preferences; background credentials need fresh consent.
-            apply(call(buildJsonObject { put("revokeCredential",true) },f))
+            // Same owner: keep the persisted configuration and credential so「允许小组件独立刷新」
+            // survives a cold start. Consent is still required the first time it is turned on, and
+            // any identity change path below/above clears both.
+            apply(call(buildJsonObject { put("readOnly",true) },f))
         }
     }
     private suspend fun transition(f: Frame?) {

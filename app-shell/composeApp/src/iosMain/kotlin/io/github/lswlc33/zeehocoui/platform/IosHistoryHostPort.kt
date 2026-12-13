@@ -387,7 +387,7 @@ public class IosHistoryHostPort(
         // from MKMapSnapshotter so rounded Card/Expandable clipping never produces UIKitView black screens.
         // Ride-track playback also renders as a pure Compose Image: UIKitView inside the playback
         // Card kept showing an opaque black layer, while a snapshot always draws on the Compose canvas.
-        val playback = request.track.isNotEmpty() && request.playhead != null
+        val playback = request.track.isNotEmpty()
         if (!request.interactive || playback) {
             IosStaticSnapshotMap(request, modifier, playback)
             return

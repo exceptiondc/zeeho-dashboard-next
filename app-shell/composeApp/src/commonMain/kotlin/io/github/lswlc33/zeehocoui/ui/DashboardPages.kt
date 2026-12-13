@@ -156,6 +156,7 @@ internal fun DashboardPage(
                         onRefresh = { task.run { repository.refreshForUi() } }, actions = header, overlays = overlays,
                         onAppSettings = { bar.settings = true },
                         androidFeaturesAvailable = androidFeaturesAvailable,
+                        tasksAvailable = tasksAvailable,
                         iosDiagnosticsEnabled = iosDiagnosticsEnabled,
                         onOpenDiagnostics = { onOpen(AppRoute.IosDiagnostics) })
                 }

@@ -18,7 +18,7 @@ class SystemSurfacesControllerTest {
         assertTrue(f.host.payloads.any { it["revokeCredential"]!=null })
         assertTrue(f.host.payloads.none { it["credential"]!=null })
     }
-    @Test fun sameOwnerRestartPreservesPresentationAndRevokesIndependentCredential() = runTest {
+    @Test fun sameOwnerRestartPreservesPresentationAndIndependentRefresh() = runTest {
         val f=SyntheticSurfaceRepo();val first=f.ready()
         assertTrue(first.setPresentation(true,true,false,false,1,listOf("soc","voltage"),true).ok)
         assertTrue(first.setBackgroundRefresh(true,true).ok)
@@ -29,7 +29,8 @@ class SystemSurfacesControllerTest {
         assertFalse(second.state.value.showName);assertFalse(second.state.value.showTime)
         assertEquals(1,second.state.value.darkMode);assertTrue(second.state.value.statsHidden)
         assertEquals(listOf("soc","voltage"),second.state.value.stats)
-        assertFalse(second.state.value.backgroundRefresh)
+        // 独立刷新是用户的显式选择，重启后必须保留；但冷启动不会重放凭据材料。
+        assertTrue(second.state.value.backgroundRefresh)
         assertTrue(f.host.payloads.none { it["clear"]!=null || it["credential"]!=null })
     }
     @Test fun changedOwnerDoesNotAdoptPriorSharing() = runTest {
