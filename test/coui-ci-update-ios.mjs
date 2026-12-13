@@ -14,7 +14,7 @@ const binding = read('app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc
 
 assert.match(ios, /class IosProfileHostPort/);
 assert.match(ios, /CiReleasePolicy\.API_URL/);
-assert.match(ios, /CiReleasePolicy\.select\(body, CiUpdatePlatform\.IOS\)/);
+assert.match(ios, /CiReleasePolicy\.select\(body, CiUpdatePlatform\.IOS, installed\)/);
 assert.match(ios, /CiReleasePolicy\.isNewer\(/);
 for (const key of ['ZeehoUpdateChannel', 'ZeehoCiRunId', 'ZeehoCiRunAttempt', 'ZeehoCiCommit', 'ZeehoCiVersionCode', 'ZeehoCiVersionName']) {
   assert.ok(ios.includes(key), 'Missing iOS CI bundle key: ' + key);
@@ -44,20 +44,26 @@ assert.match(sharedPort, /suspend fun openUpdateRelease\(\): Boolean = false/);
 assert.match(updateModel, /ciChannel: Boolean = false/);
 assert.match(updateModel, /releasePage: String = \"\"/);
 assert.match(binding, /selectSource = if \(model\.ciChannel\) null/);
-assert.match(binding, /download = if \(model\.ciChannel && model\.releasePage\.isNotBlank\(\)\) ::openRelease/);
-assert.match(binding, /port\.openUpdateRelease\(\)/);
+assert.match(binding, /model\.ciChannel && model\.releasePage\.isNotBlank\(\) -> runner::openRelease/);
+assert.match(read('app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/ProfileUpdateRunner.kt'), /port\.openUpdateRelease\(\)/);
 assert.match(main, /CompositionLocalProvider/);
 assert.match(main, /LocalProfileHostPort provides/);
 assert.match(main, /IosProfileHostPort\(repository, client\)/);
 assert.match(policy, /ANDROID\(\"android\", \"Android\", \"apk\"\)/);
 assert.match(policy, /IOS\(\"ios\", \"iOS\", \"ipa\"\)/);
-assert.match(policy, /\(android\|ios\)-prerelease-v/);
+assert.match(policy, /\(android\|ios\)-\(prerelease\|release\)-v/);
+assert.match(policy, /RELEASE\("release"\)/);
+assert.match(policy, /PRERELEASE\("prerelease"\)/);
+assert.match(policy, /public fun acceptedBy\(installed: CiUpdateChannel\)/);
+assert.match(ios, /CiReleasePolicy\.select\(body, CiUpdatePlatform\.IOS, installed\)/);
+assert.match(ios, /CiUpdateChannel::fromTag/);
 assert.match(policy, /ZeehoDashboard-\$\{platform\.asset\}/);
 
 assert.match(build, /GITHUB_ACTIONS:-false/);
 assert.match(build, /RELEASE_CHANNEL:-/);
 assert.match(build, /GITHUB_ACTIONS:-false\}" == "true"/);
-assert.match(build, /RELEASE_CHANNEL:-\}" == "prerelease"/);
+assert.match(build, /prerelease\|release\) update_channel="\$RELEASE_CHANNEL"/);
+assert.match(build, /plist_set ZeehoUpdateChannel "\$update_channel"/);
 for (const key of ['ZeehoUpdateChannel', 'ZeehoCiRunId', 'ZeehoCiRunAttempt', 'ZeehoCiCommit', 'ZeehoCiVersionCode', 'ZeehoCiVersionName']) {
   assert.ok(build.includes(key), 'Missing plist injection key: ' + key);
 }
@@ -72,11 +78,12 @@ assert.match(build, /zip -qry "\$ipa" Payload/);
 assert.doesNotMatch(build, /CFBundleVersion|CFBundleShortVersionString|MARKETING_VERSION/);
 
 function shouldInject(env) {
-  return env.GITHUB_ACTIONS === 'true' && env.RELEASE_CHANNEL === 'prerelease';
+  return env.GITHUB_ACTIONS === 'true' && (env.RELEASE_CHANNEL === 'prerelease' || env.RELEASE_CHANNEL === 'release');
 }
 assert.equal(shouldInject({ GITHUB_ACTIONS: 'true', RELEASE_CHANNEL: 'prerelease' }), true);
+assert.equal(shouldInject({ GITHUB_ACTIONS: 'true', RELEASE_CHANNEL: 'release' }), true);
 assert.equal(shouldInject({ GITHUB_ACTIONS: 'false', RELEASE_CHANNEL: 'prerelease' }), false);
-assert.equal(shouldInject({ GITHUB_ACTIONS: 'true', RELEASE_CHANNEL: 'release' }), false);
+assert.equal(shouldInject({ GITHUB_ACTIONS: 'true', RELEASE_CHANNEL: 'nightly' }), false);
 assert.equal(shouldInject({}), false);
 
 console.log('PASS ci-update-ios');

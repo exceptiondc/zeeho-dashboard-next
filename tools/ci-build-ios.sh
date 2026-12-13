@@ -41,9 +41,14 @@ bash "$repository_root/ios-shell/scripts/build-ios.sh" \
 
 [[ -d "$app" ]] || fail "Expected Xcode app is missing: $app."
 
-# Only the GitHub Actions prerelease channel carries CI identity. Local builds and formal
-# releases keep the repository plist untouched and therefore retain the original behavior.
-if [[ "${GITHUB_ACTIONS:-false}" == "true" && "${RELEASE_CHANNEL:-}" == "prerelease" ]]; then
+# Both GitHub Actions channels carry CI identity: prerelease test builds and 正式版 release
+# builds. The injected channel decides which published builds an installed app accepts.
+# Local builds keep the repository plist untouched and therefore retain the original behavior.
+update_channel=""
+case "${RELEASE_CHANNEL:-}" in
+    prerelease|release) update_channel="$RELEASE_CHANNEL" ;;
+esac
+if [[ "${GITHUB_ACTIONS:-false}" == "true" && -n "$update_channel" ]]; then
     plist="$app/Info.plist"
     [[ -f "$plist" ]] || fail "Built app plist is missing: $plist."
     version_name="$(sed -n 's/^webnext.versionName=//p' "$repository_root/app-shell/gradle.properties" | head -n 1)"
@@ -62,7 +67,7 @@ if [[ "${GITHUB_ACTIONS:-false}" == "true" && "${RELEASE_CHANNEL:-}" == "prerele
         /usr/libexec/PlistBuddy -c "Delete :$key" "$plist" >/dev/null 2>&1 || true
         /usr/libexec/PlistBuddy -c "Add :$key string $value" "$plist" >/dev/null
     }
-    plist_set ZeehoUpdateChannel prerelease
+    plist_set ZeehoUpdateChannel "$update_channel"
     plist_set ZeehoCiRunId "$run_id"
     plist_set ZeehoCiRunAttempt "$run_attempt"
     plist_set ZeehoCiCommit "$commit"

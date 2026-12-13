@@ -16,18 +16,20 @@ class CiReleasePolicyTest {
         run: Long = 48457337698,
         attempt: Int = 1,
         draft: Boolean = false,
-        prerelease: Boolean = true,
+        channel: CiUpdateChannel = CiUpdateChannel.PRERELEASE,
+        prerelease: Boolean = channel == CiUpdateChannel.PRERELEASE,
         pageHost: String = "github.com",
         metadataPlatform: String = platform.asset,
+        metadataChannel: String = channel.tag,
         digest: String = sha,
         bodyHash: String = digest,
     ): JsonObject {
         val code = 53L; val version = "0.15.5"
         val name = "ZeehoDashboard-${platform.asset}-v$version-build$code-e021b8e.${platform.extension}"
-        val tag = "${platform.tag}-prerelease-v$version-build$code-e021b8e-$run-$attempt"
+        val tag = "${platform.tag}-${channel.tag}-v$version-build$code-e021b8e-$run-$attempt"
         val page = "https://$pageHost/lswlc33/zeeho-dashboard-next/releases/tag/$tag"
         val notes = listOf(
-            "# Zeeho Dashboard Release", "", "- Platform: $metadataPlatform", "- Channel: prerelease",
+            "# Zeeho Dashboard Release", "", "- Platform: $metadataPlatform", "- Channel: $metadataChannel",
             "- Version: $version", "- Build: $code", "- Commit: $commit", "- Artifact: $name",
             "- SHA-256: $bodyHash", "- Workflow: https://github.com/lswlc33/zeeho-dashboard-next/actions/runs/$run",
         ).joinToString("\n")
@@ -74,5 +76,37 @@ class CiReleasePolicyTest {
         assertFailsWith<IllegalArgumentException> { CiReleasePolicy.select("not-json", CiUpdatePlatform.ANDROID) }
         assertFailsWith<IllegalArgumentException> { CiReleasePolicy.select(" ".repeat(2 * 1024 * 1024 + 1), CiUpdatePlatform.ANDROID) }
         assertNull(CiReleasePolicy.select("[]", CiUpdatePlatform.ANDROID))
+    }
+
+    @Test fun stableChannelOnlyAcceptsStableReleases() {
+        val stable = release(CiUpdatePlatform.IOS, channel = CiUpdateChannel.RELEASE)
+        val body = buildJsonArray { add(stable) }.toString()
+        assertEquals(CiUpdateChannel.RELEASE, CiReleasePolicy.select(body, CiUpdatePlatform.IOS, CiUpdateChannel.RELEASE)?.channel)
+        // A stable install must never be offered a test build.
+        assertNull(CiReleasePolicy.select(
+            buildJsonArray { add(release(CiUpdatePlatform.IOS, channel = CiUpdateChannel.PRERELEASE)) }.toString(),
+            CiUpdatePlatform.IOS, CiUpdateChannel.RELEASE,
+        ))
+    }
+
+    @Test fun prereleaseInstallCanBePromotedToStableRelease() {
+        val body = buildJsonArray {
+            add(release(CiUpdatePlatform.IOS, run = 48457337698))
+            add(release(CiUpdatePlatform.IOS, run = 48469000000, channel = CiUpdateChannel.RELEASE))
+        }.toString()
+        val promoted = requireNotNull(CiReleasePolicy.select(body, CiUpdatePlatform.IOS, CiUpdateChannel.PRERELEASE))
+        assertEquals(CiUpdateChannel.RELEASE, promoted.channel)
+        assertEquals(48469000000L, promoted.runId)
+    }
+
+    @Test fun channelMustMatchTheGithubPrereleaseFlagAndNotes() {
+        val stableTagWithPrereleaseFlag = buildJsonArray { add(release(CiUpdatePlatform.IOS, channel = CiUpdateChannel.RELEASE, prerelease = true)) }.toString()
+        assertNull(CiReleasePolicy.select(stableTagWithPrereleaseFlag, CiUpdatePlatform.IOS, CiUpdateChannel.RELEASE))
+        val stableTagWithPrereleaseNotes = buildJsonArray {
+            add(release(CiUpdatePlatform.IOS, channel = CiUpdateChannel.RELEASE, metadataChannel = "prerelease"))
+        }.toString()
+        assertNull(CiReleasePolicy.select(stableTagWithPrereleaseNotes, CiUpdatePlatform.IOS, CiUpdateChannel.RELEASE))
+        val prereleaseTagWithStableFlag = buildJsonArray { add(release(CiUpdatePlatform.IOS, prerelease = false)) }.toString()
+        assertNull(CiReleasePolicy.select(prereleaseTagWithStableFlag, CiUpdatePlatform.IOS, CiUpdateChannel.PRERELEASE))
     }
 }

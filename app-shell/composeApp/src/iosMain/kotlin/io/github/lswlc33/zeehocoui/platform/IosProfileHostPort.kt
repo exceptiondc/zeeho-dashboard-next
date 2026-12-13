@@ -24,6 +24,7 @@ import io.github.lswlc33.zeehocoui.profile.ProfileUpdatePhase
 import io.github.lswlc33.zeehocoui.profile.ProfileUpdateSource
 import io.github.lswlc33.zeehocoui.updates.CiReleaseCandidate
 import io.github.lswlc33.zeehocoui.updates.CiReleasePolicy
+import io.github.lswlc33.zeehocoui.updates.CiUpdateChannel
 import io.github.lswlc33.zeehocoui.updates.CiUpdatePlatform
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,7 @@ public class IosProfileHostPort(
     private val bundle: NSBundle = NSBundle.mainBundle,
 ) : ProfileHostPort, ProfileSocialAvatarHost {
     private data class CiMetadata(
+        val channel: CiUpdateChannel,
         val runId: Long,
         val runAttempt: Int,
         val commit: String,
@@ -122,7 +124,7 @@ public class IosProfileHostPort(
             return base
         }
         return try {
-            val candidate = findNewestCandidate()
+            val candidate = findNewestCandidate(current.channel)
             latestCandidate = candidate?.takeIf {
                 CiReleasePolicy.isNewer(it, current.versionCode, current.runId, current.runAttempt)
             }
@@ -163,7 +165,7 @@ public class IosProfileHostPort(
         }
     }
 
-    private suspend fun findNewestCandidate(): CiReleaseCandidate? {
+    private suspend fun findNewestCandidate(installed: CiUpdateChannel): CiReleaseCandidate? {
         var best: CiReleaseCandidate? = null
         for (page in 1..MAX_PAGES) {
             val result = client.prepareGet(CiReleasePolicy.API_URL) {
@@ -174,7 +176,7 @@ public class IosProfileHostPort(
             }.execute { response ->
                 if (response.status.value !in 200..299) throw IllegalStateException("CI_RELEASE_HTTP")
                 val body = readPage(response)
-                CiReleasePolicy.select(body, CiUpdatePlatform.IOS) to Json.parseToJsonElement(body).jsonArray.size
+                CiReleasePolicy.select(body, CiUpdatePlatform.IOS, installed) to Json.parseToJsonElement(body).jsonArray.size
             }
             val selected = result.first
             val previous = best
@@ -212,13 +214,14 @@ public class IosProfileHostPort(
     }
 
     private fun readMetadata(): CiMetadata? {
-        if (bundleValue("ZeehoUpdateChannel") != "prerelease") return null
+        // Both channels carry CI identity; the channel decides which publishes are acceptable.
+        val channel = bundleValue("ZeehoUpdateChannel")?.let(CiUpdateChannel::fromTag) ?: return null
         val runId = bundleValue("ZeehoCiRunId")?.toLongOrNull()?.takeIf { it > 0 } ?: return null
         val runAttempt = bundleValue("ZeehoCiRunAttempt")?.toIntOrNull()?.takeIf { it > 0 } ?: return null
         val commit = bundleValue("ZeehoCiCommit")?.takeIf { it.matches(COMMIT_PATTERN) } ?: return null
         val versionCode = bundleValue("ZeehoCiVersionCode")?.toLongOrNull()?.takeIf { it > 0 } ?: return null
         val versionName = bundleValue("ZeehoCiVersionName")?.takeIf { it.isNotBlank() } ?: return null
-        return CiMetadata(runId, runAttempt, commit, versionCode, versionName)
+        return CiMetadata(channel, runId, runAttempt, commit, versionCode, versionName)
     }
 
     private fun bundleValue(key: String): String? =
