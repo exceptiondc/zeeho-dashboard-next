@@ -133,10 +133,12 @@ internal object IosMeterNetworkClient {
         memset(addr.ptr, 0, sizeOf<sockaddr_in>().convert())
         addr.sin_family = AF_INET.convert()
         addr.sin_port = htons(port.toUShort())
-        if (inet_pton(AF_INET, host, addr.sin_addr.ptr) != 1) {
+        val ipv4 = parseIpv4NetworkOrder(host)
+        if (ipv4 == null) {
             close(fd)
             return null
         }
+        addr.sin_addr.s_addr = ipv4
 
         val rc = connect(fd, addr.ptr.reinterpret(), sizeOf<sockaddr_in>().convert())
         if (rc == 0) return fd
@@ -189,6 +191,13 @@ internal object IosMeterNetworkClient {
             recv(fd, pinned.addressOf(0), maxBytes.convert(), 0)
         }
         if (n <= 0) ByteArray(0) else buf.copyOf(n.toInt())
+    }
+
+    private fun parseIpv4NetworkOrder(host: String): UInt? {
+        val parts = host.trim().split('.')
+        if (parts.size != 4) return null
+        val octets = parts.map { it.toIntOrNull()?.takeIf { v -> v in 0..255 } ?: return null }
+        return (octets[0] or (octets[1] shl 8) or (octets[2] shl 16) or (octets[3] shl 24)).toUInt()
     }
 
     private fun htons(v: UShort): UShort {

@@ -2,6 +2,7 @@
 
 package io.github.lswlc33.zeehocoui.platform
 
+import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
@@ -253,6 +254,7 @@ internal class IosBleTransport {
             pendingConnect?.resume(true); pendingConnect = null
         }
 
+        @ObjCSignatureOverride
         override fun centralManager(
             central: CBCentralManager,
             didFailToConnectPeripheral: CBPeripheral,
@@ -261,6 +263,7 @@ internal class IosBleTransport {
             pendingConnect?.resume(false); pendingConnect = null
         }
 
+        @ObjCSignatureOverride
         override fun centralManager(
             central: CBCentralManager,
             didDisconnectPeripheral: CBPeripheral,
@@ -313,6 +316,7 @@ internal class IosBleTransport {
             }
         }
 
+        @ObjCSignatureOverride
         override fun peripheral(
             peripheral: CBPeripheral,
             didUpdateValueForCharacteristic: CBCharacteristic,
@@ -325,6 +329,7 @@ internal class IosBleTransport {
             }
         }
 
+        @ObjCSignatureOverride
         override fun peripheral(
             peripheral: CBPeripheral,
             didWriteValueForCharacteristic: CBCharacteristic,
