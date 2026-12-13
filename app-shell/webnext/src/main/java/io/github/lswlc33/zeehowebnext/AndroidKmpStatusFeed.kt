@@ -71,9 +71,19 @@ internal class AndroidKmpStatusFeed(context: Context, private val repository: Ap
                 val old = NativeStore.status(app)
                 val packet = Poller.packet(timed("vehicle_home"), timed("battery_info"), timed("msg_unread"),
                     vehicle.vin, old.updatedAt, old.batteryAt, old.msgAt)
-                Poller.putExtras(packet, objOf(ride), objOf(score), objOf(tire))
-                Poller.putUserFields(packet, objOf(user))
-                Poller.putAnalyseFields(packet, objOf(analyse))
+                val rideChanged = ride !== lastRide || identity != lastIdentity
+                val scoreChanged = score !== lastScore || identity != lastIdentity
+                val tireChanged = tire !== lastTire || identity != lastIdentity
+                val userChanged = user !== lastUser || identity != lastIdentity
+                val analyseChanged = analyse !== lastAnalyse || identity != lastIdentity
+                Poller.putExtras(
+                    packet,
+                    if (rideChanged) objOf(ride) else null,
+                    if (scoreChanged) objOf(score) else null,
+                    if (tireChanged) objOf(tire) else null,
+                )
+                if (userChanged) Poller.putUserFields(packet, objOf(user))
+                if (analyseChanged) Poller.putAnalyseFields(packet, objOf(analyse))
                 if (current()) {
                     StatusFeed.apply(app, packet, native, AppState.foreground, false)
                     lastIdentity = identity; lastHome = home; lastBattery = battery; lastUnread = unread
