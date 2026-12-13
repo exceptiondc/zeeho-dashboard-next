@@ -116,3 +116,28 @@ test('shared gauge formula parser remains the exact bounded Android parser', asy
   const sharedFormula = pages['AndroidDeviceGaugeFormula.kt'];
   assert.equal(sharedFormula.slice(sharedFormula.indexOf('/** Pure, bounded arithmetic;')).trim(), original);
 });
+
+test('manual Wi-Fi OTA uses a user-requested read and rechecks the same route before either transfer', async () => {
+  const ota = pages['AndroidDeviceOtaPages.kt'];
+  const source = name => readFile(new URL('java/io/github/lswlc33/zeehowebnext/' + name, android), 'utf8');
+  const [host, route] = await Promise.all(['AndroidDeviceHostPort.kt', 'MeterRoute.kt'].map(source));
+  assert.match(ota, /feedback.host\(DeviceHostAction.MeterDetect, mapOf\("wifiOta" to "true", "revision" to meter.text\("revision"\)/);
+  assert.match(ota, /val canPush = .* !wifiNeedsCheck/);
+  assert.match(host, /generation.get\(\) != serial \|\| meterRevision != revision/);
+  assert.equal(ota.match(/enabled = canPush/g)?.length, 2);
+  assert.match(route, /findMeterWifi\(context, allowCandidate = false/);
+  assert.match(route, /!allowCandidate \|\| caps.hasCapability\(NetworkCapabilities.NET_CAPABILITY_WIFI_P2P\)/);
+  assert.match(route, /!validated && local != null/);
+  assert.match(host, /meterWifi != wifi[\s\S]*?meterRevision\+\+[\s\S]*?"wifiVersion" to JsonNull/);
+  assert.match(host, /meterRevision != revision[\s\S]*?findMeterWifi\(app, allowCandidate = true\) != wifi/);
+  const check = host.slice(host.indexOf('private suspend fun checkMeterWifi('), host.indexOf('private suspend fun detectMeter('));
+  assert.match(check, /expectedRevision != revision.toString\(\)[\s\S]*?withOtaVersion\(target, ::valid\)[\s\S]*?valid\(\)\s*meter\("wifiVersion"/);
+  assert.doesNotMatch(check, /\.push\(|pushPackage\(|ensureP2p\(/);
+  const push = host.slice(host.indexOf('private suspend fun pushPackage('));
+  assert.match(push, /wifi\?\.needsCheck == true[\s\S]*?text\("wifiVersion"\).ifBlank/);
+  assert.match(push, /checkVersion\(installed\)[\s\S]*?wire.push\([\s\S]*?checkVersion\(installed\)[\s\S]*?MeterPackPusher.push\(/);
+  for (const folder of ['values', 'values-zh']) {
+    const resources = strings(await readFile(new URL(`composeResources/${folder}/strings_device_wiring.xml`, shared), 'utf8'));
+    for (const [, key] of ota.matchAll(/Res\.string\.(device_wiring_wifi_\w+)/g)) assert.ok(resources.get(key), key);
+  }
+});

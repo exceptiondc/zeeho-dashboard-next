@@ -167,10 +167,18 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
     val meter = host.meter
     val busy = meter["busy"] == JsonPrimitive(true)
     val connecting = meter["connecting"] == JsonPrimitive(true)
+    val linked = meter["connected"] == JsonPrimitive(true)
+    val wifiAddress = meter.text("wifiAddress")
+    val wifiVersion = meter.text("wifiVersion")
+    val wifiNeedsCheck = meter["wifiNeedsCheck"] == JsonPrimitive(true) && wifiVersion.isBlank()
+    val hasWifi = wifiAddress.isNotBlank() || wifiNeedsCheck
+    val readingWifi = meter.text("phase") == "wifi_check"
+    val canPush = owned && !busy && !connecting && !wifiNeedsCheck && meter["packageReady"] == JsonPrimitive(true) &&
+        (!meter.containsKey("wifiNeedsCheck") || linked)
     var review by remember { mutableStateOf<AndroidDeviceMeterReview?>(null) }
     var leave by remember { mutableStateOf(false) }
     LaunchedEffect(meter.text("revision"), host.foreground) { if (review?.command?.params?.get("revision") != meter.text("revision") || !host.foreground) review = null }
-    fun back() { if (busy) leave = true else onBack() }
+    fun back() { if (busy && !readingWifi) leave = true else onBack() }
     fun offer(action: DeviceHostAction) {
         // 2026-12-09 起固定「传完触发刷写」，不再有仅推包分支：确认框一律说明会刷写、不可逆。
         val title = if (action == DeviceHostAction.MeterPhoneOta) Res.string.device_parity_cmota_phone_ota else Res.string.device_parity_cmota_flash
@@ -206,17 +214,42 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
         }
         if (!ae3) item("connection") {
             val scanning = meter["scanning"] == JsonPrimitive(true)
-            val linked = meter["connected"] == JsonPrimitive(true)
             val peers = (meter["peers"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             PreferenceCategory(title = stringResource(Res.string.device_parity_cmota_link))
             Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
+                    if (hasWifi) {
+                        item { BasicComponent(title = stringResource(Res.string.device_wiring_wifi_current),
+                            summary = meter.text("wifiName").ifBlank { stringResource(Res.string.device_wiring_wifi_hidden) }) }
+                    }
+                    if (hasWifi && wifiAddress.isBlank()) {
+                        item { BasicComponent(summary = stringResource(if (meter["wifiOnline"] == JsonPrimitive(true))
+                            Res.string.device_wiring_wifi_online else Res.string.device_wiring_wifi_unavailable)) }
+                    }
+                    if (wifiAddress.isNotBlank()) {
+                        item { BasicComponent(title = stringResource(if (wifiNeedsCheck) Res.string.device_wiring_wifi_candidate else Res.string.device_wiring_wifi_target),
+                            summary = stringResource(Res.string.device_wiring_wifi_addresses, meter.text("wifiPhone"), wifiAddress)) }
+                        if (wifiVersion.isNotBlank()) item { BasicComponent(title = stringResource(Res.string.device_wiring_software), summary = wifiVersion) }
+                        item { BasicComponent(summary = stringResource(if (meter.text("error") == "DEVICE_WIFI_VERSION_FAILED")
+                            Res.string.device_wiring_wifi_failed else Res.string.device_wiring_wifi_hint)) }
+                        item { Button(onClick = {
+                            feedback.host(DeviceHostAction.MeterDetect, mapOf("wifiOta" to "true", "revision" to meter.text("revision")))
+                        }, enabled = owned && !busy && !connecting && host.foreground,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
+                            Text(stringResource(if (readingWifi) Res.string.device_wiring_wifi_reading else Res.string.device_wiring_wifi_read))
+                        } }
+                    }
                     item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { feedback.host(DeviceHostAction.MeterScan, emptyMap()) }, enabled = owned && !busy && !connecting,
-                            modifier = Modifier.weight(1f), minWidth = 0.dp, colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
-                            Text(stringResource(if (scanning) Res.string.device_wiring_stop_scan else Res.string.device_parity_cmota_scan))
+                            modifier = Modifier.weight(1f), minWidth = 0.dp, materialBackdrop = false,
+                            colors = if (hasWifi) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary()) {
+                            Text(stringResource(when {
+                                scanning -> Res.string.device_wiring_stop_scan
+                                hasWifi -> Res.string.device_wiring_wifi_direct
+                                else -> Res.string.device_parity_cmota_scan
+                            }))
                         }
-                        Button(onClick = { feedback.host(DeviceHostAction.MeterStop, emptyMap()) }, enabled = !busy && (connecting || linked || scanning),
+                        Button(onClick = { feedback.host(DeviceHostAction.MeterStop, emptyMap()) }, enabled = !busy && (connecting || scanning || (linked && !hasWifi)),
                             modifier = Modifier.weight(1f), minWidth = 0.dp, materialBackdrop = false) { Text(stringResource(Res.string.device_parity_cmota_stop_connect)) }
                     } }
                     peers.forEach { peer -> item {
@@ -243,13 +276,14 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
                                 }
                             })
                     } }
-                    item { BasicComponent(summary = if (peers.isNotEmpty()) stringResource(Res.string.device_acceptance_cmota_peer_found, peers.size) else stringResource(when {
+                    if ((!hasWifi && !linked) || peers.isNotEmpty() || connecting || scanning) item { BasicComponent(summary = if (peers.isNotEmpty()) stringResource(Res.string.device_acceptance_cmota_peer_found, peers.size) else stringResource(when {
                         connecting -> Res.string.device_acceptance_cmota_peer_connecting
                         scanning -> Res.string.device_acceptance_cmota_peer_scanning
                         else -> Res.string.device_parity_cmota_peer_none
                     })) }
                 }
             }
+            if (hasWifi) return@item
             PreferenceCategory(title = stringResource(Res.string.device_parity_cmota_carinfo))
             Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
@@ -260,7 +294,7 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
                 }
             }
         }
-        if (owned && (ae3 || model == "AE5I")) item("meter_controls") { AndroidDeviceMeterControls(onReview = { review = it }, feedback = feedback, audioOnly = ae3) }
+        if (owned && (ae3 || model == "AE5I") && meter["wifiNeedsCheck"] != JsonPrimitive(true)) item("meter_controls") { AndroidDeviceMeterControls(onReview = { review = it }, feedback = feedback, audioOnly = ae3) }
         if (!ae3) item("flash") {
             PreferenceCategory(title = stringResource(Res.string.device_parity_cmota_flash))
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
@@ -268,6 +302,7 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
                     val percent = (meter["progress"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 100) ?: 0
                     Text(when {
                         busy -> when (meter.text("phase")) {
+                            "wifi_check" -> stringResource(Res.string.device_wiring_wifi_reading)
                             "verify" -> stringResource(Res.string.device_acceptance_cmota_phase_verify)
                             "port_wait" -> stringResource(Res.string.device_acceptance_cmota_phase_port_wait)
                             "data" -> stringResource(Res.string.device_acceptance_cmota_phase_data, "$percent%")
@@ -285,9 +320,9 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
                     }
                     if (meter.text("installedVersion").isNotBlank()) BasicComponent(title = stringResource(Res.string.device_wiring_software), summary = meter.text("installedVersion"))
                     if (meter.text("targetVersion").isNotBlank()) BasicComponent(title = stringResource(Res.string.device_wiring_target), summary = meter.text("targetVersion"))
-                    Button(onClick = { offer(DeviceHostAction.MeterFlash) }, enabled = owned && !busy && !connecting && meter["packageReady"] == JsonPrimitive(true), modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    Button(onClick = { offer(DeviceHostAction.MeterFlash) }, enabled = canPush, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) { Text(stringResource(Res.string.device_parity_cmota_flash)) }
-                    if (model == "AE5I") Button(onClick = { offer(DeviceHostAction.MeterPhoneOta) }, enabled = owned && !busy && !connecting && meter["packageReady"] == JsonPrimitive(true), modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    if (model == "AE5I") Button(onClick = { offer(DeviceHostAction.MeterPhoneOta) }, enabled = canPush, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         materialBackdrop = false) { Text(stringResource(Res.string.device_parity_cmota_phone_ota)) }
                 }
             }

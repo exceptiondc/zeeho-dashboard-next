@@ -364,7 +364,7 @@ public final class VehicleP2pConnection implements AutoCloseable {
         return WifiRouteCompatibility.contains(address, prefix, target);
     }
 
-    private static boolean usable(LinkProperties link, InetAddress target) {
+    static boolean usable(LinkProperties link, InetAddress target) {
         boolean subnet = false;
         for (LinkAddress a : link.getLinkAddresses()) if (WifiRouteCompatibility.localAddress(
             a.getAddress(), a.getPrefixLength(), target)) subnet = true;

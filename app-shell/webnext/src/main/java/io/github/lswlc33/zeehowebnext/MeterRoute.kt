@@ -41,15 +41,48 @@ internal data class MeterRoute(val address: InetAddress, val network: Network?, 
     }
 }
 
-internal fun findMeterHotspotRoute(context: Context, diagnostic: ((String) -> Unit)? = null): MeterRoute? {
+internal data class MeterWifi(
+    val route: MeterRoute?, val phone: InetAddress?, val ssid: String?, val needsCheck: Boolean,
+    val online: Boolean = false,
+)
+
+// 无法确认地址时仍展示系统已连接的 Wi-Fi，但不提供可用于通信的路由。
+internal fun selectMeterWifi(networks: List<MeterWifi>): MeterWifi? {
+    val targets = networks.filter { it.route != null }
+    if (targets.isEmpty()) return networks.singleOrNull()
+    return targets.singleOrNull()
+}
+
+// 网关和 DHCP 只提供只读查询的候选地址，不是仪表身份证明。
+internal fun meterWifiCandidate(
+    phone: InetAddress, prefix: Int, dhcp: InetAddress?, gateway: InetAddress?,
+): InetAddress? {
+    if (phone !is Inet4Address || !phone.isSiteLocalAddress || prefix !in 16..30) return null
+    val hostMask = (1 shl (32 - prefix)) - 1
+    if (dhcp != null && gateway != null && dhcp != gateway) return null
+    val target = dhcp ?: gateway ?: run {
+        val subnet = ByteBuffer.wrap(phone.address).int and hostMask.inv()
+        InetAddress.getByAddress(ByteBuffer.allocate(4).putInt(subnet or 1).array())
+    }
+    if (!target.isSiteLocalAddress || !localAddress(phone, prefix, target)) return null
+    val host = ByteBuffer.wrap(target.address).int and hostMask
+    return target.takeIf { host != 0 && host != hostMask }
+}
+
+internal fun findMeterHotspotRoute(context: Context, diagnostic: ((String) -> Unit)? = null): MeterRoute? =
+    findMeterWifi(context, allowCandidate = false, diagnostic = diagnostic)?.route
+
+internal fun findMeterWifi(context: Context, allowCandidate: Boolean, diagnostic: ((String) -> Unit)? = null): MeterWifi? {
     val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
     @Suppress("DEPRECATION")
-    val currentWifi = context.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo
+    val currentWifi = try { context.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo }
+        catch (_: SecurityException) { null }
     val defaultAddress = InetAddress.getByName("192.168.0.1")
-    val matches = manager.allNetworks.mapNotNull { network ->
+    val networks = manager.allNetworks
+    val matches = networks.mapNotNull { network ->
         val caps = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
         val link = manager.getLinkProperties(network) ?: return@mapNotNull null
-        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return@mapNotNull null
 
         fun ssid(info: WifiInfo?): String? = info?.ssid?.trim('"')?.takeUnless {
@@ -64,28 +97,45 @@ internal fun findMeterHotspotRoute(context: Context, diagnostic: ((String) -> Un
                     wifi.ipAddress
             }
         })
-        val gateway = link.routes.firstOrNull { it.isDefaultRoute && it.hasGateway() && it.gateway is Inet4Address }?.gateway
+        val gateways = link.routes.filter { it.isDefaultRoute }.mapNotNull { it.gateway as? Inet4Address }
+            .filterNot { it.isAnyLocalAddress }.distinct()
+        val gateway = gateways.firstOrNull()
         val dhcp = if (Build.VERSION.SDK_INT >= 30) link.dhcpServerAddress else null
-        // 仪表热点可以只下发本地子网，不下发默认网关。
+        val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val known = MeterCarP2p.isCarName(ssid) ||
+            (ssid == null && dhcp == defaultAddress && gateway == null && !validated)
+        val local = link.linkAddresses.singleOrNull { it.address is Inet4Address }
         val candidates = when {
-            MeterCarP2p.isCarName(ssid) -> listOfNotNull(dhcp, gateway, defaultAddress)
-            ssid == null && dhcp == defaultAddress && gateway == null &&
-                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) -> listOf(defaultAddress)
+            known -> listOfNotNull(dhcp, gateway, defaultAddress)
+            !allowCandidate || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_WIFI_P2P) -> return@mapNotNull null
+            !validated && local != null && gateways.size <= 1 &&
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) ->
+                listOfNotNull(meterWifiCandidate(local.address, local.prefixLength, dhcp, gateway))
             else -> emptyList()
         }
         val address = candidates.firstOrNull { target ->
             link.linkAddresses.any { localAddress(it.address, it.prefixLength, target) } &&
-                link.routes.any { !it.hasGateway() && it.destination.prefixLength >= 16 && it.matches(target) }
+                link.routes.any { it.gateway?.isAnyLocalAddress != false && it.destination.prefixLength >= 16 && it.matches(target) } &&
+                (known || VehicleP2pConnection.usable(link, target))
         }
         diagnostic?.invoke(
             "mode=wifi;ssidKnown=${ssid != null};instrumentName=${MeterCarP2p.isCarName(ssid)}" +
                 ";gateway=${InstrumentSocketDiagnostics.localIpv4(gateway)};dhcp=${InstrumentSocketDiagnostics.localIpv4(dhcp)}" +
                 ";target=${InstrumentSocketDiagnostics.localIpv4(address)}"
         )
-        address?.let { MeterRoute(it, network) }
+        if (address == null) return@mapNotNull if (allowCandidate)
+            MeterWifi(null, local?.address, ssid, needsCheck = true, online = validated) else null
+        val phone = link.linkAddresses.first { localAddress(it.address, it.prefixLength, address) }.address
+        MeterWifi(MeterRoute(address, network), phone, ssid, needsCheck = !known)
     }
-    diagnostic?.invoke("mode=wifi;routeMatches=${matches.size}")
-    return matches.singleOrNull()
+    diagnostic?.invoke("mode=wifi;routeMatches=${matches.count { it.route != null }}")
+    val wifi = selectMeterWifi(matches) ?: return null
+    val route = wifi.route ?: return wifi
+    if (wifi.needsCheck && networks.any { other ->
+        other != route.network && (manager.getNetworkCapabilities(other)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true ||
+            manager.getLinkProperties(other)?.routes?.any { it.destination.prefixLength >= 16 && it.matches(route.address) } == true)
+    }) return wifi.copy(route = null)
+    return wifi
 }
 
 internal fun meterRoute(context: Context, owner: String, groupInterface: String, diagnostic: ((String) -> Unit)? = null): MeterRoute {

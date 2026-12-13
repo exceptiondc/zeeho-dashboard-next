@@ -138,7 +138,9 @@ private class AndroidDeviceHostSession(
     private var connectedPeer = ""
     private var targetPeer = ""
     private var meterRouteKey = ""
-    private var meterRevision = 0L
+    private val otaPage = route == "ota_push" || route == "ota_settings"
+    private var meterWifi: MeterWifi? = null
+    @Volatile private var meterRevision = 0L
     private var packageFile: File? = null
     private var packageId = ""
     private var audio: ByteArray? = null
@@ -160,9 +162,10 @@ private class AndroidDeviceHostSession(
             while (isActive) {
                 delay(1_000)
                 if (!identityCurrent()) { close(); break }
-                if (host.foreground) { publishGauge(); if (route == "ota_push") publishMeterLink() }
+                if (host.foreground) { publishGauge(); if (otaPage) publishMeterLink() }
             }
         }
+        if (otaPage) publishMeterLink()
         if (route in setOf("external_devices", "gauge") && identityCurrent()) ensureExternal()
     }
 
@@ -503,8 +506,10 @@ private class AndroidDeviceHostSession(
             synchronized(sockets) { sockets.toList().forEach { runCatching { it.close() } } }; sockets.clear()
             p2p?.close(); p2p = null; peers = emptyList(); groupOwner = ""; groupInterface = ""; connectedPeer = ""; targetPeer = ""; peerName = ""
             mutable.update { it.copy(controller = JsonObject(emptyMap()), controllerRevision = (++controllerRevision).toString(), gauge = JsonObject(emptyMap()), inductive = JsonObject(emptyMap())) }
-            meter("peers" to JsonArray(emptyList()), "connected" to JsonPrimitive(false), "scanning" to JsonPrimitive(false), "connecting" to JsonPrimitive(false), "busy" to JsonPrimitive(false))
-        }
+            meterWifi = null
+            meter("peers" to JsonArray(emptyList()), "connected" to JsonPrimitive(false), "scanning" to JsonPrimitive(false), "connecting" to JsonPrimitive(false), "busy" to JsonPrimitive(false),
+                "wifiAddress" to JsonNull, "wifiName" to JsonNull, "wifiPhone" to JsonNull, "wifiVersion" to JsonNull, "wifiNeedsCheck" to JsonPrimitive(false))
+        } else if (otaPage) publishMeterLink()
     }
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
@@ -546,7 +551,9 @@ private class AndroidDeviceHostSession(
             DeviceHostAction.MeterStop -> { p2p?.stopScan(); if (p2p?.isConnecting == true) p2p?.stopConnect() else p2p?.disconnect(); publishMeterLink() }
             DeviceHostAction.MeterPickPackage -> pickPackage()
             DeviceHostAction.MeterPickAudio -> pickAudio()
-            DeviceHostAction.MeterDetect -> meterOperation { detectMeter() }
+            DeviceHostAction.MeterDetect -> meterOperation {
+                if (p["wifiOta"] == "true") checkMeterWifi(p["revision"]) else detectMeter()
+            }
             DeviceHostAction.MeterActualSpeed, DeviceHostAction.MeterCardCount, DeviceHostAction.MeterOpacity, DeviceHostAction.MeterKey -> meterOperation { changeMeter(command) }
             DeviceHostAction.MeterAudio -> {
                 meterOperation { sendAudio(p) }
@@ -575,12 +582,21 @@ private class AndroidDeviceHostSession(
     }
     private fun publishMeterLink() {
         if (!current()) return
-        val hotspot = runCatching { meterHotspot(app, meterHost()) }.getOrNull()
+        val useWifi = otaPage && MeterOtaPolicy.modelAllowed(model())
+        val wifi = if (useWifi && groupOwner.isEmpty() && groupInterface.isEmpty())
+            runCatching { findMeterWifi(app, allowCandidate = true) }.getOrNull() else null
+        val hotspot = if (useWifi) wifi?.route?.network else runCatching { meterHotspot(app, meterHost()) }.getOrNull()
         val target = groupOwner + "|" + groupInterface + "|" + hotspot?.toString().orEmpty() + "|" + generation.get()
-        if (meterRouteKey != target) {
-            meterRouteKey = target; meterRevision++
-            meter("revision" to JsonPrimitive(meterRevision.toString()), "version" to JsonNull, "actualSpeed" to JsonNull, "cardCount" to JsonNull, "opacity" to JsonNull, "key" to JsonNull, "audioVersion" to JsonNull)
+        if (meterRouteKey != target || meterWifi != wifi) {
+            meterRouteKey = target; meterWifi = wifi; meterRevision++
+            meter("revision" to JsonPrimitive(meterRevision.toString()), "version" to JsonNull, "actualSpeed" to JsonNull, "cardCount" to JsonNull, "opacity" to JsonNull, "key" to JsonNull, "audioVersion" to JsonNull,
+                "wifiAddress" to JsonPrimitive(wifi?.route?.address?.hostAddress), "wifiPhone" to JsonPrimitive(wifi?.phone?.hostAddress),
+                "wifiName" to JsonPrimitive(wifi?.ssid), "wifiNeedsCheck" to JsonPrimitive(wifi?.needsCheck == true),
+                "wifiOnline" to JsonPrimitive(wifi?.online == true),
+                "wifiVersion" to JsonNull, "installedVersion" to JsonNull)
+            if (state.value.meter.text("error") == "DEVICE_WIFI_VERSION_FAILED") meter("error" to JsonNull)
         }
+        val wifiReady = hotspot != null && (wifi?.needsCheck != true || state.value.meter.text("wifiVersion").isNotBlank())
         meter("peers" to JsonArray(peers.map { peer -> buildJsonObject {
             put("id", peer.deviceAddress); put("name", peer.deviceName.orEmpty())
             put("connected", groupOwner.isNotBlank() && peer.deviceAddress.equals(connectedPeer, ignoreCase = true))
@@ -589,7 +605,8 @@ private class AndroidDeviceHostSession(
             put("preferred", MeterCarP2p.isCarName(peer.deviceName))
         } }),
             "scanning" to JsonPrimitive(p2p?.isScanning == true), "connecting" to JsonPrimitive(p2p?.isConnecting == true),
-            "connected" to JsonPrimitive(groupOwner.isNotBlank() || hotspot != null), "groupOwner" to JsonPrimitive(groupOwner), "peerName" to JsonPrimitive(peerName))
+            "connected" to JsonPrimitive(groupOwner.isNotBlank() || wifiReady),
+            "groupOwner" to JsonPrimitive(groupOwner), "peerName" to JsonPrimitive(peerName))
     }
     private fun model(): String = repository.state.value.let { state ->
         val home = state.responses["vehicle_home"]?.obj()
@@ -622,6 +639,44 @@ private class AndroidDeviceHostSession(
             }
         }
     }
+    private fun requireMeterWifi(wifi: MeterWifi, serial: Long, revision: Long) {
+        requireCurrent(true)
+        if (generation.get() != serial || meterRevision != revision || groupOwner.isNotEmpty() || groupInterface.isNotEmpty() ||
+            !MeterOtaPolicy.modelAllowed(model()) || findMeterWifi(app, allowCandidate = true) != wifi) throw AppFailure("STALE_RESULT")
+    }
+
+    private fun <T> withOtaVersion(target: MeterRoute, valid: () -> Unit, block: (MeterOtaWire, String) -> T): T {
+        valid()
+        return target.connect(MeterOtaWire.PORT).use { socket ->
+            sockets.add(socket)
+            try { MeterOtaWire(socket).use { wire ->
+                valid()
+                val installed = wire.version()
+                valid()
+                block(wire, installed)
+            } } finally { sockets.remove(socket) }
+        }
+    }
+
+    private suspend fun checkMeterWifi(expectedRevision: String?) {
+        val wifi = meterWifi ?: throw AppFailure("DEVICE_NOT_CONNECTED")
+        val target = wifi.route ?: throw AppFailure("DEVICE_NOT_CONNECTED")
+        val serial = generation.get(); val revision = meterRevision
+        if (expectedRevision != revision.toString()) throw AppFailure("STALE_RESULT")
+        meter("wifiVersion" to JsonNull, "connected" to JsonPrimitive(!wifi.needsCheck), "phase" to JsonPrimitive("wifi_check"))
+        fun valid() = requireMeterWifi(wifi, serial, revision)
+        try {
+            val version = runInterruptible(Dispatchers.IO) { withOtaVersion(target, ::valid) { _, installed -> installed } }
+            valid()
+            meter("wifiVersion" to JsonPrimitive(version), "connected" to JsonPrimitive(true))
+            log("OTA Wi-Fi: OK")
+        } catch (failure: IOException) {
+            valid()
+            log("OTA Wi-Fi: ${InstrumentSocketDiagnostics.errorCode(failure)}")
+            throw AppFailure("DEVICE_WIFI_VERSION_FAILED")
+        } finally { meter("phase" to JsonPrimitive("")) }
+    }
+
     private suspend fun detectMeter() {
         val revision = state.value.meter.text("revision")
         meter("version" to JsonNull, "actualSpeed" to JsonNull, "cardCount" to JsonNull, "opacity" to JsonNull, "key" to JsonNull, "audioVersion" to JsonNull)
@@ -720,49 +775,66 @@ private class AndroidDeviceHostSession(
     private suspend fun pushPackage(command: DeviceHostCommand) {
         val source = packageFile ?: throw AppFailure("DEVICE_INVALID_DATA")
         if (command.params["packageId"] != packageId || state.value.meter["packageReady"] != JsonPrimitive(true)) throw AppFailure("STALE_RESULT")
-        if (MeterDisplayWire.isAe3Model(model())) throw AppFailure("DEVICE_MODEL_UNSUPPORTED")
+        if (!MeterOtaPolicy.modelAllowed(model())) throw AppFailure("DEVICE_MODEL_UNSUPPORTED")
         val flash = command.params["flash"] == "true"
         // 固定传完刷写：刷写标志必须为真，仅推包的旧命令视为过期。
         if (command.action == DeviceHostAction.MeterFlash && !flash) throw AppFailure("STALE_RESULT")
         val serial = generation.get(); val owner = groupOwner; val networkInterface = groupInterface
-        val target = withContext(Dispatchers.IO) { meterRoute(app, owner, networkInterface) }
+        val wifi = meterWifi; val revision = meterRevision
+        if (wifi?.route == null && owner.isEmpty()) throw AppFailure("DEVICE_NOT_CONNECTED")
+        val checkedVersion = if (wifi?.needsCheck == true) state.value.meter.text("wifiVersion").ifBlank {
+            throw AppFailure("DEVICE_WIFI_VERSION_FAILED")
+        } else null
+        val target = wifi?.route ?: withContext(Dispatchers.IO) { meterRoute(app, owner, networkInterface) }
+        fun activeRoute() = guarded(serial) && revision == meterRevision
+        fun progress(sent: Long, total: Long) {
+            main.post { if (activeRoute()) meter("progress" to JsonPrimitive((sent * 100 / total.coerceAtLeast(1)).toInt())) }
+        }
         fun valid() {
-            if (!guarded(serial) || owner != groupOwner || networkInterface != groupInterface || meterRoute(app, owner, networkInterface) != target) throw AppFailure("STALE_RESULT")
+            if (wifi != null) return requireMeterWifi(wifi, serial, revision)
+            if (!activeRoute() || owner != groupOwner || networkInterface != groupInterface || meterRoute(app, owner, networkInterface) != target) throw AppFailure("STALE_RESULT")
+        }
+        fun checkVersion(installed: String) {
+            if (checkedVersion != null && installed != checkedVersion) throw AppFailure("DEVICE_WIFI_VERSION_FAILED")
         }
         meter("progress" to JsonPrimitive(0), "phase" to JsonPrimitive("connect"), "result" to JsonPrimitive(""))
         var transferStarted = false
-        try { runInterruptible(Dispatchers.IO) {
-            valid()
-            val verified = MeterPackVerify.verifyAny(source) { }
-            if (!verified.allOk()) throw AppFailure("DEVICE_PACKAGE_INVALID")
-            val pack = MeterPackVerify.extractInnerPack(source)
-            try {
-                if (command.action == DeviceHostAction.MeterPhoneOta) {
-                    // AE4 与 AE5 同平台、逻辑一致：型号走同一份放行表，包体只判尺寸区间。
-                    if (!MeterOtaPolicy.modelAllowed(model()) || MeterPackVerify.profileForSize(verified.packSize) == null)
-                        throw AppFailure("DEVICE_MODEL_UNSUPPORTED")
-                    val version = MeterOtaWire.packageVersion(pack); val digest = MeterOtaWire.md5(pack)
-                    valid(); val socket = target.connect(MeterOtaWire.PORT); sockets.add(socket)
-                    try { MeterOtaWire(socket).use { wire ->
-                        valid(); val installed = wire.version()
-                        main.post { if (guarded(serial)) meter("installedVersion" to JsonPrimitive(installed), "targetVersion" to JsonPrimitive(version)) }
-                        try { wire.push(pack, MeterPackPusher.REMOTE_NAME, version, digest) { sent, total ->
-                            valid(); main.post { if (guarded(serial)) meter("progress" to JsonPrimitive((sent * 100 / total.coerceAtLeast(1)).toInt())) }
-                        } } finally { transferStarted = wire.started }
-                    } } finally { sockets.remove(socket); runCatching { socket.close() } }
-                } else {
-                    val ok = MeterPackPusher.push(target.address, { valid(); target.socket().also { sockets.add(it) } }, pack, flash, object : MeterPackPusher.Callback {
-                        override fun checkCurrent() = valid()
-                        override fun onLog(line: String) { log(line) }
-                        override fun onProgress(sent: Long, total: Long) { main.post { if (guarded(serial)) meter("progress" to JsonPrimitive((sent * 100 / total.coerceAtLeast(1)).toInt())) } }
-                        override fun onPhase(phase: String) { if (phase == "data") transferStarted = true; main.post { if (guarded(serial)) meter("phase" to JsonPrimitive(phase)) } }
-                    })
-                    if (!ok) throw AppFailure("DEVICE_REQUEST_FAILED")
-                }
+        try {
+            runInterruptible(Dispatchers.IO) {
                 valid()
-            } finally { if (pack != source) pack.delete() }
-        } } catch (failure: Exception) {
+                val verified = MeterPackVerify.verifyAny(source) { }
+                if (!verified.allOk()) throw AppFailure("DEVICE_PACKAGE_INVALID")
+                if (!MeterOtaPolicy.modelAllowed(model()) || MeterPackVerify.profileForSize(verified.packSize) == null)
+                    throw AppFailure("DEVICE_MODEL_UNSUPPORTED")
+                val pack = MeterPackVerify.extractInnerPack(source)
+                try {
+                    if (command.action == DeviceHostAction.MeterPhoneOta) {
+                        val version = MeterOtaWire.packageVersion(pack); val digest = MeterOtaWire.md5(pack)
+                        withOtaVersion(target, ::valid) { wire, installed ->
+                            checkVersion(installed)
+                            main.post { if (activeRoute()) meter("installedVersion" to JsonPrimitive(installed), "targetVersion" to JsonPrimitive(version)) }
+                            try { wire.push(pack, MeterPackPusher.REMOTE_NAME, version, digest) { sent, total ->
+                                valid(); progress(sent, total)
+                            } } finally { transferStarted = wire.started }
+                        }
+                    } else {
+                        // 离线整包协议没有版本握手，非标准热点必须在发送前再次核对。
+                        if (checkedVersion != null) withOtaVersion(target, ::valid) { _, installed -> checkVersion(installed) }
+                        val ok = MeterPackPusher.push(target.address, { valid(); target.socket().also { sockets.add(it) } }, pack, flash, object : MeterPackPusher.Callback {
+                            override fun checkCurrent() = valid()
+                            override fun onLog(line: String) { log(line) }
+                            override fun onProgress(sent: Long, total: Long) { progress(sent, total) }
+                            override fun onPhase(phase: String) { if (phase == "data") transferStarted = true; main.post { if (activeRoute()) meter("phase" to JsonPrimitive(phase)) } }
+                        })
+                        if (!ok) throw AppFailure("DEVICE_REQUEST_FAILED")
+                    }
+                    valid()
+                } finally { if (pack != source) pack.delete() }
+            }
+            if (!activeRoute()) throw AppFailure("STALE_RESULT")
+        } catch (failure: Exception) {
             if (transferStarted) meter("result" to JsonPrimitive("outcome_unknown"))
+            else if (checkedVersion != null && revision == meterRevision) meter("wifiVersion" to JsonNull, "connected" to JsonPrimitive(false))
             throw failure
         }
         requireCurrent(true); meter("result" to JsonPrimitive("transferred"), "phase" to JsonPrimitive(""), "progress" to JsonPrimitive(100))
