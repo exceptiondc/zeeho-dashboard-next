@@ -1,3 +1,5 @@
+// 离线契约：正式通道读产物仓库的 AltStore 源文件（app/version2.json），
+// 移交工具只做校验与原子写入。这里只检查源码结构与合成数据，不触网、不读写产物仓库。
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -5,19 +7,29 @@ import { resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..');
 const read = file => readFileSync(resolve(root, file), 'utf8');
 
-// 正式版更新源必须是产物仓库清单，而不是 GitHub Releases。
 const policy = read('app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/updates/StableReleasePolicy.kt');
 assert.match(policy, /public const val PACKAGE_NAME: String = "io\.github\.lswlc33\.zeehocoui\.ios"/);
-assert.match(policy, /app\/version-ios\.json/);
-assert.match(policy, /raw\.githubusercontent\.com\/lswlc33\/zeeho-3d-models\/main\/app\/version-ios\.json/);
-assert.match(policy, /lswlc33\.github\.io\/zeeho-3d-models\/app\/version-ios\.json/);
-assert.match(policy, /record\.string\("channel"\) != "release"/);
-assert.match(policy, /record\.string\("platform"\) != "ios"/);
+for (const mirror of [
+  'raw\.githubusercontent\.com/lswlc33/zeeho-3d-models/main/app/version2\.json',
+  'lswlc33\.github\.io/zeeho-3d-models/app/version2\.json',
+  'cdn\.jsdelivr\.net/gh/lswlc33/zeeho-3d-models@main/app/version2\.json',
+]) assert.match(policy, new RegExp(mirror));
+assert.doesNotMatch(policy, /version-ios\.json/, '正式通道不能读自定义清单');
+assert.doesNotMatch(policy, /api\.github\.com/, '正式通道不读 GitHub Releases');
+
+// AltStore 源文件的字段：条目按 bundleIdentifier 定位，版本取 buildVersion，日志取 localizedDescription。
+assert.match(policy, /bundleIdentifier/);
+assert.match(policy, /it\.string\("buildVersion"\)/);
+assert.match(policy, /localizedDescription/);
+assert.match(policy, /app\.string\("version"\)/);
+assert.match(policy, /\["apps"\] as\? JsonArray/);
+assert.match(policy, /entries\.size != 1/, '同名条目重复必须整条作废');
 assert.match(policy, /URLProtocol\.HTTPS/);
 assert.match(policy, /encodedPath\.endsWith\("\.ipa"\)/);
+assert.match(policy, /parameters\.names\(\) != setOf\("sha256"\)/, '下载地址只允许 sha256 查询参数');
+assert.match(policy, /"zhb\.xn--fiqz59cpva341l\.top"/, '默认 CF 源必须在允许主机里');
 assert.match(policy, /digestPattern/);
 assert.match(policy, /isNewer\(record: StableReleaseRecord, currentVersionCode: Long\)/);
-assert.doesNotMatch(policy, /api\.github\.com/);
 
 const ios = read('app-shell/composeApp/src/iosMain/kotlin/io/github/lswlc33/zeehocoui/platform/IosProfileHostPort.kt');
 assert.match(ios, /CiUpdateChannel\.RELEASE/);
@@ -45,11 +57,15 @@ const stage = read('tools/stage-ios-release.mjs');
 assert.match(stage, /io\.github\.lswlc33\.zeehocoui\.ios/);
 assert.match(stage, /channel !== 'release'/);
 assert.match(stage, /createHash\('sha256'\)/);
-assert.match(stage, /version-ios\.json/);
-assert.match(stage, /zeehocoui-ios\.ipa/);
-assert.match(stage, /低版本不能覆盖正式通道/);
+assert.match(stage, /const SOURCE_NAME = 'version2\.json'/);
+assert.match(stage, /IOS_DOWNLOAD_BASE/);
+assert.match(stage, /zhb\.xn--fiqz59cpva341l\.top\/app\//);
+assert.match(stage, /\?sha256=/);
+assert.match(stage, /buildVersion/);
+assert.match(stage, /同号或更高版本/);
 assert.match(stage, /writeAtomic/);
 assert.doesNotMatch(stage, /git push|execSync|spawnSync\(\s*'git'/);
+assert.doesNotMatch(stage, /version-ios\.json/);
 
 const notes = read('ios-shell/release-notes-ios.txt').trim().split('\n');
 assert.ok(notes.length >= 1 && notes.length <= 8, 'iOS release notes need 1-8 lines');
@@ -60,9 +76,8 @@ for (const line of notes) {
 }
 
 const doc = read('docs/架构与维护/iOS发布流程.md');
-assert.match(doc, /version-ios\.json/);
+assert.match(doc, /version2\.json/);
 assert.match(doc, /stage-ios-release\.mjs/);
 assert.match(doc, /产物仓库/);
-assert.match(doc, /CI 只负责构建/);
 
 console.log('PASS ios-stable-update');

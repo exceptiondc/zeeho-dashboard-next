@@ -156,7 +156,7 @@ public class IosProfileHostPort(
         }
     }
 
-    /** 正式通道：version-ios.json 的版本号必须严格大于已安装版本。 */
+    /** 正式通道：app/version2.json 的本应用条目构建号必须严格大于已安装版本。 */
     private suspend fun stableStatus(base: ProfileUpdateModel, current: CiMetadata): ProfileUpdateModel {
         val record = try {
             findNewestStable()
