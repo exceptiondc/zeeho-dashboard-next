@@ -2,6 +2,7 @@
 
 package io.github.lswlc33.zeehocoui.platform
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
@@ -403,6 +404,7 @@ public class IosHistoryHostPort(
 
     @Composable
     private fun IosStaticSnapshotMap(request: HistoryMapRequest, modifier: Modifier) {
+        val isDark = isSystemInDarkTheme()
         val snapshotHolder = remember { IosMapSnapshotHolder() }
         DisposableEffect(snapshotHolder) {
             onDispose { snapshotHolder.cancel() }
@@ -417,7 +419,7 @@ public class IosHistoryHostPort(
                 }
             },
             update = { imageView ->
-                snapshotHolder.render(imageView, request)
+                snapshotHolder.render(imageView, request, isDark)
             },
         )
     }
@@ -437,6 +439,10 @@ private class IosMapHolder {
     private var carAnnotation: MKPointAnnotation? = null
     private var playheadAnnotation: MKPointAnnotation? = null
     private var lastTrackBounds: CValue<MKMapRect>? = null
+    private var lastPlayheadWgs: Pair<Double, Double>? = null
+    private var activeDirections: MKDirections? = null
+    private var walkingRouteOverlay: MKPolyline? = null
+    private var lastWalkingRouteKey: String = ""
 
     fun createMapView(request: HistoryMapRequest): MKMapView {
         val mapView = MKMapView()
@@ -445,6 +451,15 @@ private class IosMapHolder {
         mapView.delegate = delegate
         mapView.showsCompass = request.interactive
         mapView.showsScale = request.interactive
+        mapView.showsBuildings = true
+        mapView.pointOfInterestFilter = MKPointOfInterestFilter(
+            includingCategories = listOf(
+                MKPointOfInterestCategoryParking,
+                MKPointOfInterestCategoryEVCharger,
+                MKPointOfInterestCategoryGasStation,
+                MKPointOfInterestCategoryPublicTransport,
+            ),
+        )
         applyInteraction(mapView, request.interactive)
         updateMapView(mapView, request)
         return mapView
@@ -454,7 +469,7 @@ private class IosMapHolder {
         mapView.scrollEnabled = interactive
         mapView.zoomEnabled = interactive
         mapView.rotateEnabled = interactive
-        mapView.pitchEnabled = false
+        mapView.pitchEnabled = interactive
         mapView.userInteractionEnabled = interactive
     }
 
@@ -485,29 +500,34 @@ private class IosMapHolder {
             }
         }
 
-        // 2. Track polylines (segmented at gapBefore, never connecting gaps)
+        // 2. Track polylines (segmented at gapBefore, with per-point speed for MKGradientPolylineRenderer)
         val trackKey = request.track.hashCode()
         if (trackKey != lastTrackKey) {
             lastTrackKey = trackKey
             mapView.removeOverlays(mapView.overlays)
+            walkingRouteOverlay = null
+            lastWalkingRouteKey = ""
+            mapDelegate?.clearSpeedProfiles()
             lastTrackBounds = null
             if (request.track.isNotEmpty()) {
-                val segments = mutableListOf<MutableList<Pair<Double, Double>>>()
+                val segments = mutableListOf<MutableList<Triple<Double, Double, Double?>>>()
                 for (pt in request.track) {
                     if (!pt.latitude.isFinite() || !pt.longitude.isFinite()) continue
                     if (segments.isEmpty() || pt.gapBefore) segments.add(mutableListOf())
-                    segments.last().add(gcj02ToWgs84(pt.latitude, pt.longitude))
+                    val (wLat, wLon) = gcj02ToWgs84(pt.latitude, pt.longitude)
+                    segments.last().add(Triple(wLat, wLon, pt.speedKmh))
                 }
                 var boundingRect: CValue<MKMapRect>? = null
                 for (seg in segments) {
                     if (seg.size < 2) continue
                     memScoped {
                         val coords = allocArray<CLLocationCoordinate2D>(seg.size)
-                        seg.forEachIndexed { i, (sLat, sLon) ->
+                        seg.forEachIndexed { i, (sLat, sLon, _) ->
                             coords[i].latitude = sLat
                             coords[i].longitude = sLon
                         }
                         val polyline = MKPolyline.polylineWithCoordinates(coords, count = seg.size.convert())
+                        mapDelegate?.registerSpeedProfile(polyline, seg.map { it.third })
                         mapView.addOverlay(polyline)
                         val r = polyline.boundingMapRect
                         boundingRect = if (boundingRect == null) r else MKMapRectUnion(boundingRect!!, r)
@@ -521,23 +541,43 @@ private class IosMapHolder {
             }
         }
 
-        // 3. Playhead marker
+        // 3. Playhead marker + 3D heading-follow camera
         if (request.playhead != lastPlayhead) {
             lastPlayhead = request.playhead
             playheadAnnotation?.let { mapView.removeAnnotation(it) }
             val ph = request.playhead
             playheadAnnotation = if (ph != null && ph.latitude.isFinite() && ph.longitude.isFinite()) {
                 val (pLat, pLon) = gcj02ToWgs84(ph.latitude, ph.longitude)
-                if (request.followPlayhead) centerOn(mapView, pLat, pLon, request.zoom)
+                val prev = lastPlayheadWgs
+                lastPlayheadWgs = pLat to pLon
+                if (request.followPlayhead) {
+                    val heading = if (prev != null && (prev.first != pLat || prev.second != pLon)) {
+                        bearingDegrees(prev.first, prev.second, pLat, pLon)
+                    } else 0.0
+                    val distance = (900.0 * 2.0.pow(16.0 - request.zoom)).coerceIn(220.0, 12_000.0)
+                    val camera = MKMapCamera.cameraLookingAtCenterCoordinate(
+                        centerCoordinate = CLLocationCoordinate2DMake(pLat, pLon),
+                        fromDistance = distance,
+                        pitch = 45.0,
+                        heading = heading,
+                    )
+                    mapView.setCamera(camera, animated = true)
+                }
                 MKPointAnnotation().apply {
                     setCoordinate(CLLocationCoordinate2DMake(pLat, pLon))
                     setTitle("回放位置")
                     mapView.addAnnotation(this)
                 }
-            } else null
+            } else {
+                lastPlayheadWgs = null
+                null
+            }
         }
 
-        // 4. Explicit recenter / mode change
+        // 4. Walking directions route in Both mode (car + user)
+        updateWalkingDirections(mapView, request.mode, carWgs, lastUserCoord)
+
+        // 5. Explicit recenter / mode change
         if (request.recenter != lastRecenter) {
             lastRecenter = request.recenter
             fitMode(mapView, request.mode, carWgs, lastUserCoord, request.zoom)
@@ -643,7 +683,54 @@ private class IosMapHolder {
         }
     }
 
+    private fun updateWalkingDirections(
+        mapView: MKMapView,
+        mode: HistoryMapMode?,
+        carWgs: Pair<Double, Double>?,
+        userWgs: Pair<Double, Double>?,
+    ) {
+        if (mode != HistoryMapMode.Both || carWgs == null || userWgs == null) {
+            activeDirections?.cancel()
+            activeDirections = null
+            walkingRouteOverlay?.let { mapView.removeOverlay(it) }
+            walkingRouteOverlay = null
+            lastWalkingRouteKey = ""
+            return
+        }
+        val key = (userWgs.first * 1e4).toInt().toString() + "," + (userWgs.second * 1e4).toInt() + "->" + (carWgs.first * 1e4).toInt() + "," + (carWgs.second * 1e4).toInt()
+        if (key == lastWalkingRouteKey) return
+        lastWalkingRouteKey = key
+        activeDirections?.cancel()
+        val req = MKDirectionsRequest().apply {
+            source = MKMapItem(placemark = MKPlacemark(coordinate = CLLocationCoordinate2DMake(userWgs.first, userWgs.second), addressDictionary = null))
+            destination = MKMapItem(placemark = MKPlacemark(coordinate = CLLocationCoordinate2DMake(carWgs.first, carWgs.second), addressDictionary = null))
+            transportType = MKDirectionsTransportTypeWalking
+        }
+        val directions = MKDirections(request = req)
+        activeDirections = directions
+        directions.calculateDirectionsWithCompletionHandler { response, _ ->
+            if (activeDirections !== directions) return@calculateDirectionsWithCompletionHandler
+            val route = response?.routes?.firstOrNull() as? MKRoute ?: return@calculateDirectionsWithCompletionHandler
+            walkingRouteOverlay?.let { mapView.removeOverlay(it) }
+            val poly = route.polyline
+            poly.setTitle("walking_route")
+            walkingRouteOverlay = poly
+            mapView.addOverlay(poly)
+        }
+    }
+
+    private fun bearingDegrees(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val phi1 = lat1 * PI / 180.0
+        val phi2 = lat2 * PI / 180.0
+        val dLambda = (lon2 - lon1) * PI / 180.0
+        val y = sin(dLambda) * cos(phi2)
+        val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dLambda)
+        return ((atan2(y, x) * 180.0 / PI) + 360.0) % 360.0
+    }
+
     fun dispose() {
+        activeDirections?.cancel()
+        activeDirections = null
         locationManager?.stopUpdatingLocation()
         locationManager?.delegate = null
         locationManager = null
@@ -656,7 +743,7 @@ private class IosMapSnapshotHolder {
     private var activeSnapshotter: MKMapSnapshotter? = null
     private var lastKey: String = ""
 
-    fun render(imageView: UIImageView, request: HistoryMapRequest) {
+    fun render(imageView: UIImageView, request: HistoryMapRequest, isDark: Boolean) {
         val lat = request.latitude?.takeIf { it.isFinite() && it in -90.0..90.0 && (it != 0.0 || request.longitude != 0.0) }
         val lon = request.longitude?.takeIf { it.isFinite() && it in -180.0..180.0 }
         if (lat == null || lon == null) {
@@ -668,21 +755,28 @@ private class IosMapSnapshotHolder {
         val (wgsLat, wgsLon) = gcj02ToWgs84(lat, lon)
         val width = imageView.bounds.useContents { size.width }.takeIf { it >= 32.0 } ?: 360.0
         val height = imageView.bounds.useContents { size.height }.takeIf { it >= 32.0 } ?: 180.0
-        val key = "$wgsLat:$wgsLon:" + request.zoom + ":" + request.satellite + ":" + width.toInt() + "x" + height.toInt()
+        val key = (wgsLat * 1e5).toInt().toString() + ":" + (wgsLon * 1e5).toInt() + ":" + request.zoom + ":" + request.satellite + ":" + isDark + ":" + width.toInt() + "x" + height.toInt()
         if (key == lastKey) return
         lastKey = key
+        snapshotCache[key]?.let { cached ->
+            imageView.image = cached
+            return
+        }
         cancel()
         val spanMeters = (1200.0 * 2.0.pow(16.0 - request.zoom)).coerceIn(200.0, 50_000.0)
+        val style = if (isDark) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight
         val options = MKMapSnapshotOptions().apply {
             region = MKCoordinateRegionMakeWithDistance(CLLocationCoordinate2DMake(wgsLat, wgsLon), spanMeters, spanMeters)
             mapType = if (request.satellite) MKMapTypeHybrid else MKMapTypeStandard
             size = platform.CoreGraphics.CGSizeMake(width, height)
             scale = UIScreen.mainScreen.scale
+            traitCollection = UITraitCollection.traitCollectionWithUserInterfaceStyle(style)
         }
         val snapshotter = MKMapSnapshotter(options = options)
         activeSnapshotter = snapshotter
         snapshotter.startWithCompletionHandler { snapshot, _ ->
             if (activeSnapshotter === snapshotter && snapshot != null) {
+                putCachedSnapshot(key, snapshot.image)
                 imageView.image = snapshot.image
             }
         }
@@ -692,18 +786,75 @@ private class IosMapSnapshotHolder {
         activeSnapshotter?.cancel()
         activeSnapshotter = null
     }
+
+    private companion object {
+        private const val MAX_CACHE_ENTRIES = 24
+        private val snapshotCache = LinkedHashMap<String, UIImage>()
+        private fun putCachedSnapshot(key: String, image: UIImage) {
+            if (snapshotCache.size >= MAX_CACHE_ENTRIES) {
+                val oldest = snapshotCache.keys.firstOrNull()
+                if (oldest != null) snapshotCache.remove(oldest)
+            }
+            snapshotCache[key] = image
+        }
+    }
 }
 
 private class IosMapViewDelegate : NSObject(), MKMapViewDelegateProtocol {
+    private val speedProfiles = LinkedHashMap<MKPolyline, List<Double?>>()
+
+    fun clearSpeedProfiles() {
+        speedProfiles.clear()
+    }
+
+    fun registerSpeedProfile(polyline: MKPolyline, speeds: List<Double?>) {
+        speedProfiles[polyline] = speeds
+    }
+
     override fun mapView(mapView: MKMapView, rendererForOverlay: MKOverlayProtocol): MKOverlayRenderer {
         val polyline = rendererForOverlay as? MKPolyline
         if (polyline != null) {
+            if (polyline.title == "walking_route") {
+                return MKPolylineRenderer(polyline = polyline).apply {
+                    strokeColor = UIColor.systemGreenColor
+                    lineWidth = 4.5
+                    lineDashPattern = listOf(NSNumber(double = 8.0), NSNumber(double = 6.0))
+                }
+            }
+            val speeds = speedProfiles[polyline]
+            val hasSpeed = speeds != null && speeds.any { it != null && it.isFinite() && it >= 0.0 }
+            if (hasSpeed && speeds != null && speeds.size >= 2) {
+                val maxStops = 24
+                val step = ((speeds.size - 1).toDouble() / (maxStops - 1)).coerceAtLeast(1.0)
+                val colors = mutableListOf<UIColor>()
+                val locations = mutableListOf<NSNumber>()
+                var idx = 0.0
+                while (idx < speeds.size - 1) {
+                    val i = idx.toInt().coerceIn(0, speeds.lastIndex)
+                    colors.add(speedColor(speeds[i] ?: 0.0))
+                    locations.add(NSNumber(double = i.toDouble() / (speeds.size - 1).toDouble()))
+                    idx += step
+                }
+                colors.add(speedColor(speeds.last() ?: 0.0))
+                locations.add(NSNumber(double = 1.0))
+                return MKGradientPolylineRenderer(polyline = polyline).apply {
+                    setColors(colors, atLocations = locations)
+                    lineWidth = 5.0
+                }
+            }
             return MKPolylineRenderer(polyline = polyline).apply {
                 strokeColor = UIColor.systemBlueColor
                 lineWidth = 4.0
             }
         }
         return MKOverlayRenderer(overlay = rendererForOverlay)
+    }
+
+    private fun speedColor(kmh: Double): UIColor = when {
+        kmh < 15.0 -> UIColor.systemGreenColor
+        kmh < 35.0 -> UIColor.systemTealColor
+        kmh < 55.0 -> UIColor.systemOrangeColor
+        else -> UIColor.systemRedColor
     }
 }
 
