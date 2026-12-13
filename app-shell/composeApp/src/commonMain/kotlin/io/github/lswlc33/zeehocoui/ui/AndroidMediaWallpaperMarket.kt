@@ -74,27 +74,20 @@ internal fun LazyListScope.androidMediaWallpaperMarketItems(
     session:AndroidMediaSession,
     state:AppState,
     canvas:AndroidMediaWallpaperCanvas?,
-    selectedOverride:JsonObject?=null,
-    onSelectedChange:((JsonObject?)->Unit)?=null,
+    onOpen:(String)->Unit,
 ) {
-    item("market-content") { AndroidMediaWallpaperMarketContent(session,state,canvas,selectedOverride,onSelectedChange) }
+    item("market-content") { AndroidMediaWallpaperMarketContent(session,state,canvas,onOpen) }
 }
 @Composable
 private fun AndroidMediaWallpaperMarketContent(
     session:AndroidMediaSession,
-    state:AppState,
-    canvas:AndroidMediaWallpaperCanvas?,
-    selectedOverride:JsonObject?=null,
-    onSelectedChange:((JsonObject?)->Unit)?=null,
+    @Suppress("UNUSED_PARAMETER") state:AppState,
+    @Suppress("UNUSED_PARAMETER") canvas:AndroidMediaWallpaperCanvas?,
+    onOpen:(String)->Unit,
 ) {
     var rows by remember(session) { mutableStateOf<List<JsonObject>>(emptyList()) }
-    var localSelected by remember(session) { mutableStateOf<JsonObject?>(null) }
-    val selected = if (onSelectedChange != null) selectedOverride else localSelected
-    fun setSelected(value: JsonObject?) { if (onSelectedChange != null) onSelectedChange(value) else localSelected = value }
-    var comments by remember(session) { mutableStateOf<List<JsonObject>>(emptyList()) };var comment by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(0) };var cursor by remember { mutableStateOf("") };var next by remember { mutableStateOf("") }
     var marketLoaded by remember(session, filter) { mutableStateOf(false) }
-    val review=stringResource(Res.string.media_host_review);val note=stringResource(Res.string.media_host_write_note)
     suspend fun load(more:Boolean=false) {
         try {
             val token=session.marketToken();val cloud=checkNotNull(session.publicCloud)
@@ -108,79 +101,119 @@ private fun AndroidMediaWallpaperMarketContent(
     }
     LaunchedEffect(session,filter) { rows = emptyList(); marketLoaded = false; while(session.busy) delay(50);session.launch { load() } }
     Column(Modifier.fillMaxWidth()) {
-        if (selected == null) SegmentButton(items=listOf(stringResource(Res.string.media_host_all),stringResource(Res.string.media_cw_tab_market),stringResource(Res.string.media_host_favorite)),selectedIndex=filter,onSelectedIndexChange={ filter=it;cursor="";setSelected(null) },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp))
-        if(selected==null) {
-            if(rows.isEmpty() && (!marketLoaded || session.busy)) LoadingPlaceholder(height = 160.dp)
-            else if(rows.isEmpty()) AndroidMediaCard { item { BasicComponent(title=stringResource(Res.string.media_mk_empty_shared),enabled=!session.busy,onClick={ session.launch { load() } }) } }
-            rows.chunked(3).forEach { group -> key("market-grid:"+mediaId(group.first())) {
-                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    group.forEach { row -> AndroidMediaWallpaperGridTile(
-                        session,androidMediaMarketPreview(row),mediaName(row),onClick={ session.launch {
-                            val id=mediaId(row);require(id.matches(Regex("[a-f0-9]{64}")))
-                            val cloud=checkNotNull(publicCloud);val token=marketToken()
-                            setSelected(marketRoot(cloud.json("/wallpapers/"+id,marketToken=token)))
-                            comments=androidMediaRows(cloud.json("/wallpapers/"+id+"/comments",marketToken=token))
-                            session.requireCurrent()
-                        } },modifier=Modifier.weight(1f),enabled=!session.busy,footerHeight=AndroidMediaWallpaperGridDefaults.MarketFooterHeight) {
-                            AndroidMediaMarketCounts(row)
-                        } }
-                    repeat(3-group.size) { Spacer(Modifier.weight(1f)) }
-                }
+        SegmentButton(items=listOf(stringResource(Res.string.media_host_all),stringResource(Res.string.media_cw_tab_market),stringResource(Res.string.media_host_favorite)),selectedIndex=filter,onSelectedIndexChange={ filter=it;cursor="" },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp))
+        if(rows.isEmpty() && (!marketLoaded || session.busy)) LoadingPlaceholder(height = 160.dp)
+        else if(rows.isEmpty()) AndroidMediaCard { item { BasicComponent(title=stringResource(Res.string.media_mk_empty_shared),enabled=!session.busy,onClick={ session.launch { load() } }) } }
+        rows.chunked(3).forEach { group -> key("market-grid:"+mediaId(group.first())) {
+            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                group.forEach { row -> AndroidMediaWallpaperGridTile(
+                    session,androidMediaMarketPreview(row),mediaName(row),onClick={
+                        val id=mediaId(row)
+                        if(id.matches(Regex("[a-f0-9]{64}"))) onOpen("wallpaper_market_detail/"+id)
+                    },modifier=Modifier.weight(1f),enabled=!session.busy,footerHeight=AndroidMediaWallpaperGridDefaults.MarketFooterHeight) {
+                        AndroidMediaMarketCounts(row)
+                    } }
+                repeat(3-group.size) { Spacer(Modifier.weight(1f)) }
+            }
+        } }
+        if(next.isNotBlank()) AndroidMediaAction(stringResource(Res.string.media_host_next),{ cursor=next;session.launch { load(true) } },enabled=!session.busy)
+    }
+}
+
+@Composable
+internal fun AndroidMediaWallpaperMarketDetailPage(wallpaperId:String,state:AppState,onBack:()->Unit,modifier:Modifier) {
+    val session=rememberAndroidMediaSession()
+    var detail by remember(session,wallpaperId) { mutableStateOf<JsonObject?>(null) }
+    var comments by remember(session,wallpaperId) { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var comment by remember { mutableStateOf("") }
+    var loaded by remember(session,wallpaperId) { mutableStateOf(false) }
+    val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
+    val canvas=mediaWallpaperCanvas(home,state)
+    val review=stringResource(Res.string.media_host_review)
+    val writeNote=stringResource(Res.string.media_host_write_note)
+    LaunchedEffect(session,wallpaperId) {
+        session.launch {
+            try {
+                if(state.vehicle!=null) read("vehicle_home")
+                val cloud=checkNotNull(publicCloud);val token=marketToken()
+                detail=marketRoot(cloud.json("/wallpapers/"+wallpaperId,marketToken=token))
+                comments=androidMediaRows(cloud.json("/wallpapers/"+wallpaperId+"/comments",marketToken=token))
+            } finally { loaded=true }
+        }
+    }
+    val row=detail
+    val titleText=row?.let(::mediaName)?.ifBlank { null } ?: stringResource(Res.string.media_cw_tab_market)
+    AndroidMediaFloatingPage(
+        title=titleText,
+        modifier=modifier,
+        onBack=onBack,
+        floatingToolbar={
+            if(row!=null) Box(Modifier.navigationBarsPadding()) { FloatingEditToolbar(visible=true,materialEffect=true) {
+                FloatingEditToolbarItem(onClick={ session.launch { uploadMarketWallpaperToMine(state,row,canvas,review,writeNote) } },icon=COUIIcons.UploadCloud,label="上传到我的",enabled=!session.busy && canvas!=null && state.vehicle?.shared==false)
+                FloatingEditToolbarItem(onClick={ session.launch { applyMarketWallpaperOffline(state,row,canvas,review,writeNote) } },icon=COUIIcons.Send,label="离线使用",enabled=!session.busy && canvas!=null)
             } }
-            if(next.isNotBlank()) AndroidMediaAction(stringResource(Res.string.media_host_next),{ cursor=next;session.launch { load(true) } },enabled=!session.busy)
+        },
+        overlays={ AndroidMediaSessionOverlays(session) },
+        snackbarHostState=session.snackbar,
+    ) {
+        if(row==null) {
+            item("loading") { if(!loaded || session.busy) LoadingPlaceholder(height=200.dp) else AndroidMediaCard { item { BasicComponent(title=stringResource(Res.string.media_mk_empty_shared),onClick=onBack) } } }
         } else {
-            val row=checkNotNull(selected);val id=mediaId(row)
-            val titleText=mediaName(row).ifBlank { stringResource(Res.string.media_cw_unnamed) }
+            val id=mediaId(row).ifBlank { wallpaperId }
             val authorText=row.text("author_name","authorName")
             val favCount=androidMediaMarketCount(row,"favorites_count")
             val disCount=androidMediaMarketCount(row,"dislikes_count")
-            Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),insideMargin=PaddingValues(0.dp)) {
-                Column(Modifier.fillMaxWidth()) {
-                    AndroidMediaRemoteImage(
-                        session,
-                        androidMediaMarketPreview(row),
-                        titleText,
-                        Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(topStart=CardDefaults.CornerRadius,topEnd=CardDefaults.CornerRadius)),
-                        contentScale=ContentScale.Crop,
-                    )
-                    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        Text(titleText,style=COUITheme.textStyles.bodyL,color=COUITheme.colorScheme.labelPrimary,maxLines=2,overflow=TextOverflow.Ellipsis)
-                        if(authorText.isNotBlank()) Text(authorText,style=COUITheme.textStyles.bodyS,color=COUITheme.colorScheme.labelSecondary,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    }
-                    HorizontalDivider(Modifier.padding(horizontal=16.dp))
-                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=6.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
-                        TextButton(
-                            text=stringResource(Res.string.media_host_favorite)+" · "+favCount,
-                            onClick={ session.offer(review,titleText) {
-                                val cloud=checkNotNull(session.publicCloud);val token=session.marketToken();val target=row.text("favorited","favorite")!="true"
-                                cloud.json("/wallpapers/"+id+"/favorite",if(target) HttpMethod.Put else HttpMethod.Delete,marketToken=token)
-                                setSelected(marketRoot(cloud.json("/wallpapers/"+id,marketToken=token)));true
-                            } },
-                            enabled=!session.busy,
-                            modifier=Modifier.weight(1f),
+            item("preview") {
+                Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),insideMargin=PaddingValues(0.dp)) {
+                    Column(Modifier.fillMaxWidth()) {
+                        AndroidMediaRemoteImage(
+                            session,
+                            androidMediaMarketPreview(row),
+                            titleText,
+                            Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(topStart=CardDefaults.CornerRadius,topEnd=CardDefaults.CornerRadius)),
+                            contentScale=ContentScale.Crop,
                         )
-                        TextButton(
-                            text=stringResource(Res.string.media_host_dislike)+" · "+disCount,
-                            onClick={ session.offer(review,titleText) {
-                                val cloud=checkNotNull(session.publicCloud);val token=session.marketToken();val target=row.text("disliked")!="true"
-                                cloud.json("/wallpapers/"+id+"/dislike",if(target) HttpMethod.Put else HttpMethod.Delete,marketToken=token)
-                                setSelected(marketRoot(cloud.json("/wallpapers/"+id,marketToken=token)));true
-                            } },
-                            enabled=!session.busy,
-                            modifier=Modifier.weight(1f),
-                        )
+                        Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                            Text(titleText,style=COUITheme.textStyles.bodyL,color=COUITheme.colorScheme.labelPrimary,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            if(authorText.isNotBlank()) Text(authorText,style=COUITheme.textStyles.bodyS,color=COUITheme.colorScheme.labelSecondary,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                        HorizontalDivider(Modifier.padding(horizontal=16.dp))
+                        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=6.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
+                            TextButton(
+                                text=stringResource(Res.string.media_host_favorite)+" · "+favCount,
+                                onClick={ session.offer(review,titleText) {
+                                    val cloud=checkNotNull(session.publicCloud);val token=session.marketToken();val target=row.text("favorited","favorite")!="true"
+                                    cloud.json("/wallpapers/"+id+"/favorite",if(target) HttpMethod.Put else HttpMethod.Delete,marketToken=token)
+                                    detail=marketRoot(cloud.json("/wallpapers/"+id,marketToken=token));true
+                                } },
+                                enabled=!session.busy,
+                                modifier=Modifier.weight(1f),
+                            )
+                            TextButton(
+                                text=stringResource(Res.string.media_host_dislike)+" · "+disCount,
+                                onClick={ session.offer(review,titleText) {
+                                    val cloud=checkNotNull(session.publicCloud);val token=session.marketToken();val target=row.text("disliked")!="true"
+                                    cloud.json("/wallpapers/"+id+"/dislike",if(target) HttpMethod.Put else HttpMethod.Delete,marketToken=token)
+                                    detail=marketRoot(cloud.json("/wallpapers/"+id,marketToken=token));true
+                                } },
+                                enabled=!session.busy,
+                                modifier=Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }
-            PreferenceCategory(title=stringResource(Res.string.media_host_comment))
-            AndroidMediaCard {
-                item { InputPreference(title=stringResource(Res.string.media_host_comment),value=comment,onValueChange={ comment=it.take(1000);session.dismissReview() }) }
-                item { BasicComponent(title=stringResource(Res.string.media_host_save),enabled=comment.isNotBlank() && !session.busy,onClick={ val text=comment.trim();session.offer(review,text) {
-                    val cloud=checkNotNull(session.publicCloud);val token=session.marketToken();check(session.reserveMarket("comment\n"+id+"\n"+text))
-                    cloud.json("/wallpapers/"+id+"/comments",HttpMethod.Post,mediaJson("content" to text,"author_name" to (state.account?.name ?: "")),marketToken=token)
-                    comments=androidMediaRows(cloud.json("/wallpapers/"+id+"/comments",marketToken=token));comment="";comments.any { it.text("content")==text }
-                } }) }
-                comments.forEach { entry -> item(key=mediaId(entry)) { BasicComponent(title=entry.text("author_name","authorName").ifBlank { stringResource(Res.string.media_cw_unnamed) },summary=entry.text("content")) } }
+            item("comments") {
+                PreferenceCategory(title=stringResource(Res.string.media_host_comment))
+                AndroidMediaCard {
+                    item { InputPreference(title=stringResource(Res.string.media_host_comment),value=comment,onValueChange={ comment=it.take(1000);session.dismissReview() }) }
+                    item { BasicComponent(title=stringResource(Res.string.media_host_save),enabled=comment.isNotBlank() && !session.busy,onClick={ val text=comment.trim();session.offer(review,text) {
+                        val cloud=checkNotNull(session.publicCloud);val token=session.marketToken();check(session.reserveMarket("comment\n"+id+"\n"+text))
+                        cloud.json("/wallpapers/"+id+"/comments",HttpMethod.Post,mediaJson("content" to text,"author_name" to (state.account?.name ?: "")),marketToken=token)
+                        comments=androidMediaRows(cloud.json("/wallpapers/"+id+"/comments",marketToken=token));comment="";comments.any { it.text("content")==text }
+                    } }) }
+                    comments.forEach { entry -> item(key=mediaId(entry)) { BasicComponent(title=entry.text("author_name","authorName").ifBlank { stringResource(Res.string.media_cw_unnamed) },summary=entry.text("content")) } }
+                }
             }
         }
     }
