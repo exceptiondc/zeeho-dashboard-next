@@ -68,20 +68,14 @@ xcode_arguments=(
     -destination "$destination"
     -derivedDataPath "$derived_data"
 )
-xcodebuild "${xcode_arguments[@]}" "${signing_arguments[@]}" -showBuildSettings -json > "$settings_file"
-xcodebuild_quiet=()
-if [[ "$quiet" == true ]]; then xcodebuild_quiet=(-quiet); fi
-xcodebuild \
-    -project "$ios_root/ZeehoCouiApp.xcodeproj" \
-    -scheme ZeehoCouiApp \
-    -configuration "$configuration" \
-    -sdk "$sdk" \
-    -destination "$destination" \
-    -derivedDataPath "$derived_data" \
-    "${signing_arguments[@]}" \
-    "${extra_settings[@]}" \
-    "${xcodebuild_quiet[@]}" \
-    build
+# macOS ships bash 3.2, where expanding an empty array under 'set -u' aborts with
+# "unbound variable". Optional argument groups are therefore only appended when non-empty.
+if [[ ${#signing_arguments[@]} -gt 0 ]]; then xcode_arguments+=("${signing_arguments[@]}"); fi
+xcodebuild "${xcode_arguments[@]}" -showBuildSettings -json > "$settings_file"
+build_arguments=("${xcode_arguments[@]}")
+if [[ ${#extra_settings[@]} -gt 0 ]]; then build_arguments+=("${extra_settings[@]}"); fi
+if [[ "$quiet" == true ]]; then build_arguments+=(-quiet); fi
+xcodebuild "${build_arguments[@]}" build
 
 app="$derived_data/Build/Products/$configuration-$sdk/ZeehoCouiApp.app"
 [[ -d "$app" ]] || fail "xcodebuild completed without the expected app directory: $app."
