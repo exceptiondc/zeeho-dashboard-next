@@ -20,9 +20,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import kotlin.math.abs
@@ -98,38 +101,88 @@ internal fun AndroidMediaWallpaperPage(state:AppState,onBack:()->Unit,onOpen:(St
     }
 }
 
+/** 按与原生 renderWallpaper 完全一致的裁剪与平移公式，将速度卡几何对齐到背景卡对应区域。 */
+private fun alignSpeedDraftToMain(
+    main: AndroidMediaLayerDraft,
+    speed: AndroidMediaLayerDraft,
+    canvas: AndroidMediaWallpaperCanvas,
+    imageWidth: Int,
+    imageHeight: Int,
+) {
+    val src = main.source ?: return
+    speed.source = src
+    val iw = imageWidth.coerceAtLeast(1).toFloat()
+    val ih = imageHeight.coerceAtLeast(1).toFloat()
+    val mainW = canvas.width.toFloat()
+    val mainH = canvas.height.toFloat()
+    val box = canvas.speed
+    val speedW = box.width.toFloat()
+    val speedH = box.height.toFloat()
+    val scaleMain = max(mainW / iw, mainH / ih) * main.zoom.coerceIn(1f, 4f)
+    val wMain = iw * scaleMain
+    val hMain = ih * scaleMain
+    val leftMain = (mainW - wMain) / 2f + main.panX.coerceIn(-1f, 1f) * (wMain - mainW) / 2f
+    val topMain = (mainH - hMain) / 2f + main.panY.coerceIn(-1f, 1f) * (hMain - mainH) / 2f
+
+    val scaleSpeedBase = max(speedW / iw, speedH / ih)
+    val targetZoom = (scaleMain / scaleSpeedBase).coerceIn(1f, 4f)
+    val scaleSpeed = scaleSpeedBase * targetZoom
+    val wSpeed = iw * scaleSpeed
+    val hSpeed = ih * scaleSpeed
+    val targetLeft = leftMain - box.left.toFloat()
+    val targetTop = topMain - box.top.toFloat()
+    val targetPanX = if (wSpeed - speedW > 0.5f) {
+        ((targetLeft - (speedW - wSpeed) / 2f) / ((wSpeed - speedW) / 2f)).coerceIn(-1f, 1f)
+    } else 0f
+    val targetPanY = if (hSpeed - speedH > 0.5f) {
+        ((targetTop - (speedH - hSpeed) / 2f) / ((hSpeed - speedH) / 2f)).coerceIn(-1f, 1f)
+    } else 0f
+
+    speed.zoom = targetZoom
+    speed.panX = targetPanX
+    speed.panY = targetPanY
+    speed.invalidate()
+}
+
 @Composable
 private fun AndroidMediaDraftLayerPreview(
     asset: MediaAsset?,
     zoom: Float,
     panX: Float,
     panY: Float,
-    label: String,
+    @Suppress("UNUSED_PARAMETER") label: String,
     modifier: Modifier = Modifier,
+    onDecodedSize: ((Int, Int) -> Unit)? = null,
 ) {
     val host = LocalMediaHostPort.current
     var bitmap by remember(asset) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    LaunchedEffect(asset) { bitmap = asset?.let { runCatching { host.decodeImage(it.bytes) }.getOrNull() } }
-    BoxWithConstraints(
+    LaunchedEffect(asset) {
+        val decoded = asset?.let { runCatching { host.decodeImage(it.bytes) }.getOrNull() }
+        bitmap = decoded
+        if (decoded != null) onDecodedSize?.invoke(decoded.width, decoded.height)
+    }
+    Box(
         modifier = modifier.background(COUITheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
         val current = bitmap
         if (current != null) {
-            val z = zoom.coerceIn(1f, 4f)
-            val px = panX.coerceIn(-1f, 1f)
-            val py = panY.coerceIn(-1f, 1f)
-            Image(
-                bitmap = current,
-                contentDescription = label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = z
-                    scaleY = z
-                    translationX = px * size.width * (z - 1f) / 2f
-                    translationY = py * size.height * (z - 1f) / 2f
-                },
-            )
+            Canvas(Modifier.fillMaxSize()) {
+                val cw = size.width
+                val ch = size.height
+                val iw = current.width.toFloat().coerceAtLeast(1f)
+                val ih = current.height.toFloat().coerceAtLeast(1f)
+                val scale = max(cw / iw, ch / ih) * zoom.coerceIn(1f, 4f)
+                val w = iw * scale
+                val h = ih * scale
+                val left = (cw - w) / 2f + panX.coerceIn(-1f, 1f) * (w - cw) / 2f
+                val top = (ch - h) / 2f + panY.coerceIn(-1f, 1f) * (h - ch) / 2f
+                drawImage(
+                    image = current,
+                    dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                    dstSize = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1)),
+                )
+            }
         }
     }
 }
@@ -139,6 +192,7 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
     val session=rememberAndroidMediaSession()
     var name by remember { mutableStateOf("") }
     var activeLayer by remember { mutableIntStateOf(0) } // 0=背景卡, 1=速度卡
+    var mainImageSize by remember { mutableStateOf(Pair(0, 0)) }
     val main=remember(session) { AndroidMediaLayerDraft { session.dismissReview() } }
     val speed=remember(session) { AndroidMediaLayerDraft { session.dismissReview() } }
     val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
@@ -150,8 +204,7 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
     LaunchedEffect(session) { if(state.vehicle!=null) session.launch { read("vehicle_home");read("vehicle_set_items") } }
     AndroidMediaFloatingPage(title=stringResource(Res.string.media_cw_new),modifier=modifier,onBack=onBack,overlays={ AndroidMediaSessionOverlays(session) },snackbarHostState=session.snackbar) {
         item("name") {
-            PreferenceCategory(title=stringResource(Res.string.media_cw_name))
-            AndroidMediaCard { item { InputPreference(title=stringResource(Res.string.media_cw_name),value=name,onValueChange={ name=it.take(30);session.dismissReview() }) } }
+            AndroidMediaCard { item { InputPreference(title=stringResource(Res.string.media_cw_name),value=name,hint="在此输入壁纸名称",onValueChange={ name=it.take(30);session.dismissReview() }) } }
         }
         item("preview") {
             PreferenceCategory(title="成品完整预览")
@@ -162,10 +215,10 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
                         .background(COUITheme.colorScheme.surfaceContainerHighest),
                 ) {
                     if (main.source != null) {
-                        AndroidMediaDraftLayerPreview(main.source, main.zoom, main.panX, main.panY, "背景卡", Modifier.fillMaxSize())
+                        AndroidMediaDraftLayerPreview(main.source, main.zoom, main.panX, main.panY, "背景卡", Modifier.fillMaxSize()) { w, h -> mainImageSize = w to h }
                     } else {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("请选择背景卡图片", style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary)
+                        Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.TopStart) {
+                            Text("背景卡", style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
                         }
                     }
                     val leftFraction = (speedBox.left / effectiveCanvas.width).toFloat().coerceIn(0f, 0.9f)
@@ -221,9 +274,9 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
             val currentDraft = if (activeLayer == 0) main else speed
             AndroidMediaCard {
                 item {
-                    BasicComponent(
+                    ArrowPreference(
                         title = if (currentDraft.source == null) "选择图片" else "重新选择图片",
-                        summary = currentDraft.source?.name.orEmpty(),
+                        summary = currentDraft.source?.name ?: "点击此处选择图片",
                         enabled = !session.busy,
                         onClick = {
                             session.launch {
@@ -254,11 +307,8 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
             ) {
                 Button(
                     onClick = {
-                        speed.source = main.source
-                        speed.zoom = main.zoom
-                        speed.panX = main.panX
-                        speed.panY = main.panY
-                        speed.invalidate()
+                        val (iw, ih) = mainImageSize
+                        alignSpeedDraftToMain(main, speed, effectiveCanvas, if (iw > 0) iw else effectiveCanvas.width, if (ih > 0) ih else effectiveCanvas.height)
                         session.dismissReview()
                     },
                     enabled = main.source != null && !session.busy,
@@ -782,6 +832,7 @@ internal fun AndroidMediaWallpaperExperimentalPage(state:AppState,onBack:()->Uni
     val main=remember(session) { AndroidMediaLayerDraft { invalidatePrepared() } }
     val speed=remember(session) { AndroidMediaLayerDraft { invalidatePrepared() } }
     var activeLayer by remember { mutableIntStateOf(0) }
+    var mainImageSize by remember { mutableStateOf(Pair(0, 0)) }
     var manual by remember(session) { mutableStateOf(false) }
     val prepared=preparation.prepared
     val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
@@ -822,10 +873,10 @@ internal fun AndroidMediaWallpaperExperimentalPage(state:AppState,onBack:()->Uni
                         .background(COUITheme.colorScheme.surfaceContainerHighest),
                 ) {
                     if (main.source != null) {
-                        AndroidMediaDraftLayerPreview(main.source, main.zoom, main.panX, main.panY, "背景卡", Modifier.fillMaxSize())
+                        AndroidMediaDraftLayerPreview(main.source, main.zoom, main.panX, main.panY, "背景卡", Modifier.fillMaxSize()) { w, h -> mainImageSize = w to h }
                     } else {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("请选择背景卡图片", style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary)
+                        Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.TopStart) {
+                            Text("背景卡", style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
                         }
                     }
                     val leftFraction = (speedBox.left / effectiveCanvas.width).toFloat().coerceIn(0f, 0.9f)
@@ -881,9 +932,9 @@ internal fun AndroidMediaWallpaperExperimentalPage(state:AppState,onBack:()->Uni
             val currentDraft = if (activeLayer == 0) main else speed
             AndroidMediaCard {
                 item {
-                    BasicComponent(
+                    ArrowPreference(
                         title = if (currentDraft.source == null) "选择图片" else "重新选择图片",
-                        summary = currentDraft.source?.name.orEmpty(),
+                        summary = currentDraft.source?.name ?: "点击此处选择图片",
                         enabled = !session.busy,
                         onClick = {
                             session.launch {
@@ -915,11 +966,8 @@ internal fun AndroidMediaWallpaperExperimentalPage(state:AppState,onBack:()->Uni
                 ) {
                     Button(
                         onClick = {
-                            speed.source = main.source
-                            speed.zoom = main.zoom
-                            speed.panX = main.panX
-                            speed.panY = main.panY
-                            speed.invalidate()
+                            val (iw, ih) = mainImageSize
+                            alignSpeedDraftToMain(main, speed, effectiveCanvas, if (iw > 0) iw else effectiveCanvas.width, if (ih > 0) ih else effectiveCanvas.height)
                         },
                         enabled = main.source != null && !session.busy,
                         modifier = Modifier.weight(1f),
@@ -984,11 +1032,8 @@ internal fun AndroidMediaWallpaperExperimentalPage(state:AppState,onBack:()->Uni
                 AndroidMediaAction(
                     "一键对齐",
                     {
-                        speed.source = main.source
-                        speed.zoom = main.zoom
-                        speed.panX = main.panX
-                        speed.panY = main.panY
-                        speed.invalidate()
+                        val (iw, ih) = mainImageSize
+                        alignSpeedDraftToMain(main, speed, effectiveCanvas, if (iw > 0) iw else effectiveCanvas.width, if (ih > 0) ih else effectiveCanvas.height)
                     },
                     enabled = main.source != null && !session.busy,
                 )
