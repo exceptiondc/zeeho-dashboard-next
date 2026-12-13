@@ -381,6 +381,8 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
     var gen3State by remember(wallpaperId) { mutableStateOf(InstallLoadState.Idle) }
     var gen3Progress by remember(wallpaperId) { mutableFloatStateOf(0f) }
     var gen3Label by remember(wallpaperId) { mutableStateOf("应用壁纸") }
+    var dlState by remember(wallpaperId) { mutableStateOf(InstallLoadState.Idle) }
+    var dlFailed by remember(wallpaperId) { mutableStateOf(false) }
     val uiScope=rememberCoroutineScope()
     val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
     val canvas=mediaWallpaperCanvas(home,state)
@@ -486,23 +488,76 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
                                     }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
                             state = gen3State,
                             progress = gen3Progress,
+                            style = InstallLoadStyle.Large,
                             enabled = !session.busy && state.vehicle?.shared == false,
                         )
                     }
                 }
             } else {
                 item("prepare") {
-                    AndroidMediaAction("下载", {
-                        session.launch {
-                            if(MediaCapability.WallpaperTransfer !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }
-                            val latest=mediaDetail(read("wallpaper_detail",mapOf("wallpaperId" to wallpaperId)).data);val freshHome=read("vehicle_home").obj()
-                            val spec=mediaWallpaperSpec(latest,freshHome,state.selectedVin);host.wallpaper(checkNotNull(identity),"cancel",spec)
-                            check(prepareWallpaper(spec));preparedSpec=spec;detail=latest
-                        }
-                    }, enabled=!session.busy)
+                    val snapPct = snapshot.wallpaper.text("downloadProgress").toIntOrNull()?.coerceIn(0, 100) ?: 0
+                    val readyNow = preparedSpec != null
+                    val effectiveState = when {
+                        dlState == InstallLoadState.Loading -> InstallLoadState.Loading
+                        dlFailed -> InstallLoadState.Failed
+                        else -> InstallLoadState.Idle
+                    }
+                    val effectiveProgress = when {
+                        dlState == InstallLoadState.Loading -> (snapPct / 100f).coerceIn(0.05f, 0.99f)
+                        readyNow -> 1f
+                        else -> 0f
+                    }
+                    val effectiveText = when {
+                        dlState == InstallLoadState.Loading -> if (snapPct > 0) "下载中 $snapPct%" else "下载中…"
+                        dlFailed -> "下载失败，点击重试"
+                        readyNow -> "已下载"
+                        else -> "下载"
+                    }
+                    Box(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp)) {
+                        InstallLoadProgress(
+                            text = effectiveText,
+                            onClick = {
+                                if (dlState != InstallLoadState.Loading) {
+                                    dlFailed = false
+                                    dlState = InstallLoadState.Loading
+                                    session.launch {
+                                        try {
+                                            if (MediaCapability.WallpaperTransfer !in host.capabilities) {
+                                                dlFailed = true
+                                                feedback(Res.string.media_host_native_unsupported)
+                                                return@launch
+                                            }
+                                            val latest = mediaDetail(read("wallpaper_detail", mapOf("wallpaperId" to wallpaperId)).data)
+                                            val freshHome = read("vehicle_home").obj()
+                                            val spec = mediaWallpaperSpec(latest, freshHome, state.selectedVin)
+                                            host.wallpaper(checkNotNull(identity), "cancel", spec)
+                                            val ok = prepareWallpaper(spec)
+                                            if (ok) {
+                                                preparedSpec = spec
+                                                detail = latest
+                                                dlFailed = false
+                                            } else {
+                                                dlFailed = true
+                                            }
+                                        } catch (e: Exception) {
+                                            dlFailed = true
+                                            throw e
+                                        } finally {
+                                            dlState = InstallLoadState.Idle
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            state = effectiveState,
+                            progress = effectiveProgress,
+                            style = InstallLoadStyle.Large,
+                            enabled = !session.busy,
+                        )
+                    }
                 }
                 item("connection") {
                     val (wifiSsid, wifiPwd) = parseVehicleWifiCredentials(home, snapshot.wallpaper)
