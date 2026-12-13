@@ -301,21 +301,25 @@ internal fun AndroidMediaWallpaperPreviewGallery(
 
         PreferenceCategory(title = "速度卡")
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), insideMargin = PaddingValues(0.dp)) {
-            if (speedUrl.isNotBlank()) {
-                Box(
-                    Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().aspectRatio(aspect)
+                    .clip(RoundedCornerShape(CardDefaults.CornerRadius))
+                    .background(COUITheme.colorScheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (speedUrl.isNotBlank()) {
+                    val widthFraction = (speed.width / effectiveCanvas.width).toFloat().coerceIn(0.15f, 0.9f)
+                    val heightFraction = (speed.height / effectiveCanvas.height).toFloat().coerceIn(0.2f, 0.9f)
                     AndroidMediaRemoteImage(
                         session,
                         speedUrl,
                         "$title · 速度卡",
-                        Modifier.width(180.dp).aspectRatio(speedAspect).clip(RoundedCornerShape(16.dp)),
+                        Modifier
+                            .size(width = maxWidth * widthFraction, height = maxHeight * heightFraction)
+                            .clip(RoundedCornerShape(12.dp)),
                         contentScale = ContentScale.Crop,
                     )
-                }
-            } else {
-                Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+                } else {
                     Text("无独立速度卡", style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary)
                 }
             }
