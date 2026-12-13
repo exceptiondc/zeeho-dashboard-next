@@ -63,8 +63,8 @@ internal fun mediaWallpaperSpec(detail:JsonObject,home:JsonObject,vin:String):Js
     val zip=when(decoded) { is JsonArray -> { require(decoded.size==1);decoded.single() as? JsonObject ?: error("PACKAGE_METADATA") };is JsonObject -> decoded;is JsonPrimitive -> mediaJson("url" to decoded.content);else -> detail }
     val target=zip.text("url","fileUrl");val url=Url(target)
     require(url.protocol==URLProtocol.HTTPS && url.host in setOf("oss-cfmoto-private.zeehoev.com","zeeho-user.oss-cn-hangzhou.aliyuncs.com") && url.encodedPath.endsWith(".zip",true) && url.user.isNullOrEmpty() && url.password.isNullOrEmpty() && url.fragment.isEmpty() && url.port==443)
-    val slot=zip.text("wallpaperNum").ifBlank { detail.text("wallpaperNum","wallpaperNo") }
-    val display=zip.text("displayWallpaperSet").ifBlank { detail.text("displayWallpaperSet") };require(slot.isNotBlank() && display.isNotBlank())
+    val slot=zip.text("wallpaperNum").ifBlank { detail.text("wallpaperNum","wallpaperNo") }.ifBlank { "1" }
+    val display=zip.text("displayWallpaperSet").ifBlank { detail.text("displayWallpaperSet") }.ifBlank { "1" }
     return JsonObject(mediaWallpaperConnection(home,vin)+zip.filterKeys { it in setOf("fileName","fileSize","md5") }+mediaJson("url" to target,"wallpaperNum" to slot,"displayWallpaperSet" to display))
 }
 internal fun mediaWallpaperLocalSpec(home:JsonObject,vin:String,main:MediaAsset?,speed:MediaAsset?):JsonObject {

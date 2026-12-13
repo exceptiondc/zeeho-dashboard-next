@@ -489,16 +489,14 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
                 item("connection") {
                     val (wifiSsid, wifiPwd) = parseVehicleWifiCredentials(home, snapshot.wallpaper)
                     val id = session.identity
-                    AndroidMediaCard {
-                        item {
-                            SegmentButton(
-                                items = listOf(stringResource(Res.string.media_cwt_auto), stringResource(Res.string.media_cwt_manual)),
-                                selectedIndex = if (manual) 1 else 0,
-                                onSelectedIndexChange = { manual = it == 1 },
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            )
-                        }
-                        if (manual) {
+                    SegmentButton(
+                        items = listOf(stringResource(Res.string.media_cwt_auto), stringResource(Res.string.media_cwt_manual)),
+                        selectedIndex = if (manual) 1 else 0,
+                        onSelectedIndexChange = { manual = it == 1 },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                    )
+                    if (manual) {
+                        AndroidMediaCard {
                             item { BasicComponent(title = stringResource(Res.string.media_cwt_ssid), summary = wifiSsid.ifBlank { "—" }) }
                             item { BasicComponent(title = stringResource(Res.string.media_cwt_password), summary = wifiPwd.ifBlank { "—" }) }
                             item {
