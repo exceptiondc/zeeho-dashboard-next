@@ -35,18 +35,26 @@ struct RunDailyTasksIntent: AppIntent {
     }
 }
 
+/// 应用内唯一的 `AppShortcutsProvider`。
+/// iOS 每个 App 只允许一个 provider（多个会报
+/// "Only 1 'AppIntents.AppShortcutsProvider' conformance is allowed per app"），
+/// 因此今日任务与 CarPlay 启停的快捷指令都登记在这里，CarPlay 那一侧只保留 Intent 定义。
 @available(iOS 16.0, *)
-struct ZeehoTaskShortcuts: AppShortcutsProvider {
+struct CouiAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: RunDailyTasksIntent(),
-            phrases: [
-                "用 \(.applicationName) 跑今日任务",
-                "用 \(.applicationName) 签到",
-                "Run daily tasks in \(.applicationName)",
-            ],
-            shortTitle: "今日任务",
-            systemImageName: "checkmark.circle"
-        )
+        [
+            AppShortcut(
+                intent: RunDailyTasksIntent(),
+                phrases: [
+                    "用 \(.applicationName) 跑今日任务",
+                    "用 \(.applicationName) 签到",
+                    "Run daily tasks in \(.applicationName)",
+                ],
+                shortTitle: "今日任务",
+                systemImageName: "checkmark.circle"
+            ),
+            AppShortcut(intent: StartCarPlayIntent(), phrases: ["用 \(.applicationName) 启动 CarPlay"]),
+            AppShortcut(intent: StopCarPlayIntent(), phrases: ["用 \(.applicationName) 停止 CarPlay"]),
+        ]
     }
 }

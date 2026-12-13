@@ -27,10 +27,5 @@ struct StopCarPlayIntent: AppIntent {
     }
 }
 
-@available(iOS 17.0, *)
-struct CouiCarPlayShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: StartCarPlayIntent(), phrases: ["用 \(.applicationName) 启动 CarPlay"])
-        AppShortcut(intent: StopCarPlayIntent(), phrases: ["用 \(.applicationName) 停止 CarPlay"])
-    }
-}
+// 快捷指令统一登记在 ZeehoCouiApp/CouiAppShortcuts（TaskShortcuts.swift）：
+// iOS 每个 App 只允许一个 AppShortcutsProvider，这里只保留 Intent 定义。
