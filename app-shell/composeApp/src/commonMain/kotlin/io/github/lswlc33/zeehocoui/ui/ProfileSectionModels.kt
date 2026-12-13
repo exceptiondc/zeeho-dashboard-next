@@ -49,6 +49,8 @@ public data class ProfileUpdateModel(
     val releaseNotes: String? = null,
     val downloadProgress: Float? = null,
     val ciChannel: Boolean = false,
+    /** Host-managed 正式通道：更新源是产物仓库清单，而不是 GitHub Releases。 */
+    val stableChannel: Boolean = false,
     val releasePage: String = "",
     val canDownload: Boolean = false,
 ) {

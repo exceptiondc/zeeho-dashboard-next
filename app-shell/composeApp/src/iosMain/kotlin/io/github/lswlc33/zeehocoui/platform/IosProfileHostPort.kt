@@ -26,6 +26,8 @@ import io.github.lswlc33.zeehocoui.updates.CiReleaseCandidate
 import io.github.lswlc33.zeehocoui.updates.CiReleasePolicy
 import io.github.lswlc33.zeehocoui.updates.CiUpdateChannel
 import io.github.lswlc33.zeehocoui.updates.CiUpdatePlatform
+import io.github.lswlc33.zeehocoui.updates.StableReleasePolicy
+import io.github.lswlc33.zeehocoui.updates.StableReleaseRecord
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -61,6 +63,10 @@ public class IosProfileHostPort(
 
     private val metadata: CiMetadata? = readMetadata()
     private var latestCandidate: CiReleaseCandidate? = null
+    private var latestStable: StableReleaseRecord? = null
+
+    /** 正式版读产物仓库清单；测试版仍读 GitHub Releases。 */
+    private val stableChannel: Boolean get() = metadata?.channel == CiUpdateChannel.RELEASE
 
     override val repository: AppRepository get() = appRepository
     override val updatesAvailable: Boolean get() = metadata != null
@@ -117,12 +123,15 @@ public class IosProfileHostPort(
         val base = ProfileUpdateModel(
             currentVersion = currentVersion,
             ciChannel = metadata != null,
+            stableChannel = stableChannel,
             releasePage = "",
         )
         val current = metadata ?: run {
             latestCandidate = null
+            latestStable = null
             return base
         }
+        if (current.channel == CiUpdateChannel.RELEASE) return stableStatus(base, current)
         return try {
             val candidate = findNewestCandidate(current.channel)
             latestCandidate = candidate?.takeIf {
@@ -147,6 +156,45 @@ public class IosProfileHostPort(
         }
     }
 
+    /** 正式通道：version-ios.json 的版本号必须严格大于已安装版本。 */
+    private suspend fun stableStatus(base: ProfileUpdateModel, current: CiMetadata): ProfileUpdateModel {
+        val record = try {
+            findNewestStable()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            latestStable = null
+            return base.copy(phase = ProfileUpdatePhase.FAILED, error = "STABLE_RELEASE_CHECK_FAILED")
+        }
+        val available = record?.takeIf { StableReleasePolicy.isNewer(it, current.versionCode) }
+        latestStable = available
+        return if (available == null) {
+            base.copy(phase = ProfileUpdatePhase.LATEST)
+        } else {
+            base.copy(
+                phase = ProfileUpdatePhase.AVAILABLE,
+                availableVersion = available.versionName,
+                releaseNotes = available.notes,
+                releasePage = available.url,
+            )
+        }
+    }
+
+    /** Mirrors are tried in order; a manifest that fails validation is skipped, never trusted. */
+    private suspend fun findNewestStable(): StableReleaseRecord? {
+        for (manifestUrl in StableReleasePolicy.MANIFESTS) {
+            val body = client.prepareGet(manifestUrl) {
+                header(HttpHeaders.Accept, "application/json")
+                header(HttpHeaders.UserAgent, "zeeho-coui-ios")
+            }.execute { response ->
+                if (response.status.value !in 200..299) null else readPage(response)
+            } ?: continue
+            val record = runCatching { StableReleasePolicy.parse(body) }.getOrNull() ?: continue
+            return record
+        }
+        return null
+    }
+
     override suspend fun checkUpdate(): ProfileUpdateModel = updateStatus()
 
     override suspend fun selectUpdateSource(source: ProfileUpdateSource): ProfileUpdateModel = updateStatus()
@@ -154,7 +202,7 @@ public class IosProfileHostPort(
     /** Opens the matching GitHub release page after an explicit user action. */
     override suspend fun openUpdateRelease(): Boolean = withContext(Dispatchers.Main) {
         if (metadata == null) return@withContext false
-        val url = latestCandidate?.releaseUrl ?: return@withContext false
+        val url = latestCandidate?.releaseUrl ?: latestStable?.url ?: return@withContext false
         val target = NSURL(string = url) ?: return@withContext false
         suspendCancellableCoroutine { continuation ->
             UIApplication.sharedApplication.openURL(

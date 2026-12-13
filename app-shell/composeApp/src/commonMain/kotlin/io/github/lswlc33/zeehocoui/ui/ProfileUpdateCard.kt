@@ -51,7 +51,8 @@ internal fun ProfileUpdateCard(
                     endActions = { ProfileTrailingValue(model.currentVersion.ifBlank { "—" }) }) }
                 if (model.ciChannel) item { BasicComponent(
                     title = stringResource(Res.string.profile_update_cuu_source),
-                    summary = stringResource(Res.string.profile_update_ci_source),
+                    summary = stringResource(if (model.stableChannel) Res.string.profile_update_stable_source
+                        else Res.string.profile_update_ci_source),
                 ) } else item { ArrowPreference(
                     title = stringResource(Res.string.profile_update_cuu_source),
                     endActions = { ProfileTrailingValue(model.source?.let { profileUpdateSourceLabel(it) } ?: "—") },
@@ -87,8 +88,12 @@ internal fun ProfileUpdateCard(
                                 Text(stringResource(Res.string.profile_update_cuu_cancel_download))
                             }
                         } else LoadingButton(
-                            text = stringResource(if (available && model.ciChannel) Res.string.profile_update_ci_open
-                                else if (available) Res.string.profile_update_cuu_download else Res.string.profile_update_cuu_check),
+                            text = stringResource(
+                                if (available && model.ciChannel) {
+                                    if (model.stableChannel) Res.string.profile_update_stable_open
+                                    else Res.string.profile_update_ci_open
+                                } else if (available) Res.string.profile_update_cuu_download
+                                else Res.string.profile_update_cuu_check),
                             onClick = { invoke(if (available) actions.download else actions.check) },
                             modifier = Modifier.fillMaxWidth(),
                             isLoading = model.phase == ProfileUpdatePhase.CHECKING,
