@@ -101,4 +101,27 @@
     <string name="widget_slot_br">下右</string>
     <string name="widget_stats_charging">充电时使用独立统计项</string>
     <string name="widget_stats_charging_hint">默认沿用日常统计；打开后可单独选择充电时显示的六格指标。</string>
+    <string name="carplay_link_status">连接状态</string>
+    <string name="carplay_link_ready">已接通原生接收端与车机动作。</string>
+    <string name="carplay_link_missing">当前平台尚未接入车机互联。</string>
+    <string name="carplay_link_live">实时状态</string>
+    <string name="carplay_link_live_hint">连接进度与投屏状态由接收端显示，本页不做读取。</string>
+    <string name="carplay_link_receiver">接收端与投屏</string>
+    <string name="carplay_link_open_hint">在本机打开投屏接收端</string>
+    <string name="carplay_link_start">开始投屏</string>
+    <string name="carplay_link_stop">停止投屏</string>
+    <string name="carplay_link_network">网络</string>
+    <string name="carplay_link_wifi">Wi-Fi 二维码扫描</string>
+    <string name="carplay_link_wifi_hint">扫描仪表二维码，绑定车机 Wi-Fi。</string>
+    <string name="carplay_link_system_wifi">系统 Wi-Fi 设置</string>
+    <string name="carplay_link_system_wifi_hint">在系统设置里连接车机热点。</string>
+    <string name="carplay_link_tools">车机工具</string>
+    <string name="carplay_link_obd">OBD 设置</string>
+    <string name="carplay_link_obd_hint">蓝牙 OBD 连接与车辆数据。</string>
+    <string name="carplay_link_market">应用市场</string>
+    <string name="carplay_link_market_hint">打开车机应用市场。</string>
+    <string name="carplay_link_notes">说明</string>
+    <string name="carplay_link_notes_body">投屏在本机进行：先连接车机热点或扫描其二维码，再开始投屏。退到后台后能否继续投屏由系统决定，本页不做承诺。</string>
+    <string name="carplay_link_log">运行日志</string>
+    <string name="carplay_link_log_placeholder">运行日志由原生接收端保留，本页暂不保存日志。</string>
 </resources>

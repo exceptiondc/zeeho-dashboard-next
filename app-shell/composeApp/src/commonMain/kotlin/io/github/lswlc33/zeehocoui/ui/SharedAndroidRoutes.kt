@@ -87,6 +87,7 @@ internal fun SharedAndroidRoutePage(
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
     onUnsupported: (String) -> Unit,
+    carPlayAction: ((String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val currentOpen by rememberUpdatedState(onOpen)
@@ -109,8 +110,8 @@ internal fun SharedAndroidRoutePage(
         root == "app_settings" ->
             AndroidSecondaryAppSettingsPage(repository, state, onBack, onOpen, onUnsupported = onUnsupported,
                 nativeEntries = { openAfterDismiss -> SharedNativeSettingsEntries(false, false, openAfterDismiss) })
-        root == "carplay" -> CarPlayEntryPage(onBack, openCarPlay)
-        root == "carlife" && openCarPlay != null -> CarPlayEntryPage(onBack, openCarPlay)
+        root == "carplay" -> CarPlayEntryPage(onBack, openCarPlay, carPlayAction)
+        root == "carlife" && openCarPlay != null -> CarPlayEntryPage(onBack, openCarPlay, carPlayAction)
         root in setOf("appearance", "theme") -> AppearancePage(preferences, onThemeChange, onBack, onOpen = onOpen)
         root == "catalog" -> AndroidSecondaryCatalogPage(state, onBack, onOpen)
         root in setOf("history", "battery", "battery_history") -> HistoryPage(repository, state, onBack, onOpen = onOpen)

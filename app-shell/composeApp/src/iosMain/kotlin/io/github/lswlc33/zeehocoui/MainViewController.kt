@@ -21,6 +21,8 @@ import io.github.lswlc33.zeehocoui.platform.IosDeviceHostPort
 import io.github.lswlc33.zeehocoui.platform.IosProfileHostPort
 import io.github.lswlc33.zeehocoui.platform.IosSystemHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalDeviceHostPort
+import io.github.lswlc33.zeehocoui.platform.IosMallHostPort
+import io.github.lswlc33.zeehocoui.platform.LocalMallHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalMediaHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalSystemHostPort
 import kotlinx.coroutines.CancellationException
@@ -41,6 +43,8 @@ import platform.UIKit.UIViewController
 /** Native SwiftUI host entry point. No network, accounts or permissions are activated here. */
 public interface IosCarPlayDelegate {
     public fun openCarPlay(dark: Boolean, colors: Map<String, String>)
+    /** 车机互联页的交互动作：wifi / systemWifi / obd / market / stop。 */
+    public fun openCarPlayAction(kind: String)
 }
 
 public fun MainViewController(): UIViewController = createMainViewController(null)
@@ -65,6 +69,7 @@ private fun createMainViewController(
         val deviceHostPort = remember(repository) { IosDeviceHostPort(repository) { controller } }
         val profilePort = remember(repository, client) { IosProfileHostPort(repository, client) }
         val mediaPort = remember(repository, client) { IosMediaHostPort(repository, client) }
+        val mallPort = remember(repository, client) { IosMallHostPort(repository, client) }
         val vehicleSettingsPort = remember { IosVehicleSettingsPlatformPort() }
         val historyPort = remember(repository) { IosHistoryHostPort(repository) }
         val scope = rememberCoroutineScope()
@@ -95,10 +100,12 @@ private fun createMainViewController(
             LocalDeviceHostPort provides deviceHostPort,
             LocalProfileHostPort provides profilePort,
             LocalMediaHostPort provides mediaPort,
+            LocalMallHostPort provides mallPort,
             LocalVehicleSettingsPlatformPort provides vehicleSettingsPort,
             LocalHistoryHostPort provides historyPort,
         ) {
             ZeehoCouiApp(repository, files, surfaces = surfaces, openCarPlay = carPlay?.let { it::openCarPlay },
+                carPlayAction = carPlay?.let { delegate -> { kind: String -> delegate.openCarPlayAction(kind) } },
                 iosDiagnosticsEnabled = true,
                 capabilities = io.github.lswlc33.zeehocoui.platform.AppHostCapabilities(
                     diagnostics = true, widgets = surfaces != null, carPlay = carPlay != null, tasks = true))

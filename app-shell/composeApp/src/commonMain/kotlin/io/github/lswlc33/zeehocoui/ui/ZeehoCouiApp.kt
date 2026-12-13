@@ -35,6 +35,8 @@ public fun ZeehoCouiApp(
     modifier: Modifier = Modifier,
     surfaces: SystemSurfacesController? = null,
     openCarPlay: ((Boolean, Map<String, String>) -> Unit)? = null,
+    /** 车机互联页的交互动作（wifi / systemWifi / obd / market / stop），由原生接收端执行。 */
+    carPlayAction: ((String) -> Unit)? = null,
     onDarkChanged: ((Boolean) -> Unit)? = null,
     /** Diagnostics are an explicit destination; the Android dashboard remains the launch page. */
     iosDiagnosticsEnabled: Boolean = false,
@@ -184,7 +186,8 @@ public fun ZeehoCouiApp(
                     for (route in sharedAndroidDestinations) {
                         appRouteEntry(route) { actual ->
                             SharedAndroidRoutePage(actual, repository, state, files, preferences, themeStore::update,
-                                surfaces, openCarPlay, capabilities.diagnostics, ::back, ::openPath, unsupported)
+                                surfaces, openCarPlay, capabilities.diagnostics, ::back, ::openPath, unsupported,
+                                carPlayAction = carPlayAction)
                         }
                     }
                     }

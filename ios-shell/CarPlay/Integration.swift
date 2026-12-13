@@ -88,12 +88,50 @@ final class IosCarPlayPresenter: NSObject, IosCarPlayDelegate {
 
     func openCarPlay(dark: Bool, colors: [String: String]) {
         theme = CarPlayPanelTheme(argument: ["dark": dark, "colors": colors])
+        if resumeVisibleSession() { return }
         present()
     }
 
-    private func present(startReason: String? = nil) {
-        if let navigation, let receiver = navigation.viewControllers.first as? ReceiverViewController {
+    /// 六族外设与投屏动作统一从宿主进入；接收端必须先呈现，动作再落到既有原生流程。
+    /// - wifi：热点二维码扫描绑定（仍走 ReceiverViewController 校验）
+    /// - systemWifi：用已保存的车机 SSID/密码走 NEHotspotConfiguration 加入 Wi-Fi；
+    ///   无绑定预设时转热点二维码扫描，系统拒绝或未授权时由原流程解释
+    /// - obd：OBD / BLE 设备页
+    /// - market：应用市场（投到仪表）
+    /// - stop：停止投屏；start：呈现接收端并开始会话
+    func openCarPlayAction(kind: String) {
+        switch kind {
+        case "wifi":
+            present(afterPresenting: { $0.openCarPlayWiFiScanner() })
+        case "systemWifi":
+            present(afterPresenting: { $0.openCarPlaySystemWiFiJoin() })
+        case "obd":
+            present(afterPresenting: { $0.openCarPlayOBDSettings() })
+        case "market":
+            present(afterPresenting: { $0.openCarPlayAppMarket() })
+        case "stop":
+            present(afterPresenting: { $0.stopDashboardSession(reason: "从车机互联页停止投屏") })
+        case "start":
+            present(startReason: "从车机互联页开始投屏")
+        default:
+            present()
+        }
+    }
+
+    /// 已展示的接收端不再重复 present，直接前台复用并开始会话。
+    private func resumeVisibleSession() -> Bool {
+        guard let receiver = navigation?.viewControllers.first as? ReceiverViewController,
+              receiver.viewIfLoaded?.window != nil else { return false }
+        receiver.startDashboardSession(reason: "从车机互联页重新打开")
+        return true
+    }
+
+    private func present(startReason: String? = nil,
+                         afterPresenting: ((ReceiverViewController) -> Void)? = nil) {
+        if let receiver = navigation?.viewControllers.first as? ReceiverViewController,
+           receiver.viewIfLoaded?.window != nil {
             if let startReason { receiver.startDashboardSession(reason: startReason) }
+            afterPresenting?(receiver)
             return
         }
         guard let owner, owner.viewIfLoaded?.window != nil, owner.presentedViewController == nil else { return }
@@ -106,8 +144,11 @@ final class IosCarPlayPresenter: NSObject, IosCarPlayDelegate {
         palette.styleNavigation(navigation)
         navigation.modalPresentationStyle = .fullScreen
         self.navigation = navigation
-        owner.present(navigation, animated: true) {
+        owner.present(navigation, animated: true) { [weak self] in
+            guard let self, self.navigation === navigation,
+                  self.owner?.presentedViewController === navigation else { return }
             if let startReason { receiver.startDashboardSession(reason: startReason) }
+            afterPresenting?(receiver)
         }
     }
 

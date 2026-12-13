@@ -3705,3 +3705,32 @@ extension ReceiverViewController: UIDocumentPickerDelegate {
         }
     }
 }
+
+// MARK: - CarPlay 宿主动作（IosCarPlayPresenter）
+
+extension ReceiverViewController {
+    /// 车机互联 › systemWifi：把已保存/上次绑定的车机 SSID 与密码交给系统加入；
+    /// 无预设时原实现会转热点二维码扫描，运行中则提示先停止投屏。
+    func openCarPlaySystemWiFiJoin() {
+        guard viewIfLoaded?.window != nil else { return }
+        connectLastBoundWiFi()
+    }
+
+    /// 车机互联 › wifi：热点二维码扫描；运行中的拦截仍由原实现给出。
+    func openCarPlayWiFiScanner() {
+        guard viewIfLoaded?.window != nil else { return }
+        presentWiFiQRScanner()
+    }
+
+    /// 车机互联 › obd：OBD / BLE 绑定与重连仍复用设置页原实现。
+    func openCarPlayOBDSettings() {
+        guard viewIfLoaded?.window != nil else { return }
+        openOBDSettings()
+    }
+
+    /// 车机互联 › market：激活仪表侧应用市场，保留原有提示与 WorkBuddy 入口。
+    func openCarPlayAppMarket() {
+        guard viewIfLoaded?.window != nil else { return }
+        openAppMarket()
+    }
+}
