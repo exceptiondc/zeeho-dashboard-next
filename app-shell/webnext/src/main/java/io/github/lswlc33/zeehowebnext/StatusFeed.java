@@ -33,7 +33,8 @@ final class StatusFeed {
     // 不成立，积分被一起丢掉，小组件里永远是「—」。让它自成一域，不跟任何别的时钟。
     private static final String[] EXTRA_VEHICLE_FIELDS = {
         "tireFront", "tireRear", "tireTempFront", "tireTempRear", "todayMile", "totalMile",
-        "lastRideMile", "lastRideMin", "monthMile", "monthDays", "monthMin", "maxSpeed", "avgSpeed", "carbon"
+        "lastRideMile", "lastRideMin", "monthMile", "monthDays", "monthMin", "maxSpeed", "avgSpeed", "carbon",
+        "chargeDays", "chargeKm", "chargeUsed", "per10", "remaining", "perAh"
     };
     private static final String[] SCORE_FIELDS = { "integral", "fans", "follows", "carbon", "posts" };
 
@@ -402,9 +403,9 @@ final class StatusFeed {
                 if (Double.isFinite(computed)) s.remaining = computed;
             }
             NativeStore.saveStatus(c, session, s);
-            if (m.vehicle || m.battery) {
+            if (m.vehicle || m.battery || m.extra || m.score) {
                 long now = System.currentTimeMillis();
-                if (!s.sameData(old) || now - lastWidgetAt > WIDGET_IDLE_REFRESH_MS || manual) {
+                if (!s.sameData(old) || ((m.vehicle || m.battery) && (now - lastWidgetAt > WIDGET_IDLE_REFRESH_MS || manual))) {
                     WidgetProviders.updateAll(c);
                     lastWidgetAt = now;
                 }

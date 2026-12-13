@@ -7,8 +7,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.json.JSONArray
@@ -42,6 +43,8 @@ internal class AndroidKmpStatusFeed(context: Context, private val repository: Ap
             val analyse = state.responses.entries.firstOrNull { it.key.startsWith("profile:analyse:") }?.value ?: state.responses["analyse"]
             if (identity == lastIdentity && home === lastHome && battery === lastBattery && unread === lastUnread &&
                 ride === lastRide && tire === lastTire && score === lastScore && user === lastUser && analyse === lastAnalyse) return@collect
+            // 合并首屏并发到达的多个接口，避免连续抢锁写盘与多次全量重绘小组件。
+            delay(250)
             try {
                 val native = NativeStore.snapshot(app)
                 fun current() = repository.featureIdentityCurrent(identity) && NativeStore.sameVehicle(app, native) &&
@@ -84,6 +87,8 @@ internal class AndroidKmpStatusFeed(context: Context, private val repository: Ap
                 )
                 if (userChanged) Poller.putUserFields(packet, objOf(user))
                 if (analyseChanged) Poller.putAnalyseFields(packet, objOf(analyse))
+                // 在锁外（IO 线程）计算充后统计（每10%续航 / 每Ah续航 / 充后天数等）与剩余续航，避免在 NativeStore.LOCK 内解密 Keystore 引发卡顿。
+                CouiRangeStore.attachDerivedRangeMetrics(app, native, packet, old)
                 if (current()) {
                     StatusFeed.apply(app, packet, native, AppState.foreground, false)
                     lastIdentity = identity; lastHome = home; lastBattery = battery; lastUnread = unread

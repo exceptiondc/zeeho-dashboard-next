@@ -102,7 +102,8 @@ internal fun HomeRecentChargeCard(repository: AppRepository, state: AppState, on
                         val startSoc = (points?.firstOrNull() as? JsonObject)?.number("soc")?.takeIf { it in 0.0..100.0 }
                         val endSoc = (points?.lastOrNull() as? JsonObject)?.number("soc")?.takeIf { it in 0.0..100.0 }
                         val socText = if (startSoc != null && endSoc != null) " · " + batteryNumberText(startSoc, 0) + "% → " + batteryNumberText(endSoc, 0) + "%" else ""
-                        Text(androidRideTime(androidRideMillis(last.text("from"))) + " – " + androidRideTime(androidRideMillis(last.text("to"))) + socText,
+                        val startText = androidRideMillis(last.text("from"))?.let { formatHomeLocalDateTime(it, "MM-dd HH:mm") } ?: "—"
+                        Text(startText + socText,
                             style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
                         BatteryHealthValues(detail?.takeIf { it.localAnalysisAvailable }?.analysis ?: BatteryAnalysis())
                         val energy = batteryChargeEnergy(last)
@@ -121,7 +122,13 @@ internal fun HomeRecentChargeCard(repository: AppRepository, state: AppState, on
                             dayText?.let { add(Triple(stringResource(Res.string.battery_recent_since), it, "")) }
                             snapshot?.drivenKm?.let { add(Triple(stringResource(Res.string.battery_recent_driven), batteryNumberText(it, 1), "km")) }
                             snapshot?.usedPercent?.let { add(Triple(stringResource(Res.string.battery_recent_used), batteryNumberText(it, 0), "%")) }
-                            snapshot?.kmPerTenPercent?.let { add(Triple(stringResource(Res.string.battery_recent_per10, "10%"), batteryNumberText(it, 1), "km")) }
+                            snapshot?.kmPerTenPercent?.let { per10 ->
+                                add(Triple(stringResource(Res.string.battery_recent_per10, "10%"), batteryNumberText(per10, 1), "km"))
+                                val ah = detail?.takeIf { it.localAnalysisAvailable }?.analysis?.capacityAh?.takeIf { it.isFinite() && it > 0 }
+                                if (ah != null) {
+                                    add(Triple("每 Ah 续航", batteryNumberText(per10 * 10.0 / ah, 2), "km/Ah"))
+                                }
+                            }
                         }
                         cells.chunked(2).forEachIndexed { index, pair ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -73,10 +73,71 @@ internal object CouiRangeStore {
             number(home, "totalRideMile"), homeAt, if (batterySoc != null) batteryAt else homeAt)
     }
 
+    @Volatile private var lastRangeCacheKey: String = ""
+    @Volatile private var lastRangeCacheAt: Long = 0L
+    @Volatile private var lastRangeCacheResult: JSONObject? = null
+
+    /** 在锁外（IO 线程）批量计算并写入小组件所需的充后统计与剩余续航，避免在 NativeStore.LOCK 内做 Keystore 解密引发卡顿。 */
+    @JvmStatic
+    fun attachDerivedRangeMetrics(context: Context, session: NativeStore.Session, packet: JSONObject, old: NativeStore.Status) {
+        val vin = session.vin
+        if (vin.isBlank()) return
+        val soc = if (packet.has("soc") && !packet.isNull("soc")) packet.optDouble("soc", Double.NaN) else old.soc.takeIf { it in 0..100 }?.toDouble() ?: Double.NaN
+        val totalM = if (packet.has("totalMile") && !packet.isNull("totalMile")) packet.optInt("totalMile", -1) else old.totalMile
+        val rangeM = if (packet.has("rangeMile") && !packet.isNull("rangeMile")) packet.optInt("rangeMile", -1) else old.rangeMile
+        val charge = if (packet.has("charging") && !packet.isNull("charging")) packet.optInt("charging", -1) else if (old.chargeKnown) old.charge else -1
+        val now = System.currentTimeMillis()
+        val cacheKey = "$vin|$soc|$totalM|$rangeM|$charge"
+        val cached = lastRangeCacheResult
+        if (cached != null && cacheKey == lastRangeCacheKey && now - lastRangeCacheAt < 30_000L) {
+            for (k in arrayOf("chargeDays", "chargeKm", "chargeUsed", "per10", "remaining", "perAh")) {
+                if (cached.has(k) && !packet.has(k)) packet.put(k, cached.opt(k))
+            }
+            return
+        }
+        val prefs = runCatching { read(context, session) }.getOrElse { CouiRangePreferences() }
+        val ledger = runCatching { readChargeLedger(context, session) }.getOrElse { ChargeLedger() }
+        val totalKm = totalM.takeIf { it >= 0 }?.let { it / 1000.0 }
+        val reading = CouiRangeReading(
+            soc.takeIf { it.isFinite() && it in 0.0..100.0 },
+            when (charge) { 1 -> true; 0, 2 -> false; else -> null },
+            totalKm,
+            packet.optLong("vehicleAt", old.updatedAt),
+            packet.optLong("batteryAt", old.batteryAt),
+        )
+        val rows = ledger.sessions.filter { it.ended }.mapNotNull { it.rangeCycle }
+        val usage = CouiRangePolicy.usage(rows.maxByOrNull { it.endAt }, reading, now)
+        val estimate = if (prefs.mode == "estimated") estimate(ledger, reading, now) else CouiRangeEstimate()
+        val apiKm = rangeM.takeIf { it >= 0 }?.let { it / 1000.0 }
+        val display = CouiRangePolicy.display(prefs, reading, apiKm, estimate)
+        val nominal = runCatching { CouiBatteryStore.nominal(context, vin) }.getOrNull()
+        val ah = nominal?.let { number(it.opt("ah")) }?.takeIf { it.isFinite() && it > 0 }
+        val perAh = if (usage.per10 != null && ah != null) (usage.per10 * 10.0 / ah).takeIf { it.isFinite() && it > 0 } else null
+        val out = JSONObject()
+        if (usage.days != null) out.put("chargeDays", usage.days)
+        if (usage.km != null) out.put("chargeKm", usage.km)
+        if (usage.used != null) out.put("chargeUsed", usage.used)
+        if (usage.per10 != null) out.put("per10", usage.per10)
+        if (display.value != null) out.put("remaining", display.value)
+        if (perAh != null) out.put("perAh", perAh)
+        lastRangeCacheKey = cacheKey
+        lastRangeCacheAt = now
+        lastRangeCacheResult = out
+        for (k in arrayOf("chargeDays", "chargeKm", "chargeUsed", "per10", "remaining", "perAh")) {
+            if (out.has(k) && !packet.has(k)) packet.put(k, out.opt(k))
+        }
+    }
+
     /** 按电池设置的「续航来源」从最新车况快照同步计算剩余续航（km），供状态栏通知与小组件统一使用。 */
     @JvmStatic
     fun computeRemaining(context: Context, status: NativeStore.Status, vin: String): Double {
         if (vin.isBlank()) return Double.NaN
+        val cached = lastRangeCacheResult
+        val now = System.currentTimeMillis()
+        if (cached != null && now - lastRangeCacheAt < 30_000L && lastRangeCacheKey.startsWith("$vin|") && cached.has("remaining")) {
+            val v = cached.optDouble("remaining", Double.NaN)
+            if (v.isFinite()) return v
+        }
         val session = runCatching { NativeStore.snapshot(context) }.getOrNull()?.takeIf { it.vin == vin }
         val prefs = if (session != null) read(context, session) else CouiRangePreferences()
         val homeJson = runCatching { if (status.homeRangeInputs.isNotBlank()) JSONObject(status.homeRangeInputs) else null }.getOrNull()
