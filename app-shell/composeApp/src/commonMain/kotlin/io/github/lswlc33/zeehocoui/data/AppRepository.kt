@@ -588,7 +588,15 @@ public class AppRepository(
         operation(f,relevant={ serial==refreshSequence }) {
             try {
                 withTimeout(25_000) {
-                    val replies=coroutineScope { start.third.map { a -> async { a to request("vehicle_list",a.token,f) } }.awaitAll() }
+                    // 若已有缓存选车，首屏与 vehicle_list 并发预取核心车况（vehicle_home / battery_info），省掉一轮 RTT。
+                    // 预取结果仅在 vehicle_list 确认属主与车辆未变更后才提交，严守安全边界。
+                    val (replies, prefetchedHome, prefetchedBattery) = coroutineScope {
+                        val listJobs = start.third.map { a -> async { a to request("vehicle_list", a.token, f) } }
+                        val canPrefetch = f.vehicle != null && f.owner != null
+                        val homeJob = if (canPrefetch) async { runCatching { request("vehicle_home", f.owner!!.token, f) }.getOrNull() } else null
+                        val batteryJob = if (canPrefetch) async { runCatching { request("battery_info", f.owner!!.token, f) }.getOrNull() } else null
+                        Triple(listJobs.awaitAll(), homeJob, batteryJob)
+                    }
                     val nextFrame=mutex.withLock {
                         requireCurrent(f); if (serial!=refreshSequence) fail("STALE_RESULT")
                         var vehicles=state.value.vehicles
@@ -620,42 +628,73 @@ public class AppRepository(
                         settingsRouteState.value=verifiedRoutes.toSet()
                         frameLocked()
                     }
-                    val readIds=buildList {
-                        if (nextFrame.account!=null) { add("user_info"); add("integral_total") }
-                        if (nextFrame.vehicle!=null && nextFrame.owner?.id in verifiedRoutes) { add("vehicle_home"); add("battery_info"); add("vehicle_set_info"); add("ride_home"); add("ota_records"); add("tire_monitor") }
+                    val reusePrefetch = f.vehicle != null && f.owner != null &&
+                        nextFrame.vehicle?.vin == f.vehicle.vin &&
+                        nextFrame.owner?.id == f.owner.id &&
+                        nextFrame.owner.id in verifiedRoutes
+                    if (!reusePrefetch) {
+                        prefetchedHome?.cancel()
+                        prefetchedBattery?.cancel()
                     }
-                    val details=coroutineScope { readIds.map { id -> async {
-                        val endpoint=AppEndpoints.all.getValue(id)
-                        val account=if (endpoint.vehicle) nextFrame.owner else nextFrame.account
-                        id to request(id,account?.token ?: fail("NO_ACCOUNT"),nextFrame)
-                    } }.awaitAll().toMap() }
-                    mutex.withLock {
-                        requireCurrent(nextFrame); if (serial!=refreshSequence) fail("STALE_RESULT")
-                        val s=state.value
-                        val freshHome=details["vehicle_home"]?.takeIf { it.ok && !it.auth && it.data is JsonObject }?.obj()
-                        val freshBattery=details["battery_info"]?.takeIf { it.ok && !it.auth }?.obj()
-                        val homeAt=details["vehicle_home"]?.takeIf { it.ok && !it.auth && it.data is JsonObject }?.receivedAt?.takeIf { it>0 }
-                        val batteryAt=details["battery_info"]?.takeIf { it.ok && !it.auth }?.receivedAt?.takeIf { it>0 }
-                        val at=listOfNotNull(homeAt,batteryAt).maxOrNull()
-                            ?: s.updatedAt.takeIf { it>0 }
-                            ?: platform.nowMillis()
-                        val accepted=details.mapNotNull { (key,reply) ->
-                            val usable=reply.ok && !reply.auth && (key!="vehicle_home" || reply.data is JsonObject)
-                            if (usable) key to reply.copy(retained=false, stale=false)
-                            else {
-                                val previous=s.responses[key]?.takeIf { it.ok && !it.auth }
-                                key to (previous?.copy(retained=true, stale=true) ?: reply.copy(retained=true, stale=true))
+                    suspend fun commitBatch(batch: Map<String, AppReply>, finishBusy: Boolean = false) {
+                        if (batch.isEmpty() && !finishBusy) return
+                        mutex.withLock {
+                            requireCurrent(nextFrame); if (serial!=refreshSequence) fail("STALE_RESULT")
+                            val s=state.value
+                            val freshHome=batch["vehicle_home"]?.takeIf { it.ok && !it.auth && it.data is JsonObject }?.obj()
+                            val freshBattery=batch["battery_info"]?.takeIf { it.ok && !it.auth }?.obj()
+                            val homeAt=batch["vehicle_home"]?.takeIf { it.ok && !it.auth && it.data is JsonObject }?.receivedAt?.takeIf { it>0 }
+                            val batteryAt=batch["battery_info"]?.takeIf { it.ok && !it.auth }?.receivedAt?.takeIf { it>0 }
+                            val at=listOfNotNull(homeAt,batteryAt).maxOrNull()
+                                ?: s.updatedAt.takeIf { it>0 }
+                                ?: platform.nowMillis()
+                            val accepted=batch.map { (key,reply) ->
+                                val usable=reply.ok && !reply.auth && (key!="vehicle_home" || reply.data is JsonObject)
+                                if (usable) key to reply.copy(retained=false, stale=false)
+                                else {
+                                    val previous=s.responses[key]?.takeIf { it.ok && !it.auth }
+                                    key to (previous?.copy(retained=true, stale=true) ?: reply.copy(retained=true, stale=true))
+                                }
+                            }.toMap()
+                            val responses=s.responses+accepted
+                            val home=freshHome ?: responses["vehicle_home"]?.takeIf { it.ok && !it.auth }?.obj()
+                            val battery=freshBattery ?: responses["battery_info"]?.takeIf { it.ok && !it.auth }?.obj()
+                            val status=if (home==null && battery==null) s.status?.copy(stale=true) else status(home,battery,at).copy(stale=false)
+                            val history=if (freshHome != null || freshBattery != null) appendHistory(s,nextFrame,freshHome,freshBattery,homeAt,batteryAt) else s.history
+                            val readFailure=batch.values.firstOrNull { !it.ok }
+                            val malformedHome=batch["vehicle_home"]?.let { it.ok && !it.auth && it.data !is JsonObject } == true
+                            val error=s.error.ifEmpty { readFailure?.let { if (it.auth) "AUTH_EXPIRED" else it.code.ifEmpty { "READ_FAILED" } } ?: if (malformedHome) "READ_FAILED" else "" }
+                            commitLocked(s.copy(responses=responses,status=status,history=history,updatedAt=at,busy=if (finishBusy) false else s.busy,error=error))
+                        }
+                    }
+                    val hasVerifiedVehicle = nextFrame.vehicle != null && nextFrame.owner?.id in verifiedRoutes
+                    val secondaryIds = buildList {
+                        if (hasVerifiedVehicle) { add("ride_home"); add("tire_monitor"); add("vehicle_set_info"); add("ota_records") }
+                        if (nextFrame.account != null) { add("user_info"); add("integral_total") }
+                    }
+                    // 分层流式并发：P0 核心车况（vehicle_home / battery_info）先落屏并结束 busy，其余副卡与设置接口各自回包各自渲染，打破木桶效应。
+                    coroutineScope {
+                        val secondaryJobs = secondaryIds.map { id ->
+                            launch {
+                                val endpoint = AppEndpoints.all.getValue(id)
+                                val account = if (endpoint.vehicle) nextFrame.owner else nextFrame.account
+                                val reply = request(id, account?.token ?: fail("NO_ACCOUNT"), nextFrame)
+                                commitBatch(mapOf(id to reply))
                             }
-                        }.toMap()
-                        val responses=s.responses+accepted
-                        val home=freshHome ?: responses["vehicle_home"]?.takeIf { it.ok && !it.auth }?.obj()
-                        val battery=freshBattery ?: responses["battery_info"]?.takeIf { it.ok && !it.auth }?.obj()
-                        val status=if (home==null && battery==null) s.status?.copy(stale=true) else status(home,battery,at).copy(stale=false)
-                        val history=appendHistory(s,nextFrame,freshHome,freshBattery,homeAt,batteryAt)
-                        val readFailure=details.values.firstOrNull { !it.ok }
-                        val malformedHome=details["vehicle_home"]?.let { it.ok && !it.auth && it.data !is JsonObject } == true
-                        val error=s.error.ifEmpty { readFailure?.let { if (it.auth) "AUTH_EXPIRED" else it.code.ifEmpty { "READ_FAILED" } } ?: if (malformedHome) "READ_FAILED" else "" }
-                        commitLocked(s.copy(responses=responses,status=status,history=history,updatedAt=at,busy=false,error=error))
+                        }
+                        if (hasVerifiedVehicle) {
+                            val homeReply = if (reusePrefetch) prefetchedHome?.await() else null
+                            val batteryReply = if (reusePrefetch) prefetchedBattery?.await() else null
+                            val core = coroutineScope {
+                                val h = async { homeReply ?: request("vehicle_home", nextFrame.owner!!.token, nextFrame) }
+                                val b = async { batteryReply ?: request("battery_info", nextFrame.owner!!.token, nextFrame) }
+                                mapOf("vehicle_home" to h.await(), "battery_info" to b.await())
+                            }
+                            commitBatch(core, finishBusy = true)
+                        } else {
+                            commitBatch(emptyMap(), finishBusy = true)
+                        }
+                        secondaryJobs.joinAll()
                     }
                 }
             } finally {
