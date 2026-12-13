@@ -34,7 +34,10 @@ bash "$repository_root/ios-shell/scripts/build-ios.sh" \
     --sdk iphoneos \
     --destination 'generic/platform=iOS' \
     --derived-data "$derived_data" \
-    --signing unsigned
+    --signing unsigned \
+    --setting DEBUG_INFORMATION_FORMAT=dwarf \
+    --setting ENABLE_DEBUG_SYMBOLS=NO \
+    --setting COMPILER_INDEX_STORE_ENABLE=NO
 
 [[ -d "$app" ]] || fail "Expected Xcode app is missing: $app."
 

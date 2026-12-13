@@ -55,8 +55,16 @@ has(bridge,'errorType: String(describing: type(of: error))');
 has(read('ZeehoCouiApp/ComposeView.swift'),'MainViewController(delegate: IosSystemSurfaces.shared)');
 const connection=read('CarPlay/App/ZeehoConnection.swift');has(connection,'缺少可验证的 status=true');not(connection,'按已接受继续协商');
 const shortcuts=read('CarPlay/App/CarPlayShortcuts.swift');
-for(const m of ['AppAutoStartCoordinator.shared.requestStart(reason: "快捷指令自动化", bypassCooldown: true)','AppAutoStartCoordinator.shared.requestStop(reason: "快捷指令自动化")','AppShortcut(intent: StartCarPlayIntent()','AppShortcut(intent: StopCarPlayIntent()','请求启动已绑定车辆的 CarPlay 仪表会话。','请求停止当前 CarPlay 仪表会话。'])has(shortcuts,m);
+for(const m of ['AppAutoStartCoordinator.shared.requestStart(reason: "快捷指令自动化", bypassCooldown: true)','AppAutoStartCoordinator.shared.requestStop(reason: "快捷指令自动化")','请求启动已绑定车辆的 CarPlay 仪表会话。','请求停止当前 CarPlay 仪表会话。'])has(shortcuts,m);
 for(const m of ['自动连接已绑定的极核热点','结束导航'])not(shortcuts,m);
+// iOS rejects a second provider at packaging time ("Only 1 'AppIntents.AppShortcutsProvider'
+// conformance is allowed per app"), after the whole 40-minute build; keep that check instant here.
+const swiftUnder=dir=>readdirSync(resolve(root,dir),{recursive:true}).map(String).filter(x=>x.endsWith('.swift')).map(x=>dir+'/'+x);
+const appSources=[...swiftUnder('ZeehoCouiApp'),...swiftUnder('CarPlay')];
+const providerSites=appSources.flatMap(f=>[...read(f).matchAll(/:\s*AppShortcutsProvider\b/g)].map(()=>f));
+assert.deepEqual(providerSites.length,1,'exactly one AppShortcutsProvider per app bundle; found: '+providerSites.join(', '));assertions++;
+const provider=read(providerSites[0]);
+for(const m of ['RunDailyTasksIntent()','StartCarPlayIntent()','StopCarPlayIntent()','\\(.applicationName)'])has(provider,m);
 const layout=read('Widgets/ZeehoWidgets.swift');
 for(const m of ['.systemSmall, .systemMedium, .systemLarge','statsHidden: settings?.statsHidden ?? false','ZeehoLiveActivityWidget()'])has(layout,m);
 const live=read('Widgets/LiveActivityWidget.swift');

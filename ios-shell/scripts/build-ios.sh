@@ -2,8 +2,9 @@
 set -euo pipefail
 
 usage() {
-    printf '%s\n' 'Usage: bash ios-shell/scripts/build-ios.sh [--configuration Debug|Release] [--sdk iphonesimulator|iphoneos] [--destination VALUE] [--derived-data PATH] [--signing unsigned|configured]' \
+    printf '%s\n' 'Usage: bash ios-shell/scripts/build-ios.sh [--configuration Debug|Release] [--sdk iphonesimulator|iphoneos] [--destination VALUE] [--derived-data PATH] [--signing unsigned|configured] [--setting KEY=VALUE ...] [--quiet]' \
         'Builds the shared Xcode scheme (unsigned by default; configured signing uses local Xcode settings). No archive, export, upload, or installation is performed.' \
+        'Repeatable --setting entries are forwarded to xcodebuild as build settings; --quiet suppresses xcodebuild log output.' \
         'Only arm64 iOS devices and arm64 simulators are supported. macOS, full Xcode, and a JDK are required.'
 }
 fail() { printf 'error: %s\n' "$*" >&2; exit 69; }
@@ -12,6 +13,8 @@ sdk=iphonesimulator
 destination=""
 derived_data=""
 signing=unsigned
+quiet=false
+extra_settings=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --configuration|--sdk|--destination|--derived-data|--signing)
@@ -24,6 +27,11 @@ while [[ $# -gt 0 ]]; do
                 --signing) signing="$2" ;;
             esac
             shift 2 ;;
+        --setting)
+            [[ $# -ge 2 && "$2" == *=* ]] || fail "Expected --setting KEY=VALUE."
+            extra_settings+=("$2")
+            shift 2 ;;
+        --quiet) quiet=true; shift ;;
         --help|-h) usage; exit 0 ;;
         *) usage >&2; fail "Unknown argument: $1." ;;
     esac
@@ -61,6 +69,8 @@ xcode_arguments=(
     -derivedDataPath "$derived_data"
 )
 xcodebuild "${xcode_arguments[@]}" "${signing_arguments[@]}" -showBuildSettings -json > "$settings_file"
+xcodebuild_quiet=()
+if [[ "$quiet" == true ]]; then xcodebuild_quiet=(-quiet); fi
 xcodebuild \
     -project "$ios_root/ZeehoCouiApp.xcodeproj" \
     -scheme ZeehoCouiApp \
@@ -69,6 +79,8 @@ xcodebuild \
     -destination "$destination" \
     -derivedDataPath "$derived_data" \
     "${signing_arguments[@]}" \
+    "${extra_settings[@]}" \
+    "${xcodebuild_quiet[@]}" \
     build
 
 app="$derived_data/Build/Products/$configuration-$sdk/ZeehoCouiApp.app"

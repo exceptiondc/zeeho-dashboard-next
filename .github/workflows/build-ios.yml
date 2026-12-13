@@ -2,6 +2,16 @@ name: iOS IPA · CI prerelease
 
 on:
   push:
+    # Feature-branch and docs-only pushes must not burn a 40-minute iOS runner;
+    # the list also covers the Kotlin sources and scripts this job builds.
+    branches: [main]
+    paths:
+      - 'ios-shell/**'
+      - 'app-shell/**'
+      - 'tools/ci-build-ios.sh'
+      - 'tools/ci-preflight-ios.sh'
+      - 'tools/ios-app-icons.py'
+      - '.github/workflows/build-ios.yml'
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -56,6 +66,13 @@ jobs:
           restore-keys: |
             ios-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app-shell/**/*.gradle.kts', 'app-shell/gradle.properties', 'app-shell/gradle/wrapper/gradle-wrapper.properties', 'native-shared/**/*.gradle.kts', 'native-shared/gradle.properties', 'ios-shell/Configuration/*.xcconfig') }}-
             ios-${{ runner.os }}-${{ runner.arch }}-
+
+      # Apple enforces several rules (AppShortcutsProvider count, AppIntents
+      # metadata) only at the very end of a full build. Parse the sources and run
+      # the static contracts first so a trivial mistake fails in about a minute.
+      - name: Preflight static checks
+        run: bash tools/ci-preflight-ios.sh
+        timeout-minutes: 10
 
       - name: Build and package unsigned IPA
         id: build
