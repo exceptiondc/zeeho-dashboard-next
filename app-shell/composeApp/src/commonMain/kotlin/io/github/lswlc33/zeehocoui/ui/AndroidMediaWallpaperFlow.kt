@@ -108,11 +108,14 @@ internal suspend fun AndroidMediaSession.offerWallpaperSend(title:String,summary
         val verified=status.text("status")=="done" && status.text("error").isBlank()
         if(!verified || wallpaperId.isBlank()) verified else {
             // This continuation is covered by the same explicit send confirmation; no native cloud call.
-            val use=ticket("wallpaper_use",body=mediaJson("wallpaperId" to wallpaperId,"vinNo" to captured.vin));val used=send(use)
+            val use=ticket("wallpaper_use",body=androidMediaWallpaperUseBody(captured.vin,wallpaperId));val used=send(use)
             val record=used.obj().text("jobId","recordId","id").ifBlank { (used.data as? JsonPrimitive)?.content.orEmpty() }
             if(!mediaMutationAccepted(used) || !record.matches(Regex("[A-Za-z0-9_-]{1,128}"))) false else {
-                val report=ticket("wallpaper_bt_report",body=mediaJson("jobId" to record,"success" to true));val reported=send(report)
-                val back=read("vehicle_home");mediaMutationAccepted(reported) && back.ok
+                val report=ticket("wallpaper_bt_report",body=androidMediaWallpaperReportBody(record,true));val reported=send(report)
+                val back=read("vehicle_home")
+                // The applied wallpaper must be re-read from the cloud list so the in-use marker can refresh.
+                read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50"))
+                mediaMutationAccepted(reported) && back.ok
             }
         }
     }
@@ -128,7 +131,7 @@ internal suspend fun AndroidMediaSession.offerWallpaperNetworkSend(
     offer(title, summary) {
         onState(InstallLoadState.Loading, 0.05f, "下发中…")
         requireCurrent()
-        val use = ticket("wallpaper_use", body = mediaJson("wallpaperId" to wallpaperId, "vinNo" to captured.vin))
+        val use = ticket("wallpaper_use", body = androidMediaWallpaperUseBody(captured.vin, wallpaperId))
         val used = send(use)
         val record = used.obj().text("jobId", "recordId", "id").ifBlank { (used.data as? JsonPrimitive)?.content.orEmpty() }
         if (!mediaMutationAccepted(used) || !record.matches(Regex("[A-Za-z0-9_-]{1,128}"))) {
@@ -145,10 +148,12 @@ internal suspend fun AndroidMediaSession.offerWallpaperNetworkSend(
                 onState(InstallLoadState.Loading, (clamped / 100f).coerceIn(0.05f, 0.99f), "下发中 $clamped%")
             }
             if (prog.ok && pct >= 100) { completed = true; break }
-            if (attempt < 59) delay(1_500)
+            if (attempt < 59) delay(1_000)
         }
         val back = read("vehicle_home")
+        // Refresh both the list and detail so the cloud "in use" state cannot stay on the previous wallpaper.
         read("wallpaper_page", mapOf("pageNum" to "1", "pageSize" to "50"))
+        read("wallpaper_detail", mapOf("wallpaperId" to wallpaperId))
         val ok = completed && back.ok
         if (ok) onState(InstallLoadState.Idle, 1f, "已应用")
         else onState(InstallLoadState.Failed, 0f, "下发失败，点击重试")

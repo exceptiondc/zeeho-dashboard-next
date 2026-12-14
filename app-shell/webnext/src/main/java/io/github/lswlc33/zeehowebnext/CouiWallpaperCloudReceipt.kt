@@ -12,7 +12,8 @@ internal suspend fun syncVerifiedWallpaper(
     fun allowed(): Boolean = isCurrent() && wallpaperSessionMatches(repository.state.value, session) &&
         repository.state.value.vehicle?.raw?.optString("sharedFlag") !in setOf("1", "true")
     if (!allowed()) return false
-    val sent = repository.call("wallpaper_use", body = JSONObject().put("wallpaperId", wallpaperId).put("vinNo", session.vin), isCurrent = { allowed() })
+    val numericId = wallpaperId.trim().toLongOrNull()?.takeIf { it > 0 } ?: return false
+    val sent = repository.call("wallpaper_use", body = JSONObject().put("wallpaperId", numericId).put("vinNo", session.vin), isCurrent = { allowed() })
     if (!allowed() || !wallpaperMutationAccepted(sent)) return false
     val record = when (val data = sent.data) {
         is JSONObject -> listOf("jobId", "recordId", "id").firstNotNullOfOrNull { key ->
@@ -22,6 +23,6 @@ internal suspend fun syncVerifiedWallpaper(
         else -> null
     } ?: return false
     if (!record.matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")) || !allowed()) return false
-    val reported = repository.call("wallpaper_bt_report", body = JSONObject().put("jobId", record).put("success", true), isCurrent = { allowed() })
+    val reported = repository.call("wallpaper_bt_report", body = JSONObject().put("jobId", record).put("success", true).put("reason", ""), isCurrent = { allowed() })
     return allowed() && wallpaperMutationAccepted(reported)
 }

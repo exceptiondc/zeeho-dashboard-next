@@ -21,17 +21,66 @@ class AppFeatureUploadTest {
         assertContentEquals(byteArrayOf(1,2,3),multipart.files.single().bytes)
     }
 
-    @Test fun wallpaperMultipartPairsEachFileWithTheCapturedMainAndSpeedTypes() {
-        val multipart=appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic"),listOf(
-            AppFeatureUploadFile("files","main.jpg","image/jpeg",byteArrayOf(1)),
-            AppFeatureUploadFile("files","speed.jpg","image/jpeg",byteArrayOf(2))),SYNTHETIC_VEHICLE)
+    @Test fun wallpaperMultipartUsesOrderedFilesThenTextPlainTypesAndNoNamePart() {
+        val files=listOf(
+            AppFeatureUploadFile("files","main.png","image/png",byteArrayOf(1)),
+            AppFeatureUploadFile("files","speed.jpg","image/jpeg",byteArrayOf(2)))
+        val multipart=appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "2,1"),files,SYNTHETIC_VEHICLE)
         val text=appFeatureMultipartBody("wallpaper_save",multipart,"----SyntheticBoundary1234").bytes.decodeToString()
-        assertTrue(text.indexOf("wallpaperName")<text.indexOf("main.jpg"))
-        val firstType=text.indexOf("name=\"types\"\r\n\r\n2")
-        val secondType=text.indexOf("name=\"types\"\r\n\r\n1")
-        assertTrue(firstType>text.indexOf("main.jpg")); assertTrue(secondType>text.indexOf("speed.jpg")); assertTrue(secondType>firstType)
+        assertFalse(text.contains("name=\"wallpaperName\""))
+        val mainFile=text.indexOf("filename=\"main.png\"")
+        val speedFile=text.indexOf("filename=\"speed.jpg\"")
+        val firstType=text.indexOf("name=\"types\"")
+        val secondType=text.indexOf("name=\"types\"",firstType+1)
+        assertTrue(mainFile>=0 && speedFile>mainFile && firstType>speedFile && secondType>firstType)
+        assertTrue(text.contains("name=\"files\"; filename=\"main.png\"\r\nContent-Type: image/png"))
+        assertTrue(text.contains("types\"\r\nContent-Type: text/plain\r\n\r\n2\r\n"))
+        assertTrue(text.contains("types\"\r\nContent-Type: text/plain\r\n\r\n1\r\n"))
+        assertEquals("image/webp",wallpaperUploadMime("x.WEBP"))
+        assertEquals("image/*",wallpaperUploadMime("x.bmp"))
         assertEquals("FEATURE_UPLOAD_FIELDS",assertFailsWith<AppFailure> {
-            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "1"),multipart.files,SYNTHETIC_VEHICLE)
+            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "1"),files,SYNTHETIC_VEHICLE)
+        }.code)
+        assertEquals("FEATURE_UPLOAD_FIELDS",assertFailsWith<AppFailure> {
+            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "2,2"),files,SYNTHETIC_VEHICLE)
+        }.code)
+        assertEquals("FEATURE_UPLOAD_FIELDS",assertFailsWith<AppFailure> {
+            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "2,5"),files,SYNTHETIC_VEHICLE)
+        }.code)
+    }
+
+    @Test fun wallpaperNameIsLimitedToOfficialFifteenCharactersAndMimeMatchesExtension() {
+        val files=listOf(AppFeatureUploadFile("files","main.png","image/png",byteArrayOf(1)))
+        appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic测试名", "types" to "2"),files,SYNTHETIC_VEHICLE)
+        assertEquals("FEATURE_UPLOAD_FIELDS",assertFailsWith<AppFailure> {
+            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "1234567890123456","types" to "2"),files,SYNTHETIC_VEHICLE)
+        }.code)
+        assertEquals("FEATURE_UPLOAD_FIELDS",assertFailsWith<AppFailure> {
+            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "2"),
+                listOf(AppFeatureUploadFile("files","main.png","image/jpeg",byteArrayOf(1))),SYNTHETIC_VEHICLE)
+        }.code)
+    }
+
+    @Test fun wallpaperSaveSendsOfficialQueryAndTwoSlotTypes() = runTest {
+        val p=SyntheticPlatform(); val wire=SyntheticTransport(p); val store=SyntheticStore(AppSnapshotCodec.encode(syntheticState(false)))
+        val repo=AppRepository(store,p,wire); repo.load(); repo.refresh(); wire.requests.clear()
+        val files=listOf(
+            AppFeatureUploadFile("files","main.png","image/png",byteArrayOf(1)),
+            AppFeatureUploadFile("files","speed.png","image/png",byteArrayOf(2)))
+        val ticket=repo.prepareFeatureUpload(repo.captureFeatureIdentity(),"wallpaper_save",
+            mapOf("wallpaperName" to " Synthetic ","types" to "2,1"),files)
+        assertTrue(wire.requests.isEmpty())
+        assertTrue(repo.confirmFeatureWrite(ticket.id).ok)
+        val request=wire.requests.single { it.endpointId=="wallpaper_save" }
+        assertEquals(mapOf("vinNo" to SYNTHETIC_VEHICLE,"wallpaperName" to "Synthetic"),request.query)
+        assertNotNull(request.multipart)
+        val body=appFeatureMultipartBody("wallpaper_save",request.multipart!!,"----SyntheticBoundary1234").bytes.decodeToString()
+        assertFalse(body.contains("name=\"wallpaperName\""))
+        assertTrue(body.indexOf("filename=\"speed.png\"")<body.indexOf("name=\"types\""))
+        assertEquals("FEATURE_UPLOAD_FIELDS",assertFailsWith<AppFailure> {
+            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "2,3"),
+                listOf(AppFeatureUploadFile("files","main.png","image/png",byteArrayOf(1)),
+                    AppFeatureUploadFile("files","small.png","image/png",byteArrayOf(2))),SYNTHETIC_VEHICLE)
         }.code)
     }
 

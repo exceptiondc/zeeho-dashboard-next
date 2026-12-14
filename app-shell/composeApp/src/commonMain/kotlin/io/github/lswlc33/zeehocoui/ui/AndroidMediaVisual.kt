@@ -57,6 +57,8 @@ internal fun AndroidMediaWallpaperPage(state:AppState,onBack:()->Unit,onOpen:(St
     val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) };val canvas=mediaWallpaperCanvas(home,state)
     var mineLoaded by remember(session) { mutableStateOf(false) }
     val rows=session.rows("wallpaper_page");val review=stringResource(Res.string.media_host_review);val writeNote=stringResource(Res.string.media_host_write_note)
+    val listUsing=androidMediaWallpaperListUsing(session.records["wallpaper_page"] as? JsonObject)
+    val anyCloudActive=when(listUsing) { true -> true;false -> false;else -> rows.any(::androidMediaWallpaperRowInUse) }
     fun refresh() { session.launch { try { read("vehicle_home");read("vehicle_set_items");read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50")) } finally { mineLoaded=true } } }
     LaunchedEffect(session) { if(state.vehicle!=null) refresh() }
     AndroidMediaFloatingPage(
@@ -67,7 +69,7 @@ internal fun AndroidMediaWallpaperPage(state:AppState,onBack:()->Unit,onOpen:(St
         topBarBottomContent={ SegmentButton(items=listOf(stringResource(Res.string.media_cw_tab_mine),stringResource(Res.string.media_cw_tab_market)),selectedIndex=tab,onSelectedIndexChange={ tab=it },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(top=4.dp,bottom=10.dp)) },
         floatingToolbar={
             if(tab==0) Box(Modifier.navigationBarsPadding()) { FloatingEditToolbar(visible=true,materialEffect=true) {
-                FloatingEditToolbarItem(onClick={ session.launch { offerWrite(review,writeNote,"wallpaper_use",body=mediaJson("wallpaperId" to "0","vinNo" to state.selectedVin)) { sent -> val back=read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50"));mediaMutationAccepted(sent) && back.ok && androidMediaRows(back.data).none { it.text("usingFlag","useFlag","isUse") in setOf("1","true") } } } },icon=COUIIcons.Reset,label=stringResource(Res.string.media_cw_restore_default),enabled=!session.busy && state.vehicle?.shared==false)
+                FloatingEditToolbarItem(onClick={ session.launch { offerWrite(review,writeNote,"wallpaper_use",body=androidMediaWallpaperUseBody(state.selectedVin,0L)) { sent -> val back=read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50"));mediaMutationAccepted(sent) && back.ok && androidMediaWallpaperListInUse(back.data)==false } } },icon=COUIIcons.Reset,label=stringResource(Res.string.media_cw_restore_default),enabled=!session.busy && state.vehicle?.shared==false)
                 FloatingEditToolbarItem(onClick={ onOpen("wallpaper_new") },icon=COUIIcons.Add,label=stringResource(Res.string.media_cw_new))
             } }
         },
@@ -83,7 +85,9 @@ internal fun AndroidMediaWallpaperPage(state:AppState,onBack:()->Unit,onOpen:(St
                 item("loading") { LoadingPlaceholder(height = 160.dp) }
             } else {
                 item("grid_head") { AndroidMediaNote(stringResource(Res.string.media_cw_count,rows.size)) }
-                val anyCloudActive = rows.any { it.text("usingFlag","useFlag","isUse") in setOf("1","true") }
+                if (listUsing == true && rows.isNotEmpty() && rows.none(::androidMediaWallpaperRowInUse)) {
+                    item("grid_sync") { AndroidMediaNote(stringResource(Res.string.media_host_wallpaper_sync_pending)) }
+                }
                 val allTiles: List<JsonObject?> = listOf(null) + rows
                 items(count=(allTiles.size+2)/3,key={ rowIndex -> "wall-grid:"+(allTiles[rowIndex*3]?.let(::mediaId) ?: "default") },contentType={ "wallpaper-grid-row" }) { rowIndex ->
                     val group=allTiles.subList(rowIndex*3,minOf(rowIndex*3+3,allTiles.size))
@@ -96,9 +100,9 @@ internal fun AndroidMediaWallpaperPage(state:AppState,onBack:()->Unit,onOpen:(St
                                     title = "默认壁纸",
                                     onClick = {
                                         session.launch {
-                                            offerWrite(review, writeNote, "wallpaper_use", body = mediaJson("wallpaperId" to "0", "vinNo" to state.selectedVin)) { sent ->
+                                            offerWrite(review, writeNote, "wallpaper_use", body = androidMediaWallpaperUseBody(state.selectedVin, 0L)) { sent ->
                                                 val back = read("wallpaper_page", mapOf("pageNum" to "1", "pageSize" to "50"))
-                                                mediaMutationAccepted(sent) && back.ok && androidMediaRows(back.data).none { it.text("usingFlag","useFlag","isUse") in setOf("1","true") }
+                                                mediaMutationAccepted(sent) && back.ok && androidMediaWallpaperListInUse(back.data) == false
                                             }
                                         }
                                     },
@@ -108,7 +112,7 @@ internal fun AndroidMediaWallpaperPage(state:AppState,onBack:()->Unit,onOpen:(St
                                     solidBlackPreview = true,
                                 )
                             } else {
-                                val isActive = row.text("usingFlag","useFlag","isUse") in setOf("1","true")
+                                val isActive = androidMediaWallpaperRowInUse(row) && listUsing != false
                                 AndroidMediaWallpaperGridTile(
                                     session = session,
                                     url = mediaWallpaperThumbnail(row),
@@ -221,34 +225,55 @@ private fun AndroidMediaDraftLayerPreview(
 internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:(String)->Unit,modifier:Modifier) {
     val session=rememberAndroidMediaSession()
     var name by remember { mutableStateOf("") }
-    var activeLayer by remember { mutableIntStateOf(0) } // 0=背景卡, 1=速度卡
+    var activeSlot by remember { mutableIntStateOf(0) }
     var mainImageSize by remember { mutableStateOf(Pair(0, 0)) }
-    val main=remember(session) { AndroidMediaLayerDraft { session.dismissReview() } }
-    val speed=remember(session) { AndroidMediaLayerDraft { session.dismissReview() } }
     val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
     val canvas=mediaWallpaperCanvas(home,state)
     val effectiveCanvas=canvas ?: AndroidMediaWallpaperCanvas(1024, 600)
     val aspect=(effectiveCanvas.width.toFloat() / effectiveCanvas.height.toFloat()).coerceIn(1.2f, 2.4f)
     val speedBox=effectiveCanvas.speed
+    val slots=remember(home) { androidMediaWallpaperSlots(home) }
+    val slotRasters=remember(home,canvas,slots) { slots.associate { it.type to androidMediaWallpaperRaster(it.type, home, canvas) } }
+    val drafts=remember(session,slots) {
+        mutableStateMapOf<String, AndroidMediaLayerDraft>().apply {
+            slots.forEach { slot -> put(slot.type, AndroidMediaLayerDraft { session.dismissReview() }) }
+        }
+    }
+    val mainDraft=drafts["2"]
+    val speedDraft=drafts["1"]
     val review=stringResource(Res.string.media_host_review);val writeNote=stringResource(Res.string.media_host_write_note)
+    // 固定两槽：名称取自车辆的 subjectWallpaperConfig，缺失时用双语文案兜底。
+    val slotLabels=slots.map { slot ->
+        slot.name.ifBlank {
+            when (slot.type) {
+                "2" -> stringResource(Res.string.media_host_wallpaper_slot_main)
+                else -> stringResource(Res.string.media_host_wallpaper_slot_speed)
+            }
+        }
+    }
+    val activeIndex=activeSlot.coerceIn(0,slots.lastIndex)
+    val activeType=slots[activeIndex].type
+    val activeDraft=drafts.getValue(activeType)
+    val activeRaster=slotRasters.getValue(activeType)
+    val filledCount=slots.count { drafts[it.type]?.source != null }
     LaunchedEffect(session) { if(state.vehicle!=null) session.launch { read("vehicle_home");read("vehicle_set_items") } }
     AndroidMediaFloatingPage(title=stringResource(Res.string.media_cw_new),modifier=modifier,onBack=onBack,overlays={ AndroidMediaSessionOverlays(session) },snackbarHostState=session.snackbar) {
         item("name") {
-            AndroidMediaCard { item { InputPreference(title=stringResource(Res.string.media_cw_name),value=name,hint="在此输入壁纸名称",onValueChange={ name=it.take(30);session.dismissReview() }) } }
+            AndroidMediaCard { item { InputPreference(title=stringResource(Res.string.media_cw_name),value=name,hint=stringResource(Res.string.media_host_wallpaper_name_hint),maxCount=ANDROID_WALLPAPER_NAME_MAX,onValueChange={ name=it.take(ANDROID_WALLPAPER_NAME_MAX);session.dismissReview() }) } }
         }
+        item("name_limit") { AndroidMediaNote(stringResource(Res.string.media_host_wallpaper_name_limit)) }
         item("preview") {
-            PreferenceCategory(title="成品完整预览")
+            PreferenceCategory(title=stringResource(Res.string.media_host_wallpaper_preview))
             Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),insideMargin=PaddingValues(0.dp)) {
                 BoxWithConstraints(
                     Modifier.fillMaxWidth().aspectRatio(aspect)
-                        
                         .background(COUITheme.colorScheme.surfaceContainerHighest),
                 ) {
-                    if (main.source != null) {
-                        AndroidMediaDraftLayerPreview(main.source, main.zoom, main.panX, main.panY, "背景卡", Modifier.fillMaxSize()) { w, h -> mainImageSize = w to h }
+                    if (mainDraft?.source != null) {
+                        AndroidMediaDraftLayerPreview(mainDraft.source, mainDraft.zoom, mainDraft.panX, mainDraft.panY, "背景卡", Modifier.fillMaxSize()) { w, h -> mainImageSize = w to h }
                     } else {
                         Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.TopStart) {
-                            Text("背景卡", style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
+                            Text(stringResource(Res.string.media_host_wallpaper_slot_main), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
                         }
                     }
                     val leftFraction = (speedBox.left / effectiveCanvas.width).toFloat().coerceIn(0f, 0.9f)
@@ -256,7 +281,7 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
                     val widthFraction = (speedBox.width / effectiveCanvas.width).toFloat().coerceIn(0.1f, 1f)
                     val heightFraction = (speedBox.height / effectiveCanvas.height).toFloat().coerceIn(0.1f, 1f)
                     val cardShape = RoundedCornerShape(14.dp)
-                    if (speed.source != null) {
+                    if (speedDraft?.source != null) {
                         Box(
                             Modifier
                                 .offset(x = maxWidth * leftFraction, y = maxHeight * topFraction)
@@ -264,7 +289,7 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
                                 .graphicsLayer { rotationZ = 15f; scaleX = 0.98f; scaleY = 0.98f }
                                 .clip(cardShape),
                         ) {
-                            AndroidMediaDraftLayerPreview(speed.source, speed.zoom, speed.panX, speed.panY, "背衬卡", Modifier.fillMaxSize())
+                            AndroidMediaDraftLayerPreview(speedDraft.source, speedDraft.zoom, speedDraft.panX, speedDraft.panY, "背衬卡", Modifier.fillMaxSize())
                             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF00D6A3).copy(alpha = 0.52f), Color(0xFF008F7A).copy(alpha = 0.42f)))))
                         }
                         Box(
@@ -274,10 +299,10 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
                                 .clip(cardShape)
                                 .border(1.dp, Color.White.copy(alpha = 0.28f), cardShape),
                         ) {
-                            AndroidMediaDraftLayerPreview(speed.source, speed.zoom, speed.panX, speed.panY, "速度卡", Modifier.fillMaxSize())
+                            AndroidMediaDraftLayerPreview(speedDraft.source, speedDraft.zoom, speedDraft.panX, speedDraft.panY, "速度卡", Modifier.fillMaxSize())
                             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF00E5B0).copy(alpha = 0.16f), Color.Transparent, Color.Black.copy(alpha = 0.22f)))))
                         }
-                    } else {
+                    } else if (drafts.containsKey("1")) {
                         Box(
                             Modifier
                                 .offset(x = maxWidth * leftFraction, y = maxHeight * topFraction)
@@ -287,46 +312,49 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
                                 .background(Color.Black.copy(alpha = 0.25f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("速度卡", style = COUITheme.textStyles.bodyS, color = Color.White.copy(alpha = 0.8f))
+                            Text(stringResource(Res.string.media_host_wallpaper_slot_speed), style = COUITheme.textStyles.bodyS, color = Color.White.copy(alpha = 0.8f))
                         }
                     }
                 }
             }
         }
-        item("layer_adjust") {
-            PreferenceCategory(title="图片位置调节")
+        item("slots") {
+            PreferenceCategory(title=stringResource(Res.string.media_host_wallpaper_slots))
             SegmentButton(
-                items = listOf("背景卡", "速度卡"),
-                selectedIndex = activeLayer,
-                onSelectedIndexChange = { activeLayer = it },
+                items = slotLabels,
+                selectedIndex = activeIndex,
+                onSelectedIndexChange = { activeSlot = it; session.dismissReview() },
                 modifier = Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp),
             )
-            val currentDraft = if (activeLayer == 0) main else speed
+            AndroidMediaNote(stringResource(Res.string.media_host_wallpaper_slot_selected, filledCount, slots.size))
+        }
+        item("layer_adjust") {
+            PreferenceCategory(title=stringResource(Res.string.media_host_wallpaper_adjust))
             AndroidMediaCard {
                 item {
                     ArrowPreference(
-                        title = if (currentDraft.source == null) "选择图片" else "重新选择图片",
-                        summary = currentDraft.source?.name ?: "点击此处选择图片",
+                        title = stringResource(if (activeDraft.source == null) Res.string.media_host_wallpaper_pick else Res.string.media_host_wallpaper_repick),
+                        summary = (activeDraft.source?.name ?: stringResource(Res.string.media_host_wallpaper_pick_hint)) + " · " + activeRaster.width + "×" + activeRaster.height,
                         enabled = !session.busy,
                         onClick = {
                             session.launch {
                                 if (MediaCapability.Files !in host.capabilities) { feedback(Res.string.media_host_native_unsupported); return@launch }
                                 host.pick(MediaAssetKind.Image)?.let {
                                     requireCurrent()
-                                    currentDraft.source = it
-                                    currentDraft.zoom = 1f
-                                    currentDraft.panX = 0f
-                                    currentDraft.panY = 0f
+                                    activeDraft.source = it
+                                    activeDraft.zoom = 1f
+                                    activeDraft.panX = 0f
+                                    activeDraft.panY = 0f
                                     dismissReview()
                                 }
                             }
                         },
                     )
                 }
-                if (currentDraft.source != null) {
-                    item { SliderPreference(title=stringResource(Res.string.media_host_zoom),value=currentDraft.zoom,valueRange=1f..4f,enabled=!session.busy,onValueChange={ currentDraft.zoom=it;session.dismissReview() }) }
-                    item { SliderPreference(title=stringResource(Res.string.media_host_pan_x),value=currentDraft.panX,valueRange=-1f..1f,enabled=!session.busy,onValueChange={ currentDraft.panX=it;session.dismissReview() }) }
-                    item { SliderPreference(title=stringResource(Res.string.media_host_pan_y),value=currentDraft.panY,valueRange=-1f..1f,enabled=!session.busy,onValueChange={ currentDraft.panY=it;session.dismissReview() }) }
+                if (activeDraft.source != null) {
+                    item { SliderPreference(title=stringResource(Res.string.media_host_zoom),value=activeDraft.zoom,valueRange=1f..4f,enabled=!session.busy,onValueChange={ activeDraft.zoom=it;session.dismissReview() }) }
+                    item { SliderPreference(title=stringResource(Res.string.media_host_pan_x),value=activeDraft.panX,valueRange=-1f..1f,enabled=!session.busy,onValueChange={ activeDraft.panX=it;session.dismissReview() }) }
+                    item { SliderPreference(title=stringResource(Res.string.media_host_pan_y),value=activeDraft.panY,valueRange=-1f..1f,enabled=!session.busy,onValueChange={ activeDraft.panY=it;session.dismissReview() }) }
                 }
             }
         }
@@ -335,22 +363,34 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
                 Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Button(
-                    onClick = {
-                        val (iw, ih) = mainImageSize
-                        alignSpeedDraftToMain(main, speed, effectiveCanvas, if (iw > 0) iw else effectiveCanvas.width, if (ih > 0) ih else effectiveCanvas.height)
-                        session.dismissReview()
-                    },
-                    enabled = main.source != null && !session.busy,
-                    modifier = Modifier.weight(1f),
-                ) { Text("一键对齐") }
+                if (mainDraft != null && speedDraft != null) {
+                    Button(
+                        onClick = {
+                            val (iw, ih) = mainImageSize
+                            alignSpeedDraftToMain(mainDraft, speedDraft, effectiveCanvas, if (iw > 0) iw else effectiveCanvas.width, if (ih > 0) ih else effectiveCanvas.height)
+                            session.dismissReview()
+                        },
+                        enabled = mainDraft.source != null && !session.busy,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("一键对齐") }
+                }
                 Button(
                     onClick = {
                         session.launch {
-                            val dimensions=checkNotNull(canvas);val title=name.trim();require(title.isNotBlank())
-                            val mainImage=checkNotNull(main.render(this,dimensions.width,dimensions.height,false));val speedImage=speed.render(this,dimensions.speed.pixelWidth,dimensions.speed.pixelHeight,false)
-                            val files=listOf(AppFeatureUploadFile("files","wallpaper-main.jpg","image/jpeg",mainImage.bytes))+listOfNotNull(speedImage?.let { AppFeatureUploadFile("files","wallpaper-speed.jpg","image/jpeg",it.bytes) })
-                            val held=uploadTicket("wallpaper_save",mapOf("wallpaperName" to title),files)
+                            val title=name.trim();require(title.length in 1..ANDROID_WALLPAPER_NAME_MAX)
+                            // 主页大图是壁纸主体，必须选择；速度卡可留空。files/types 固定按 2、1 同序。
+                            require(mainDraft?.source != null) { "WALLPAPER_MAIN_REQUIRED" }
+                            val files=mutableListOf<AppFeatureUploadFile>();val types=mutableListOf<String>()
+                            for (slot in slots) {
+                                val draft=drafts[slot.type] ?: continue
+                                if (draft.source == null) continue
+                                val raster=slotRasters.getValue(slot.type)
+                                val image=checkNotNull(draft.render(this,raster.width,raster.height,true))
+                                files += AppFeatureUploadFile("files","wallpaper-"+slot.type+".png","image/png",image.bytes)
+                                types += slot.type
+                            }
+                            require(files.isNotEmpty())
+                            val held=uploadTicket("wallpaper_save",mapOf("wallpaperName" to title,"types" to types.joinToString(",")),files)
                             offer(review,title+"\n"+writeNote,listOf(held)) {
                                 val accepted=send(held);val id=(accepted.data as? JsonPrimitive)?.content.orEmpty()
                                 if(!accepted.ok || !id.matches(Regex("[0-9]+"))) false else {
@@ -362,10 +402,10 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
                             }
                         }
                     },
-                    enabled = !session.busy && main.source != null && canvas != null && name.isNotBlank() && state.vehicle?.shared == false,
+                    enabled = !session.busy && name.trim().length in 1..ANDROID_WALLPAPER_NAME_MAX && mainDraft?.source != null && state.vehicle?.shared == false,
                     colors = ButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier.weight(1f),
-                ) { Text("提交审核") }
+                ) { Text(stringResource(Res.string.media_host_wallpaper_submit)) }
             }
         }
     }
@@ -388,6 +428,7 @@ internal fun AndroidMediaWallpaperDetailPage(wallpaperId:String,state:AppState,o
         }
     }
     val row=detail
+    val applicable=row!=null && row.text("state","auditState")=="1" && !androidMediaWallpaperRowInUse(row)
     val titleText=row?.let(::mediaName)?.ifBlank { null } ?: stringResource(Res.string.media_cw_unnamed)
     AndroidMediaFloatingPage(
         title="壁纸预览",
@@ -395,7 +436,7 @@ internal fun AndroidMediaWallpaperDetailPage(wallpaperId:String,state:AppState,o
         onBack=onBack,
         floatingToolbar={
             if(row!=null) Box(Modifier.navigationBarsPadding()) { FloatingEditToolbar(visible=true,materialEffect=true) {
-                FloatingEditToolbarItem(onClick={ onOpen("wallpaper_apply/"+wallpaperId) },icon=COUIIcons.Send,label=stringResource(Res.string.media_host_apply),enabled=!session.busy)
+                FloatingEditToolbarItem(onClick={ onOpen("wallpaper_apply/"+wallpaperId) },icon=COUIIcons.Send,label=stringResource(Res.string.media_host_apply),enabled=!session.busy && applicable)
                 FloatingEditToolbarItem(onClick={ session.launch { publishWallpaperToMarket(state,row,canvas,review) } },icon=COUIIcons.UploadCloud,label=stringResource(Res.string.media_host_publish),enabled=!session.busy && canvas!=null && state.vehicle?.shared==false && row.text("state","auditState")=="1")
                 FloatingEditToolbarItem(onClick={ session.launch {
                     val id=mediaId(row).ifBlank { wallpaperId }
@@ -419,6 +460,7 @@ internal fun AndroidMediaWallpaperDetailPage(wallpaperId:String,state:AppState,o
                 Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         Text(titleText,style=COUITheme.textStyles.bodyL,color=COUITheme.colorScheme.labelPrimary,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        if(androidMediaWallpaperRowInUse(row)) TagView(text=stringResource(Res.string.media_cw_in_use))
                         if(reason.isNotBlank()) Text(reason,style=COUITheme.textStyles.bodyS,color=COUITheme.colorScheme.labelSecondary)
                     }
                 }
@@ -472,6 +514,8 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
     val detectedGen3=meterInductiveGeneration(home,state.vehicle?.raw)==3
     val isGen3Meter=meterOverride ?: detectedGen3
     val review=stringResource(Res.string.media_host_review);val writeNote=stringResource(Res.string.media_host_write_note)
+    val themeConflict=androidMediaWallpaperThemeConflict(home)
+    val themeNote=if(themeConflict) stringResource(Res.string.media_host_wallpaper_theme_conflict) else ""
     LaunchedEffect(session,wallpaperId) {
         session.launch {
             try {
@@ -482,6 +526,7 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
     }
     DisposableEffect(session) { onDispose { session.host.cancel() } }
     val row=detail
+    val applicable=row!=null && row.text("state","auditState")=="1" && !androidMediaWallpaperRowInUse(row)
     val unnamedLabel=stringResource(Res.string.media_cw_unnamed)
     AndroidMediaFloatingPage(
         title="应用壁纸",
@@ -505,6 +550,11 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
             val mainUrl=mediaWallpaperMainUrl(row)
             val speedUrl=mediaWallpaperSpeedUrl(row)
             val titleText=mediaName(row).ifBlank { unnamedLabel }
+            if(themeConflict) item("theme_conflict") {
+                Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp)) {
+                    BasicComponent(title=stringResource(Res.string.media_host_wallpaper_theme_conflict_title),summary=themeNote)
+                }
+            }
             item("preview") {
                 Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),insideMargin=PaddingValues(0.dp)) {
                     Column(Modifier.fillMaxWidth()) {
@@ -558,7 +608,7 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
                                     session.launch {
                                         offerWallpaperNetworkSend(
                                             review,
-                                            titleText + "\n" + writeNote,
+                                            (if (themeConflict) themeNote + "\n" else "") + titleText + "\n" + writeNote,
                                             mediaId(row).ifBlank { wallpaperId },
                                         ) { st, prog, txt ->
                                             gen3State = st
@@ -572,7 +622,7 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
                             state = gen3State,
                             progress = gen3Progress,
                             style = InstallLoadStyle.Large,
-                            enabled = !session.busy && state.vehicle?.shared == false,
+                            enabled = !session.busy && applicable && state.vehicle?.shared == false,
                         )
                     }
                 }
@@ -635,7 +685,7 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
                             state = effectiveState,
                             progress = effectiveProgress,
                             style = InstallLoadStyle.Large,
-                            enabled = !session.busy,
+                            enabled = !session.busy && applicable,
                         )
                     }
                 }
@@ -670,10 +720,10 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
                         if (manual) "开始下发" else "连接并下发",
                         {
                             session.launch {
-                                offerWallpaperSend(review, titleText + "\n" + writeNote, checkNotNull(preparedSpec), mediaId(row).ifBlank { wallpaperId }, manual)
+                                offerWallpaperSend(review, (if (themeConflict) themeNote + "\n" else "") + titleText + "\n" + writeNote, checkNotNull(preparedSpec), mediaId(row).ifBlank { wallpaperId }, manual)
                             }
                         },
-                        enabled = !session.busy && preparedSpec != null,
+                        enabled = !session.busy && applicable && preparedSpec != null,
                     )
                 }
             }

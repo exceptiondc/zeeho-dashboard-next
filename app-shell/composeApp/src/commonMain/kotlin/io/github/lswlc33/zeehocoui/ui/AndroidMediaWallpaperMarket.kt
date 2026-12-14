@@ -264,9 +264,10 @@ internal suspend fun AndroidMediaSession.uploadMarketWallpaperToMine(state:AppSt
     if(MediaCapability.WallpaperRendering !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return }
     val id=mediaId(row);val size=checkNotNull(canvas);val cloud=checkNotNull(publicCloud);val token=marketToken()
     val bundle=cloud.json("/wallpapers/"+id+"/bundle?download=1",marketToken=token).jsonObject
-    val (main,speed)=mediaMarketImages(this,bundle,size,false)
-    val files=listOf(AppFeatureUploadFile("files","wallpaper-main.jpg","image/jpeg",main.bytes))+listOfNotNull(speed?.let { AppFeatureUploadFile("files","wallpaper-speed.jpg","image/jpeg",it.bytes) })
-    val held=uploadTicket("wallpaper_save",mapOf("wallpaperName" to mediaName(row).take(30)),files)
+    val (main,speed)=mediaMarketImages(this,bundle,size,true)
+    val files=listOf(AppFeatureUploadFile("files","wallpaper-2.png","image/png",main.bytes))+listOfNotNull(speed?.let { AppFeatureUploadFile("files","wallpaper-1.png","image/png",it.bytes) })
+    val types=if(speed==null) "2" else "2,1"
+    val held=uploadTicket("wallpaper_save",mapOf("wallpaperName" to mediaName(row).trim().take(ANDROID_WALLPAPER_NAME_MAX),"types" to types),files)
     offer(review,mediaName(row)+"\n"+note,listOf(held)) {
         val saved=send(held);val official=(saved.data as? JsonPrimitive)?.content.orEmpty()
         if(!saved.ok || !official.matches(Regex("[0-9]+"))) false else {

@@ -103,7 +103,7 @@ private typealias WallFrame = WallpaperIdentity
 private data class WallAction(
     val kind: String, val frame: WallFrame, val row: WallRow? = null,
 )
-private data class WallPage(val rows: List<WallRow>, val complete: Boolean)
+private data class WallPage(val rows: List<WallRow>, val complete: Boolean, val using: Boolean? = null)
 
 /** Upload, review and application are separate explicit actions, all bound to the captured owner. */
 @Composable
@@ -170,11 +170,12 @@ private fun CouiWallpaperPageContent(
         val captured = captureWallpaperIdentity(state, session) ?: return@LaunchedEffect
         if (wallCurrent(repository, captured)) frame = captured
     }
-    fun localRows(list: List<WallRow>, cloud: Boolean = false): List<WallRow> {
+    fun localRows(list: List<WallRow>, cloud: Boolean = false, cloudUsing: Boolean? = null): List<WallRow> {
         val session = nativeSession ?: return list
         if (cloud) CouiWallpaperReceipt.reconcile(session, list.filter { it.inUse }.map { it.id }.toSet())
-        val id = CouiWallpaperReceipt.using(session) ?: return list
-        return list.map { it.copy(inUse = it.id == id) }
+        val effective = if (cloudUsing == false) list.map { it.copy(inUse = false) } else list
+        val id = CouiWallpaperReceipt.using(session) ?: return effective
+        return effective.map { it.copy(inUse = it.id == id) }
     }
     LaunchedEffect(frame, refresh, state.demo) {
         if (state.vehicle == null) return@LaunchedEffect
@@ -185,7 +186,7 @@ private fun CouiWallpaperPageContent(
             val reply = repository.call("wallpaper_page", mapOf("pageNum" to "1", "pageSize" to "50"))
             if (!state.demo && (captured == null || !wallCurrent(repository, captured))) return@LaunchedEffect
             val page = if (reply.ok) wallPage(reply.data) else null
-            if (page == null) feedback = R.string.cw_error else rows = localRows(page.rows, cloud = true)
+            if (page == null) feedback = R.string.cw_error else rows = localRows(page.rows, cloud = true, cloudUsing = page.using)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { feedback = R.string.cw_error }
         finally { loading = false }
@@ -222,13 +223,13 @@ private fun CouiWallpaperPageContent(
                     checkCurrent()
                     val page = if (reply.ok) wallPage(reply.data) else null
                     if (page != null && page.complete && page.rows.none { it.id == item.id }) CouiWallpaperReceipt.deleted(captured.session, item.id)
-                    if (page != null) rows = localRows(page.rows, cloud = true)
+                    if (page != null) rows = localRows(page.rows, cloud = true, cloudUsing = page.using)
                     feedback = if (page != null && page.complete && page.rows.none { it.id == item.id }) R.string.cw_deleted else R.string.cw_delete_unconfirmed
                     selected = null
                 }
                 "restore" -> {
-                    // 原版恢复默认就是同一条 wallpaper_use，wallpaperId 传字符串 "0"。
-                    val sent = repository.call("wallpaper_use", body = JSONObject().put("wallpaperId", "0").put("vinNo", captured.vin), isCurrent = { wallpaperCloudWritable(repository.state.value, captured) })
+                    // 原版恢复默认就是同一条 wallpaper_use，wallpaperId 是官方 Long 字段，传数字 0。
+                    val sent = repository.call("wallpaper_use", body = JSONObject().put("wallpaperId", 0L).put("vinNo", captured.vin), isCurrent = { wallpaperCloudWritable(repository.state.value, captured) })
                     checkCurrent()
                     feedback = if (wallpaperMutationAccepted(sent)) R.string.cw_restore_sent else R.string.cw_progress_unknown
                     if (wallpaperMutationAccepted(sent)) { CouiWallpaperReceipt.clear(captured.session); refresh++ }
@@ -652,17 +653,22 @@ private fun wallId(raw: JSONObject): String = (raw.opt("id") ?: raw.opt("wallpap
 private fun wallPage(data: Any?): WallPage? {
     val root = data as? JSONObject
     val array = if (data is JSONArray) data else root?.optJSONArray("list") ?: root?.optJSONArray("records") ?: root?.optJSONArray("rows") ?: return null
+    fun flag(value: Any?): Boolean? = when (value) {
+        is Boolean -> value
+        is Number -> when (value.toDouble()) { 1.0 -> true; 0.0 -> false; else -> null }
+        is String -> when (value.trim().lowercase()) { "1", "true" -> true; "0", "false" -> false; else -> null }
+        else -> null
+    }
+    val using = flag(root?.opt("isUsingWallpaper"))
     val result = (0 until array.length()).mapNotNull(array::optJSONObject).mapNotNull { raw ->
         wallId(raw).takeIf(String::isNotEmpty)?.let { id ->
-            val inUse = listOf("useState", "isUse", "using", "inUse").any { key ->
-                val v = raw.opt(key)
-                when (v) { is Boolean -> v; is Number -> v.toDouble() == 1.0; is String -> v.lowercase() in setOf("1", "true") ; else -> false }
-            }
+            // 官方逐项字段是 useState（1=当前使用）；旧布尔字段仅作兼容回退。
+            val inUse = flag(raw.opt("useState")) == true || listOf("isUse", "using", "inUse", "usingFlag", "useFlag").any { flag(raw.opt(it)) == true }
             WallRow(id, raw.optString("wallpaperName").ifBlank { raw.optString("name") }, raw, inUse, wallThumb(raw))
         }
     }.distinctBy(WallRow::id)
     val total = root?.optInt("total", -1) ?: -1
-    return WallPage(result, if (total >= 0) total <= array.length() else array.length() < 50)
+    return WallPage(result, if (total >= 0) total <= array.length() else array.length() < 50, using)
 }
 private fun wallDetail(data: Any?): JSONObject? = (data as? JSONObject)?.let { it.optJSONObject("wallpaper") ?: it.optJSONObject("detail") ?: it }
 private fun wallAudit(raw: JSONObject): Int? {

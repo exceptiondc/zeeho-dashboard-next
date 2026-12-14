@@ -114,7 +114,7 @@ public object AppFeatureEndpoints {
         e("wallpaper_use", "/v1.0/app/cfmotoserverapp/vehicle/wallpaper/useWallpaper", "POST"),
         e("wallpaper_progress", "/v1.0/app/cfmotoserverapp/vehicle/wallpaper/useWallpaperProgress/{recordId}"),
         e("wallpaper_delete", "/v1.0/app/cfmotoserverapp/vehicle/wallpaper/deleteWallpaperV2/{wallpaperId}", "DELETE"),
-        e("wallpaper_save", "/v1.0/app/cfmotoserverapp/vehicle/wallpaper/save", "POST"),
+        e("wallpaper_save", "/v1.0/app/cfmotoserverapp/vehicle/wallpaper/save", "POST", query = mapOf("vinNo" to "{vin}", "wallpaperName" to "{wallpaperName}")),
         e("theme_list", "/v1.0/app/cfmotoserverapp/vehicleTheme/list", query = mapOf("vinNo" to "{vin}")),
         e("ota_check_version", "/v1.0/app/cfmotoserverapp/checkVersion", query = mapOf("targetVersion" to "0", "vinNo" to "{vin}")),
         e("ota_info", "/v1.0/app/cfmotoserverapp/ota/mmi/info/v2", query = mapOf("vinNo" to "{vin}")),

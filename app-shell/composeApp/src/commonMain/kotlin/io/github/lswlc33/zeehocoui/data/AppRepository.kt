@@ -273,7 +273,10 @@ public class AppRepository(
             val f = featureFrameLocked(identity, endpoint, true)
             val multipart = appFeaturePrepareMultipart(endpoint.id, fields, files, f.vehicle!!.vin)
             try {
-                val params = if (endpoint.id == "wallpaper_save") mapOf("vinNo" to f.vehicle!!.vin) else emptyMap()
+                val params = if (endpoint.id == "wallpaper_save") mapOf(
+                    "vinNo" to f.vehicle!!.vin,
+                    "wallpaperName" to multipart.fields.getValue("wallpaperName"),
+                ) else emptyMap()
                 val spec = appFeatureRequestSpec(endpoint, params, null, state.value, platform.nowMillis())
                 prepareFeatureLocked(identity, endpoint, f, spec, multipart)
             } catch (failure: Exception) { multipart.files.forEach { it.bytes.fill(0) }; throw failure }

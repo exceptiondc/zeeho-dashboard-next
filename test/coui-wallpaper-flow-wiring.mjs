@@ -44,7 +44,8 @@ verify(cloud, /pending !== review \|\| busy[\s\S]*current\(\) && review\.matches
 verify(cloud, /alive\.get\(\) && wallpaperCloudWritable\(state, frame\) && couiWallpaperCanvas\(state\) == canvas/, 'Closing, ownership changes and canvas changes invalidate the operation');
 verify(cloud, /if \(result\.unknown\) \{ message = R\.string\.cw_upload_unknown; return@launch \}/, 'Unknown is not a successful upload or an automatic retry');
 verify(cloud, /onDismissRequest = \{ pending = null \}[\s\S]*negative = DialogButtonBarAction[^\n]*\{ pending = null \}[\s\S]*positive = DialogButtonBarAction[\s\S]*if \(review != null\) confirm\(review\)/, 'Dismiss and Cancel only clear the review; only the positive action confirms');
-verify(upload, /Content-Type: image\/jpeg[\s\S]*file\(main, MAIN_TYPE\)[\s\S]*if \(speed != null\) file\(speed, SPEED_TYPE\)/, 'Official multipart uses JPEG and preserves the original layer ordering');
+verify(upload, /Content-Disposition: form-data; name=\\"files\\"[\s\S]*Content-Type: \$\{mime\(image\.fileName\)\}/, 'Official multipart selects MIME from the image extension');
+verify(upload, /file\(main\)[\s\S]*if \(speed != null\) file\(speed\)[\s\S]*typePart\(MAIN_TYPE\)[\s\S]*if \(speed != null\) typePart\(SPEED_TYPE\)/, 'Official multipart preserves files then ordered text/plain types');
 verify(cloud, /!result\.accepted[\s\S]*repository\.call\("wallpaper_detail"[\s\S]*isCurrent = ::valid\)[\s\S]*if \(!valid\(\)\) return@launch[\s\S]*wallpaperUploadAudit\(data, result\.wallpaperId\)/, 'Only an accepted upload can start review; an unverified read never becomes approval');
 assert.equal((cloud.match(/CouiWallpaperUpload\.upload\(/g) ?? []).length, 1); checks++;
 verify(experimental, /main\.uri == null \|\| main\.image != null[\s\S]*speed\.uri == null \|\| speed\.image != null/, 'Never prepare a partial package while a selected layer is pending or failed');

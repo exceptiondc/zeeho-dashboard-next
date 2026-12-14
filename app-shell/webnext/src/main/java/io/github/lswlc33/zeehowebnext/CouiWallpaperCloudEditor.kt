@@ -165,7 +165,7 @@ internal fun CouiWallpaperCloudEditor(
     WallpaperCloudEditorLayout(
         canvas = canvas, main = main, speed = speed, name = name, enabled = enabled, busy = busy, message = message,
         submitEnabled = enabled && snapshot() != null && attempted != key(),
-        onNameChange = { name = it.take(80) },
+        onNameChange = { name = it.take(15) },
         onChooseMain = { if (editable()) framing = WallpaperLayer.MAIN },
         onChooseSpeed = { if (editable()) framing = WallpaperLayer.SPEED },
         onSubmit = { if (editable() && attempted != key()) pending = snapshot() }, onBack = back, modifier = modifier,
@@ -224,7 +224,7 @@ internal fun WallpaperCloudEditorLayout(
                     item { BasicComponent(summary = stringResource(R.string.cw_area_hint)) }
                     item {
                         Box(Modifier.fillMaxWidth().onGloballyPositioned { nameBounds = it.boundsInRoot() }) {
-                            InputPreference(value = name, onValueChange = onNameChange, title = stringResource(R.string.cw_name), maxCount = 80, enabled = enabled)
+                            InputPreference(value = name, onValueChange = onNameChange, title = stringResource(R.string.cw_name), maxCount = 15, enabled = enabled)
                         }
                     }
                 } }

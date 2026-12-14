@@ -1,5 +1,13 @@
 package io.github.lswlc33.zeehocoui.data
 
+/** Official upload MIME selection by file extension (png, jpeg, webp, otherwise the image wildcard). */
+internal fun wallpaperUploadMime(fileName: String): String = when {
+    fileName.endsWith(".png", ignoreCase = true) -> "image/png"
+    fileName.endsWith(".jpg", ignoreCase = true) || fileName.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
+    fileName.endsWith(".webp", ignoreCase = true) -> "image/webp"
+    else -> "image/*"
+}
+
 /** Immutable copies are retained only by an in-memory confirmation ticket. Never a retry queue. */
 internal fun appFeaturePrepareMultipart(
     endpointId: String, fields: Map<String, String>, files: List<AppFeatureUploadFile>, vin: String,
@@ -15,11 +23,14 @@ internal fun appFeaturePrepareMultipart(
             linkedMapOf("vinNo" to vin, "name" to fields.getValue("name").trim())
         }
         "wallpaper_save" -> {
-            if (fields.keys.any { it !in setOf("vinNo", "wallpaperName", "types") } || fields["wallpaperName"]?.trim()?.length !in 1..20 ||
-                files.any { it.fieldName != "files" || it.mime != "image/jpeg" || !Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,100}").matches(it.fileName) })
+            val name = fields["wallpaperName"]?.trim()?.takeIf { it.length in 1..15 } ?: fail("FEATURE_UPLOAD_FIELDS")
+            val types = fields["types"]?.split(',')?.map { it.trim() } ?: fail("FEATURE_UPLOAD_FIELDS")
+            if (fields.keys.any { it !in setOf("vinNo", "wallpaperName", "types") } ||
+                types.size != files.size || types.any { it !in setOf("2", "1") } || types.distinct().size != types.size ||
+                files.any { it.fieldName != "files" || it.mime != wallpaperUploadMime(it.fileName) || !Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,100}").matches(it.fileName) })
                 fail("FEATURE_UPLOAD_FIELDS")
-            if (fields["types"] != null && fields["types"] != (if (files.size == 1) "2" else "2,1")) fail("FEATURE_UPLOAD_FIELDS")
-            linkedMapOf("wallpaperName" to fields.getValue("wallpaperName").trim())
+            // vinNo/wallpaperName travel in the official query string; types become ordered text/plain parts.
+            linkedMapOf("wallpaperName" to name, "types" to types.joinToString(","))
         }
         else -> fail("FEATURE_UPLOAD_UNSUPPORTED")
     }
@@ -39,8 +50,8 @@ internal fun appFeatureMultipartBody(id: String, multipart: AppFeatureMultipart,
             "Content-Transfer-Encoding: binary\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: "+bytes.size+"\r\n\r\n")
         chunks += bytes; text("\r\n")
     }
-    fun wallpaperField(key: String, value: String) {
-        text("--$boundary\r\nContent-Disposition: form-data; name=\"$key\"\r\n\r\n$value\r\n")
+    fun typeField(value: String) {
+        text("--$boundary\r\nContent-Disposition: form-data; name=\"types\"\r\nContent-Type: text/plain\r\n\r\n$value\r\n")
     }
     when (id) {
         "custom_audio_add" -> {
@@ -52,12 +63,11 @@ internal fun appFeatureMultipartBody(id: String, multipart: AppFeatureMultipart,
             audioField("name", multipart.fields.getValue("name"))
         }
         "wallpaper_save" -> {
-            wallpaperField("wallpaperName", multipart.fields.getValue("wallpaperName"))
-            for ((index, file) in multipart.files.withIndex()) {
-                text("--$boundary\r\nContent-Disposition: form-data; name=\"files\"; filename=\""+file.fileName+"\"\r\nContent-Type: image/jpeg\r\n\r\n")
+            for (file in multipart.files) {
+                text("--$boundary\r\nContent-Disposition: form-data; name=\"files\"; filename=\""+file.fileName+"\"\r\nContent-Type: "+file.mime+"\r\n\r\n")
                 chunks += file.bytes; text("\r\n")
-                wallpaperField("types", if (index == 0) "2" else "1")
             }
+            for (type in multipart.fields.getValue("types").split(',')) typeField(type)
         }
         else -> fail("FEATURE_UPLOAD_UNSUPPORTED")
     }

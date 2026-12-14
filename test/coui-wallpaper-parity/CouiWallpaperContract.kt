@@ -82,6 +82,7 @@ fun main() = runBlocking {
     verify(sync(), "serial report succeeds")
     verify(repo.writes.map { it.first } == listOf("wallpaper_use", "wallpaper_bt_report"), "use then report only")
     verify(repo.writes[0].second.optString("vinNo") == "TESTVIN", "captured VIN")
+    verify(repo.writes[0].second.opt("wallpaperId") is Number && repo.writes[0].second.optLong("wallpaperId") == 123L, "numeric use id")
     verify(repo.writes[1].second.optString("jobId") == "job-1" && repo.writes[1].second.opt("success") == true, "report body exact")
     for (data in listOf<Any?>(false, JSONObject(), JSONObject().put("jobId", "../bad"))) {
         reset(); repo.replies += CouiReply(ok = true, data = data)

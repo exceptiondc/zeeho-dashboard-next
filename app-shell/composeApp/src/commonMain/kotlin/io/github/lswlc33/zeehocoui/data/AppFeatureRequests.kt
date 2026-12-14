@@ -104,12 +104,21 @@ internal fun appFeatureValidateWrite(id: String, body: JsonObject?, state: AppSt
         }
         "wallpaper_use" -> {
             val row = required()
-            if (string(row, "vinNo") != vin || !token(string(row, "wallpaperId"))) fail("FEATURE_BODY_INVALID")
+            val id = row["wallpaperId"] as? JsonPrimitive ?: fail("FEATURE_BODY_INVALID")
+            val value = id.content
+            if (row.keys != setOf("vinNo", "wallpaperId") || string(row, "vinNo") != vin || id.isString ||
+                !Regex("[0-9]{1,19}").matches(value) || value.toLongOrNull() == null) fail("FEATURE_BODY_INVALID")
         }
         "wallpaper_bt_report" -> {
             val row = required()
             val success = row["success"] as? JsonPrimitive ?: fail("FEATURE_BODY_INVALID")
-            if (!token(string(row, "jobId")) || success.isString || success.booleanOrNull == null) fail("FEATURE_BODY_INVALID")
+            if (row.keys.any { it !in setOf("jobId", "success", "reason") } || !token(string(row, "jobId")) ||
+                success.isString || success.booleanOrNull == null) fail("FEATURE_BODY_INVALID")
+            row["reason"]?.let { reason ->
+                val text = reason as? JsonPrimitive ?: fail("FEATURE_BODY_INVALID")
+                if (!text.isString || text.content.length > 256 || text.content.any { it.code < 32 || it.code == 127 })
+                    fail("FEATURE_BODY_INVALID")
+            }
         }
         "custom_audio_delete" -> {
             val row = required()

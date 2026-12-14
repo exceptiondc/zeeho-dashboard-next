@@ -1292,11 +1292,23 @@ class CouiRepository internal constructor(context: Context, private val api: Cou
                 "wallpaper_use", "car_share_save", "nfc_rename" -> {
                     require(body.optString("vinNo") == vin)
                     when (id) {
+                        "wallpaper_use" -> {
+                            val wallpaperId = body.opt("wallpaperId")
+                            require(wallpaperId is Number && body.keys().asSequence().toSet() == setOf("vinNo", "wallpaperId") &&
+                                wallpaperId.toString().matches(Regex("[0-9]{1,19}")) && wallpaperId.toString().toLongOrNull() != null)
+                        }
                         "car_share_save" -> require(body.optString("sharePhone").matches(Regex("[0-9]{11}")) && body.optString("shareType") == "permanent")
                         "nfc_rename" -> require(body.optString("nfcId").isNotBlank() && body.optString("nfcName").trim().length in 1..20)
                     }
                 }
-                "wallpaper_bt_report" -> require(body.optString("jobId").matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")) && body.opt("success") is Boolean)
+                "wallpaper_bt_report" -> {
+                    require(body.optString("jobId").matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")) && body.opt("success") is Boolean)
+                    require(body.keys().asSequence().all { it in setOf("jobId", "success", "reason") })
+                    if (body.has("reason") && body.opt("reason") != JSONObject.NULL) {
+                        val reason = body.opt("reason")
+                        require(reason is String && reason.length <= 256 && reason.none { it.code < 32 || it.code == 127 })
+                    }
+                }
                 "net_unlock" -> require(body.optString("vinNo") == vin && body.opt("lockFlag") is Number)
                 "car_cmd" -> require(JSONObject(body.getString("param")).getString("vinNo") == vin)
             }

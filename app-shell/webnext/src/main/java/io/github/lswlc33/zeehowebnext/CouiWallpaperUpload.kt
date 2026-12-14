@@ -160,7 +160,7 @@ internal object CouiWallpaperUpload {
         suspendCancellableCoroutine { continuation ->
             require(vin.matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}"))) { "INVALID_VIN" }
             require(CouiCredentials.validToken(CouiCredentials.cleanToken(token))) { "INVALID_TOKEN" }
-            require(name.isNotBlank() && name.length <= 80 && name.none { it.code < 32 }) { "INVALID_NAME" }
+            require(name.isNotBlank() && name.length <= 15 && name.none { it.code < 32 }) { "INVALID_NAME" }
             require(main.width == canvas.width && main.height == canvas.height) { "INVALID_MAIN_IMAGE" }
             require(speed == null || speed.width == canvas.speed.pixelWidth && speed.height == canvas.speed.pixelHeight) { "INVALID_SPEED_IMAGE" }
             val connectionRef = AtomicReference<HttpURLConnection?>(null)
@@ -195,7 +195,7 @@ internal object CouiWallpaperUpload {
         connectionRef: AtomicReference<HttpURLConnection?>,
         isCurrent: () -> Boolean,
     ): Outcome {
-        val query = linkedMapOf("vinNo" to vin)
+        val query = linkedMapOf("vinNo" to vin, "wallpaperName" to name)
         val encodedQuery = query.entries.sortedBy { it.key }.joinToString("&") { "${android.net.Uri.encode(it.key)}=${android.net.Uri.encode(it.value)}" }
         val boundary = "----CouiWall${UUID.randomUUID().toString().replace("-", "")}"
         val body = multipart(boundary, name, main, speed)
@@ -250,17 +250,24 @@ internal object CouiWallpaperUpload {
 
     private fun multipart(boundary: String, name: String, main: Image, speed: Image?): ByteArray {
         val out = ByteArrayOutputStream()
-        fun field(field: String, value: String) {
-            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$field\"\r\n\r\n$value\r\n".toByteArray(StandardCharsets.UTF_8))
+        fun typePart(type: String) {
+            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"types\"\r\nContent-Type: text/plain\r\n\r\n$type\r\n".toByteArray(StandardCharsets.UTF_8))
         }
-        fun file(image: Image, type: String) {
-            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"files\"; filename=\"${image.fileName}\"\r\nContent-Type: image/jpeg\r\n\r\n".toByteArray(StandardCharsets.UTF_8))
+        fun mime(fileName: String): String = when {
+            fileName.endsWith(".png", ignoreCase = true) -> "image/png"
+            fileName.endsWith(".jpg", ignoreCase = true) || fileName.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
+            fileName.endsWith(".webp", ignoreCase = true) -> "image/webp"
+            else -> "image/*"
+        }
+        fun file(image: Image) {
+            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"files\"; filename=\"${image.fileName}\"\r\nContent-Type: ${mime(image.fileName)}\r\n\r\n".toByteArray(StandardCharsets.UTF_8))
             out.write(image.bytes); out.write("\r\n".toByteArray(StandardCharsets.UTF_8))
-            field("types", type)
         }
-        field("wallpaperName", name)
-        file(main, MAIN_TYPE)
-        if (speed != null) file(speed, SPEED_TYPE)
+        // Official order: all files first, then ordered text/plain types; the name travels in the query.
+        file(main)
+        if (speed != null) file(speed)
+        typePart(MAIN_TYPE)
+        if (speed != null) typePart(SPEED_TYPE)
         out.write("--$boundary--\r\n".toByteArray(StandardCharsets.UTF_8))
         return out.toByteArray()
     }
