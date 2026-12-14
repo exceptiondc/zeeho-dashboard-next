@@ -404,8 +404,13 @@ fileprivate final class IosLocationKeepAliveManager: NSObject, CLLocationManager
         }
         UserDefaults.standard.set(newMode.rawValue, forKey: modeKey)
         lock.unlock()
-        let reconcile = { [weak self] in self?.reconcileOnMain(requestPermission: requestPermission) }
-        if Thread.isMainThread { reconcile() } else { DispatchQueue.main.async(execute: reconcile) }
+        if Thread.isMainThread {
+            reconcileOnMain(requestPermission: requestPermission)
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.reconcileOnMain(requestPermission: requestPermission)
+            }
+        }
     }
 
     func updateChargingState(_ charging: Bool) {
