@@ -317,7 +317,7 @@ public class IosMediaHostPort(
 
     override fun stopPreview() {
         previewPlayer?.let { player ->
-            runCatching { if (player.isPlaying) player.stop() }
+            runCatching { if (player.isPlaying()) player.stop() }
             player.delegate = null
         }
         previewPlayer = null
