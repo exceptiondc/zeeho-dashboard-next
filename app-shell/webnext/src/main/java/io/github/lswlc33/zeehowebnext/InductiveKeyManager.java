@@ -85,8 +85,9 @@ final class InductiveKeyManager implements AutoCloseable {
     static boolean userTransportBusy() { return USER_LEASE.get(); }
     static void releaseUserTransport() { USER_LEASE.set(false); }
     private static final int DASH_RESULT = 0xf3;
-    // HandlerStatus 应答：DecoderData.HandlerStatus=-14，按无符号字节即 0xf2。静态未实捕。
-    private static final int HANDLER_STATUS = 0xf2;
+    // 114 openVirtual 的回执：官方收包侧按 Meter.DefaultResult{result:bool} 解析
+    // （DecoderData.HandlerStatus=-14，按无符号字节即 0xf2；APK 日志文本仍写 HandlerStatus）。
+    private static final int DEFAULT_RESULT = 0xf2;
     private final Context context;
     private final NativeStore.Session session;
     private final Handler actor;
@@ -471,7 +472,7 @@ final class InductiveKeyManager implements AutoCloseable {
                     // 连被 early-return 丢掉的帧（如无主 F2）也能在窗口里看到原样。
                     debugObserve(frame);
                     try {
-                        if (frame.command == HANDLER_STATUS && dashAckUnowned) {
+                        if (frame.command == DEFAULT_RESULT && dashAckUnowned) {
                             event("unexpected_frame", json("ctrl", frame.command, "reason", "ack_unowned"));
                             return;
                         }
@@ -1120,7 +1121,7 @@ final class InductiveKeyManager implements AutoCloseable {
         } catch (IllegalArgumentException invalid) { busy = false; state = "ready"; fail("dash_payload_invalid"); return; }
         // 先置位：车可能不回 ACK 就开始推 F3，那些帧不能因为“还没确认”被丢掉。
         dashRequested = true; dashConfirmed = false;
-        request(ticket, InductiveKeyCodec.VIRTUAL, payload, HANDLER_STATUS, 6_000L, ack -> {
+        request(ticket, InductiveKeyCodec.VIRTUAL, payload, DEFAULT_RESULT, 6_000L, ack -> {
             if (!dashAckOk(ack)) { dashUnconfirmed(InductiveKeyCodec.VIRTUAL, "ack_invalid"); return; }
             dashConfirmed = true; busy = false; state = "ready";
             event("dash_started", json("operationId", ticket, "ctrl", InductiveKeyCodec.VIRTUAL,
@@ -1157,7 +1158,7 @@ final class InductiveKeyManager implements AutoCloseable {
         byte[] payload;
         try { payload = InductiveKeyCodec.intField(1, 0); }
         catch (IllegalArgumentException invalid) { busy = false; state = "ready"; publish(); return; }
-        request(ticket, InductiveKeyCodec.VIRTUAL, payload, HANDLER_STATUS, 6_000L, ack -> {
+        request(ticket, InductiveKeyCodec.VIRTUAL, payload, DEFAULT_RESULT, 6_000L, ack -> {
             // 防御性兜底：当前协议不能把 F2 归属到关闭请求，正常由入口闸门拒收。
             dashUnconfirmed(InductiveKeyCodec.VIRTUAL, "ack_unowned");
         }, true);
@@ -1176,13 +1177,13 @@ final class InductiveKeyManager implements AutoCloseable {
         drainDashStop(); publish();
     }
 
-    /** 空 ACK 或 HandlerStatus 里明确的 control_on 才算应答；不把任意字节当成功。 */
+    /** 空 ACK 或 DefaultResult 里明确的 result 才算应答；不把任意字节当成功。 */
     private static boolean dashAckOk(InductiveKeyCodec.Frame ack) {
         if (ack.payload.length == 0) return true;
         Map<Integer, InductiveKeyCodec.Value> values;
         try { values = InductiveKeyCodec.protobuf(ack.payload); }
         catch (IllegalArgumentException invalid) { return false; }
-        // HandlerStatus.control_on 是 bool(field1)；只接受 0/1，其他值说明不是该消息。
+        // DefaultResult.result 是 bool(field1)；proto 字段号与 HandlerStatus.control_on 相同，只接受 0/1，其他值说明不是该消息。
         long control = InductiveKeyCodec.number(values, 1, -1);
         return control == 0 || control == 1;
     }
@@ -1224,7 +1225,7 @@ final class InductiveKeyManager implements AutoCloseable {
 
     /**
      * @param softTimeout 超时只清掉本轮等待、不再拆链路。专给 114 用：openVirtual 从未实捕，
-     *                    车端可能根本不回 HandlerStatus，若按硬超时 {@code fail()} 处理会把
+     *                    车端可能根本不回 DefaultResult，若按硬超时 {@code fail()} 处理会把
      *                    已经认证好的连接一起打断，用户要重连才能再试，代价与证据强度不相称。
      */
     private void request(long ticket, int command, byte[] payload, int expected, long timeout,

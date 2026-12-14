@@ -541,7 +541,7 @@ final class BtDebugCommands {
             CHARGE_PRESETS,
             BtDebugCommands::checkChargePower),
         send(InductiveKeyCodec.VIRTUAL, "open_virtual", "孪生仪表开关", "HandlerStatus{control_on,deviceType}",
-            Risk.CAUTION, InductiveKeyCodec.HANDLER_STATUS, 6_000, null,
+            Risk.CAUTION, InductiveKeyCodec.DEFAULT_RESULT, 6_000, null,
             fields(
                 // 初值 1 与 Manager.startDash 实发字节 0801 一致（deviceType=0 是 proto3 默认值被省略）。
                 flag(1, "control_on", "开启孪生仪表", true),

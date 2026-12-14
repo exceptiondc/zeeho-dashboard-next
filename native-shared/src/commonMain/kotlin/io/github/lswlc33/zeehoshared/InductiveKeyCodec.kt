@@ -1,6 +1,10 @@
 package io.github.lswlc33.zeehoshared
 
-/** 实捕 BLE1 小帧：AB CD / command / uint16le length / payload / sum8 / CF。不是 CRC 帧。 */
+/**
+ * BLE1 小控制帧：AB CD / control / uint16le length / payload / sum8 / CF。不是 CRC 帧。
+ * 校验和按官方 TBoxCrcFrame.calculateCrc()：control + 长度低字节 + 长度高字节 + payload 逐字节累加（无 seq）。
+ * 实捕帧长度都 < 256；高长度字节参与校验由官方源码确认，本实现支持到 MAX_PAYLOAD。
+ */
 internal object InductiveKeyCodec {
     const val MAX_PAYLOAD = 240
     const val MAX_BUFFER = 2048
@@ -20,13 +24,15 @@ internal object InductiveKeyCodec {
 
     fun checksum(command: Int, payload: ByteArray): Int {
         require(command in 0..255 && payload.size <= MAX_PAYLOAD) { "frame_size" }
-        return (command + payload.size + payload.sumOf { it.toInt() and 255 }) and 255
+        val length = payload.size
+        // 官方 TBoxCrcFrame：control + 长度 LE16 的两个字节 + payload，逐字节累加。
+        return (command + (length and 255) + ((length shr 8) and 255) + payload.sumOf { it.toInt() and 255 }) and 255
     }
     fun frame(command: Int, payload: ByteArray): ByteArray {
         val check = checksum(command, payload)
         return ByteArray(payload.size + 7).also {
             it[0] = 0xab.toByte(); it[1] = 0xcd.toByte(); it[2] = command.toByte()
-            it[3] = payload.size.toByte(); it[4] = 0
+            it[3] = (payload.size and 255).toByte(); it[4] = ((payload.size shr 8) and 255).toByte()
             payload.copyInto(it, 5)
             it[it.lastIndex - 1] = check.toByte(); it[it.lastIndex] = 0xcf.toByte()
         }

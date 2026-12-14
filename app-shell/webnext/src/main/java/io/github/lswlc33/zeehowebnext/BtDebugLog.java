@@ -529,7 +529,8 @@ final class BtDebugLog {
 
     static {
         message(InductiveKeyCodec.VIRTUAL, "HandlerStatus", "control_on:bool", "deviceType:uint");
-        message(InductiveKeyCodec.HANDLER_STATUS, "HandlerStatus", "control_on:bool", "deviceType:uint");
+        // 收包侧 0xF2 是官方 Meter.DefaultResult{result:bool}（APK 日志文本才写 HandlerStatus）。
+        message(InductiveKeyCodec.DEFAULT_RESULT, "DefaultResult", "result:bool");
         message(InductiveKeyCodec.CHANGE_MODE, "DrivingMode", "driving_mode:uint");
         // 118 的 RIDE_MODE 类目码 F6：2026-11-13 实机确认是 0.6 Hz 周期流，载荷与 DrivingMode 同形。
         // 不登记这一条，导出里 F6 会退化成"未知消息 { field1=1 }"，读的人就分不清它和真未知码。

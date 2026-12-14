@@ -35,13 +35,16 @@ final class InductiveKeyCodec {
     // 车→App 方向的行码。90/92 的应答走 91/93（独立 opcode），其余控制族满足 ctrl|0x80。
     // DASH_RESULT 与 Manager/Telemetry 里的同名私有常量是同一个 0xF3，这里只做调试台共用的一份。
     static final int DASH_RESULT = 0xf3;
-    static final int HANDLER_STATUS = 0xf2;
+    // 0xF2：官方收包侧按 Meter.DefaultResult{result:bool} 解析（DecoderData.HandlerStatus=-14），
+    // 是 114 openVirtual 的回执；官方 APK 日志文本仍沿用 HandlerStatus 这个叫法。
+    static final int DEFAULT_RESULT = 0xf2;
     // 118 changeMode 的 RIDE_MODE 类目码。2026-11-13 实机确认它是 0.6 Hz **周期流**而不是一次性应答
     // （13 条 / 20.3 s / 周期 1.666 s，与 FD 同频不同相），所以单独给它一个常量：
     // 既能让调试台给入站帧起名字，也不必让 118 继续用 expectAck 建模。
     static final int RIDE_MODE = 0xf6;
     static final int BIND_ACK = 0xf7, BROADCAST_ACK = 0xf8, PERIOD_ACK = 0xfc, PAIR_QUERY_ACK = 0xff;
-    // 现有真帧长度均小于 256，尚未证实高长度字节参与校验的方式。只支持这批小控制帧。
+    // 校验和按官方 TBoxCrcFrame 计算：control + 长度低字节 + 长度高字节 + payload 逐字节累加（无 seq）。
+    // 实捕帧长度均小于 256；仍只支持这批小控制帧，MAX_PAYLOAD 保持 240。
     static final int MAX_PAYLOAD = SharedByteProtocol.MAX_PAYLOAD;
     private InductiveKeyCodec() { }
 
