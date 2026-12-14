@@ -9,12 +9,13 @@ import { compileVehicleSettingsContract } from '../test/coui-vehicle-settings-ac
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const packageDir = path.join(root, 'app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext');
 const defaultSourceDir = path.join(packageDir, 'vehicle/settings');
-const documentPath = path.join(root, 'docs/架构与维护/车辆设置-完整条目索引.md');
+const documentPath = path.join(root, 'docs/架构与维护/A-车辆设置条目索引.md');
 const resourceDir = path.join(root, 'app-shell/webnext/src/main/res');
 
 // These are implementation destinations, not a parallel inventory of settings or commands.
 const navigationFiles = {
   inductive: ['CouiInductiveUnlockPage.kt'],
+  inductive3: ['app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceConnectionPages.kt'],
   custom_drive_mode: ['vehicle/settings/ui/CouiCustomDriveModePage.kt'],
   controller: ['CouiControllerPage.kt'],
   cast: ['CouiMediaPages.kt', 'CouiCastStartFlow.kt'],
@@ -198,7 +199,8 @@ function actionDescription(entry, sourceDir) {
   if (action.kind === 'Navigation') {
     assert.ok(Object.hasOwn(navigationFiles, action.destination), 'Unmapped production navigation implementation: ' + action.destination);
     parts.push('→ ' + inline(action.destination));
-    parts.push(...navigationFiles[action.destination].map(file => sourceLink(path.join(packageDir, file))));
+    parts.push(...navigationFiles[action.destination].map(file => sourceLink(
+      file.startsWith('app-shell/') ? path.join(root, file) : path.join(packageDir, file))));
   } else if (entry.visibilityRule === 'MeterBattery') {
     parts.push(sourceLink(path.join(sourceDir, 'ui/CouiMeterBatteryEditor.kt'), '仪表参数编辑'),
       sourceLink(ui, '连接与写前回读'), sourceLink(path.join(packageDir, 'MeterDisplayWire.java'), '仪表协议'));
@@ -246,7 +248,7 @@ export function renderIndex(entries, { sourceDir = defaultSourceDir, resources =
   const sections = [
     '# 车辆设置可再生索引',
     '> 此文件由 ' + generator + ' 生成，请勿手工维护逐项表。行目录来自离线编译后的生产 ' + catalog + '；名称来自真实中英资源。',
-    '维护入口：' + sourceLink(path.join(root, 'docs/架构与维护/车辆设置-维护指南.md'), '架构与扩展指南') + '，说明各层职责、写入约定和新增条目的回归流程；' + sourceLink(path.join(root, 'docs/架构与维护/车辆设置-显隐边界.md'), '无车样例与真实车辆显隐') + '说明离线样例与真实车辆的边界。',
+    '维护入口：' + sourceLink(path.join(root, 'docs/架构与维护/05-车辆设置.md'), '架构与扩展指南') + '，说明各层职责、写入约定和新增条目的回归流程；同一篇的「已确认无真实车辆的样例」一节说明离线样例与真实车辆的边界。',
     '## 再生成与输出契约',
     ['~~~bash', 'node tools/vehicle-settings-index.mjs', 'node tools/vehicle-settings-index.mjs --write',
       'node tools/vehicle-settings-index.mjs --check', 'node tools/vehicle-settings-index.mjs --json', '~~~'].join('\n'),
@@ -338,7 +340,7 @@ function main(args) {
   const markdown = renderIndex(entries, { sourceDir });
   if (mode === 'write') {
     writeFileSync(documentPath, markdown, 'utf8');
-    process.stdout.write('WROTE docs/架构与维护/车辆设置-完整条目索引.md: ' + coverageDescription(summary) + '\n');
+    process.stdout.write('WROTE docs/架构与维护/A-车辆设置条目索引.md: ' + coverageDescription(summary) + '\n');
   } else if (mode === 'check') {
     assert.ok(existsSync(documentPath), 'Missing generated index; run node tools/vehicle-settings-index.mjs --write');
     assert.equal(readFileSync(documentPath, 'utf8').replace(/\r\n/g, '\n'), markdown,

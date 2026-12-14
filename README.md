@@ -32,7 +32,7 @@
 ├── app-shell/       # Android 应用（webnext）与 KMP 共享界面（composeApp）
 ├── ios-shell/       # iOS SwiftUI 宿主、小组件与 CarPlay 模块
 ├── native-shared/   # Kotlin Multiplatform 共享协议与算法
-├── docs/            # 构建、架构与维护文档
+├── docs/            # 构建配置与验证 / 架构与维护 / 官方APP实现
 └── tools/           # 构建、校验与发布脚本
 ```
 
@@ -47,7 +47,7 @@ bash app-shell/gradlew -p app-shell :webnext:assembleRelease
 bash tools/ci-build-ios.sh
 ```
 
-私有配置（高德 Key、签名库）与 GitHub Actions 工作流说明见 [构建与配置](docs/构建与配置.md)，其余文档见 [docs/README.md](docs/README.md)、[Android 工程](app-shell/README.md) 与 [iOS 工程](ios-shell/README.md)。
+私有配置（高德 Key、签名库）与 GitHub Actions 工作流见 [构建配置与验证](docs/构建配置与验证/README.md)，实现说明见 [架构与维护](docs/架构与维护/README.md)，官方协议见 [官方APP实现](docs/官方APP实现/README.md)；文档总入口是 [docs/README.md](docs/README.md)，平台工程见 [Android 工程](app-shell/README.md) 与 [iOS 工程](ios-shell/README.md)。
 
 ## 反馈问题
 
@@ -73,7 +73,7 @@ bash tools/ci-build-ios.sh
 | [Basis Universal](https://github.com/BinomialLLC/basis_universal/tree/ba1c3e4) | KTX2 纹理转码器 | 2021-04-15-ba1c3e4 | 运行时（Web 资源） |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer/tree/v0.18) | 可选 Meshopt 几何解码器 | 0.18.1 | 运行时（Web 资源） |
 
-内置 3D Web 资源的来源与 SHA-256 清单见 [vehicle-viewer-assets.json](app-shell/webnext/src/main/assets/third-party-notices/vehicle-viewer-assets.json)，维护说明见 [首页 3D 运行时](docs/架构与维护/首页3D运行时.md)。
+内置 3D Web 资源的来源与 SHA-256 清单见 [vehicle-viewer-assets.json](app-shell/webnext/src/main/assets/third-party-notices/vehicle-viewer-assets.json)，维护说明见 [首页 3D 与小组件](docs/架构与维护/13-首页3D与小组件.md)。
 
 ## 协议移植与致谢
 

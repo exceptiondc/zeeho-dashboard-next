@@ -17,18 +17,81 @@ internal fun vehicleSettingsAndroidResource(key: Int): Int = when (key) {
     VehicleSettingsText.ae5i_battery_title -> R.string.ae5i_battery_title
     VehicleSettingsText.ae5i_battery_value -> R.string.ae5i_battery_value
     VehicleSettingsText.ae5i_unconfirmed -> R.string.ae5i_unconfirmed
+    VehicleSettingsText.cb_temperature -> R.string.cb_temperature
+    VehicleSettingsText.cb_voltage -> R.string.cb_voltage
     VehicleSettingsText.cbt_hint -> R.string.cbt_hint
     VehicleSettingsText.cbt_live_hint -> R.string.cbt_live_hint
     VehicleSettingsText.cbt_live_summary -> R.string.cbt_live_summary
     VehicleSettingsText.cbt_live_title -> R.string.cbt_live_title
+    VehicleSettingsText.cbt_live_unavailable -> R.string.cbt_live_unavailable
     VehicleSettingsText.cbt_title -> R.string.cbt_title
     VehicleSettingsText.cc_title -> R.string.cc_title
+    VehicleSettingsText.cdm_assist_always_on -> R.string.cdm_assist_always_on
+    VehicleSettingsText.cdm_confirm_save_body -> R.string.cdm_confirm_save_body
+    VehicleSettingsText.cdm_confirm_save_title -> R.string.cdm_confirm_save_title
+    VehicleSettingsText.cdm_confirm_speed_body -> R.string.cdm_confirm_speed_body
+    VehicleSettingsText.cdm_confirm_speed_title -> R.string.cdm_confirm_speed_title
+    VehicleSettingsText.cdm_confirm_toggle_disable -> R.string.cdm_confirm_toggle_disable
+    VehicleSettingsText.cdm_confirm_toggle_enable -> R.string.cdm_confirm_toggle_enable
+    VehicleSettingsText.cdm_confirm_toggle_title -> R.string.cdm_confirm_toggle_title
+    VehicleSettingsText.cdm_curve_point_hint -> R.string.cdm_curve_point_hint
+    VehicleSettingsText.cdm_curve_reset -> R.string.cdm_curve_reset
+    VehicleSettingsText.cdm_curve_x_max -> R.string.cdm_curve_x_max
+    VehicleSettingsText.cdm_curve_y_max -> R.string.cdm_curve_y_max
+    VehicleSettingsText.cdm_drive_params -> R.string.cdm_drive_params
+    VehicleSettingsText.cdm_energy_enhanced -> R.string.cdm_energy_enhanced
+    VehicleSettingsText.cdm_energy_off -> R.string.cdm_energy_off
+    VehicleSettingsText.cdm_energy_standard -> R.string.cdm_energy_standard
+    VehicleSettingsText.cdm_energy_strong -> R.string.cdm_energy_strong
+    VehicleSettingsText.cdm_energy_weak -> R.string.cdm_energy_weak
+    VehicleSettingsText.cdm_go_setting -> R.string.cdm_go_setting
+    VehicleSettingsText.cdm_max_five_reached -> R.string.cdm_max_five_reached
+    VehicleSettingsText.cdm_min_one_required -> R.string.cdm_min_one_required
+    VehicleSettingsText.cdm_mode_assist_desc -> R.string.cdm_mode_assist_desc
+    VehicleSettingsText.cdm_mode_assist_title -> R.string.cdm_mode_assist_title
+    VehicleSettingsText.cdm_mode_custom_desc -> R.string.cdm_mode_custom_desc
+    VehicleSettingsText.cdm_mode_custom_title -> R.string.cdm_mode_custom_title
+    VehicleSettingsText.cdm_mode_eco_desc -> R.string.cdm_mode_eco_desc
+    VehicleSettingsText.cdm_mode_eco_title -> R.string.cdm_mode_eco_title
+    VehicleSettingsText.cdm_mode_sport_desc -> R.string.cdm_mode_sport_desc
+    VehicleSettingsText.cdm_mode_sport_title -> R.string.cdm_mode_sport_title
+    VehicleSettingsText.cdm_mode_street_desc -> R.string.cdm_mode_street_desc
+    VehicleSettingsText.cdm_mode_street_title -> R.string.cdm_mode_street_title
+    VehicleSettingsText.cdm_param_curve_desc -> R.string.cdm_param_curve_desc
+    VehicleSettingsText.cdm_param_curve_title -> R.string.cdm_param_curve_title
+    VehicleSettingsText.cdm_param_ele_brake_desc -> R.string.cdm_param_ele_brake_desc
+    VehicleSettingsText.cdm_param_ele_brake_title -> R.string.cdm_param_ele_brake_title
+    VehicleSettingsText.cdm_param_energy_desc -> R.string.cdm_param_energy_desc
+    VehicleSettingsText.cdm_param_energy_title -> R.string.cdm_param_energy_title
+    VehicleSettingsText.cdm_param_etcs_desc -> R.string.cdm_param_etcs_desc
+    VehicleSettingsText.cdm_param_etcs_title -> R.string.cdm_param_etcs_title
+    VehicleSettingsText.cdm_param_mode_name -> R.string.cdm_param_mode_name
+    VehicleSettingsText.cdm_param_speed_subtitle -> R.string.cdm_param_speed_subtitle
+    VehicleSettingsText.cdm_param_speed_title -> R.string.cdm_param_speed_title
+    VehicleSettingsText.cdm_param_throttle_desc -> R.string.cdm_param_throttle_desc
+    VehicleSettingsText.cdm_param_throttle_title -> R.string.cdm_param_throttle_title
+    VehicleSettingsText.cdm_readonly_banner -> R.string.cdm_readonly_banner
+    VehicleSettingsText.cdm_save_settings -> R.string.cdm_save_settings
+    VehicleSettingsText.cdm_section_subtitle -> R.string.cdm_section_subtitle
+    VehicleSettingsText.cdm_section_title -> R.string.cdm_section_title
+    VehicleSettingsText.cdm_shared_banner -> R.string.cdm_shared_banner
+    VehicleSettingsText.cdm_speed_unlimited -> R.string.cdm_speed_unlimited
+    VehicleSettingsText.cdm_speed_value -> R.string.cdm_speed_value
+    VehicleSettingsText.cdm_throttle_high -> R.string.cdm_throttle_high
+    VehicleSettingsText.cdm_throttle_low -> R.string.cdm_throttle_low
+    VehicleSettingsText.cdm_throttle_medium -> R.string.cdm_throttle_medium
+    VehicleSettingsText.cdm_top_speed -> R.string.cdm_top_speed
+    VehicleSettingsText.cdm_unsupported_desc -> R.string.cdm_unsupported_desc
+    VehicleSettingsText.cdm_unsupported_title -> R.string.cdm_unsupported_title
     VehicleSettingsText.cext_title -> R.string.cext_title
     VehicleSettingsText.cf_inductive -> R.string.cf_inductive
+    VehicleSettingsText.cf_inductive_3 -> R.string.cf_inductive_3
     VehicleSettingsText.cf_widgets -> R.string.cf_widgets
     VehicleSettingsText.cf_widgets_hint -> R.string.cf_widgets_hint
     VehicleSettingsText.cl_title -> R.string.cl_title
     VehicleSettingsText.cm_cast_title -> R.string.cm_cast_title
+    VehicleSettingsText.coui_cancel -> R.string.coui_cancel
+    VehicleSettingsText.coui_confirm -> R.string.coui_confirm
     VehicleSettingsText.coui_preview_setting_channel -> R.string.coui_preview_setting_channel
     VehicleSettingsText.cs_cancel -> R.string.cs_cancel
     VehicleSettingsText.csd_channel_unrecognized -> R.string.csd_channel_unrecognized
@@ -122,6 +185,7 @@ internal fun vehicleSettingsAndroidResource(key: Int): Int = when (key) {
     VehicleSettingsText.cv_current_changed -> R.string.cv_current_changed
     VehicleSettingsText.cv_cushion -> R.string.cv_cushion
     VehicleSettingsText.cv_custom_combo -> R.string.cv_custom_combo
+    VehicleSettingsText.cv_custom_drive_mode -> R.string.cv_custom_drive_mode
     VehicleSettingsText.cv_custom_left -> R.string.cv_custom_left
     VehicleSettingsText.cv_custom_right -> R.string.cv_custom_right
     VehicleSettingsText.cv_custom_single -> R.string.cv_custom_single
@@ -257,7 +321,6 @@ internal fun vehicleSettingsAndroidResource(key: Int): Int = when (key) {
     VehicleSettingsText.cvs_speed_ae7_only -> R.string.cvs_speed_ae7_only
     VehicleSettingsText.cvs_speed_not_applicable -> R.string.cvs_speed_not_applicable
     VehicleSettingsText.meter_key_oem_failed -> R.string.meter_key_oem_failed
-    VehicleSettingsText.cv_custom_drive_mode -> R.string.cv_custom_drive_mode
     else -> key
 }
 
@@ -275,18 +338,81 @@ internal fun vehicleSettingsCommonKey(resource: Int): Int = when (resource) {
     R.string.ae5i_battery_title -> VehicleSettingsText.ae5i_battery_title
     R.string.ae5i_battery_value -> VehicleSettingsText.ae5i_battery_value
     R.string.ae5i_unconfirmed -> VehicleSettingsText.ae5i_unconfirmed
+    R.string.cb_temperature -> VehicleSettingsText.cb_temperature
+    R.string.cb_voltage -> VehicleSettingsText.cb_voltage
     R.string.cbt_hint -> VehicleSettingsText.cbt_hint
     R.string.cbt_live_hint -> VehicleSettingsText.cbt_live_hint
     R.string.cbt_live_summary -> VehicleSettingsText.cbt_live_summary
     R.string.cbt_live_title -> VehicleSettingsText.cbt_live_title
+    R.string.cbt_live_unavailable -> VehicleSettingsText.cbt_live_unavailable
     R.string.cbt_title -> VehicleSettingsText.cbt_title
     R.string.cc_title -> VehicleSettingsText.cc_title
+    R.string.cdm_assist_always_on -> VehicleSettingsText.cdm_assist_always_on
+    R.string.cdm_confirm_save_body -> VehicleSettingsText.cdm_confirm_save_body
+    R.string.cdm_confirm_save_title -> VehicleSettingsText.cdm_confirm_save_title
+    R.string.cdm_confirm_speed_body -> VehicleSettingsText.cdm_confirm_speed_body
+    R.string.cdm_confirm_speed_title -> VehicleSettingsText.cdm_confirm_speed_title
+    R.string.cdm_confirm_toggle_disable -> VehicleSettingsText.cdm_confirm_toggle_disable
+    R.string.cdm_confirm_toggle_enable -> VehicleSettingsText.cdm_confirm_toggle_enable
+    R.string.cdm_confirm_toggle_title -> VehicleSettingsText.cdm_confirm_toggle_title
+    R.string.cdm_curve_point_hint -> VehicleSettingsText.cdm_curve_point_hint
+    R.string.cdm_curve_reset -> VehicleSettingsText.cdm_curve_reset
+    R.string.cdm_curve_x_max -> VehicleSettingsText.cdm_curve_x_max
+    R.string.cdm_curve_y_max -> VehicleSettingsText.cdm_curve_y_max
+    R.string.cdm_drive_params -> VehicleSettingsText.cdm_drive_params
+    R.string.cdm_energy_enhanced -> VehicleSettingsText.cdm_energy_enhanced
+    R.string.cdm_energy_off -> VehicleSettingsText.cdm_energy_off
+    R.string.cdm_energy_standard -> VehicleSettingsText.cdm_energy_standard
+    R.string.cdm_energy_strong -> VehicleSettingsText.cdm_energy_strong
+    R.string.cdm_energy_weak -> VehicleSettingsText.cdm_energy_weak
+    R.string.cdm_go_setting -> VehicleSettingsText.cdm_go_setting
+    R.string.cdm_max_five_reached -> VehicleSettingsText.cdm_max_five_reached
+    R.string.cdm_min_one_required -> VehicleSettingsText.cdm_min_one_required
+    R.string.cdm_mode_assist_desc -> VehicleSettingsText.cdm_mode_assist_desc
+    R.string.cdm_mode_assist_title -> VehicleSettingsText.cdm_mode_assist_title
+    R.string.cdm_mode_custom_desc -> VehicleSettingsText.cdm_mode_custom_desc
+    R.string.cdm_mode_custom_title -> VehicleSettingsText.cdm_mode_custom_title
+    R.string.cdm_mode_eco_desc -> VehicleSettingsText.cdm_mode_eco_desc
+    R.string.cdm_mode_eco_title -> VehicleSettingsText.cdm_mode_eco_title
+    R.string.cdm_mode_sport_desc -> VehicleSettingsText.cdm_mode_sport_desc
+    R.string.cdm_mode_sport_title -> VehicleSettingsText.cdm_mode_sport_title
+    R.string.cdm_mode_street_desc -> VehicleSettingsText.cdm_mode_street_desc
+    R.string.cdm_mode_street_title -> VehicleSettingsText.cdm_mode_street_title
+    R.string.cdm_param_curve_desc -> VehicleSettingsText.cdm_param_curve_desc
+    R.string.cdm_param_curve_title -> VehicleSettingsText.cdm_param_curve_title
+    R.string.cdm_param_ele_brake_desc -> VehicleSettingsText.cdm_param_ele_brake_desc
+    R.string.cdm_param_ele_brake_title -> VehicleSettingsText.cdm_param_ele_brake_title
+    R.string.cdm_param_energy_desc -> VehicleSettingsText.cdm_param_energy_desc
+    R.string.cdm_param_energy_title -> VehicleSettingsText.cdm_param_energy_title
+    R.string.cdm_param_etcs_desc -> VehicleSettingsText.cdm_param_etcs_desc
+    R.string.cdm_param_etcs_title -> VehicleSettingsText.cdm_param_etcs_title
+    R.string.cdm_param_mode_name -> VehicleSettingsText.cdm_param_mode_name
+    R.string.cdm_param_speed_subtitle -> VehicleSettingsText.cdm_param_speed_subtitle
+    R.string.cdm_param_speed_title -> VehicleSettingsText.cdm_param_speed_title
+    R.string.cdm_param_throttle_desc -> VehicleSettingsText.cdm_param_throttle_desc
+    R.string.cdm_param_throttle_title -> VehicleSettingsText.cdm_param_throttle_title
+    R.string.cdm_readonly_banner -> VehicleSettingsText.cdm_readonly_banner
+    R.string.cdm_save_settings -> VehicleSettingsText.cdm_save_settings
+    R.string.cdm_section_subtitle -> VehicleSettingsText.cdm_section_subtitle
+    R.string.cdm_section_title -> VehicleSettingsText.cdm_section_title
+    R.string.cdm_shared_banner -> VehicleSettingsText.cdm_shared_banner
+    R.string.cdm_speed_unlimited -> VehicleSettingsText.cdm_speed_unlimited
+    R.string.cdm_speed_value -> VehicleSettingsText.cdm_speed_value
+    R.string.cdm_throttle_high -> VehicleSettingsText.cdm_throttle_high
+    R.string.cdm_throttle_low -> VehicleSettingsText.cdm_throttle_low
+    R.string.cdm_throttle_medium -> VehicleSettingsText.cdm_throttle_medium
+    R.string.cdm_top_speed -> VehicleSettingsText.cdm_top_speed
+    R.string.cdm_unsupported_desc -> VehicleSettingsText.cdm_unsupported_desc
+    R.string.cdm_unsupported_title -> VehicleSettingsText.cdm_unsupported_title
     R.string.cext_title -> VehicleSettingsText.cext_title
     R.string.cf_inductive -> VehicleSettingsText.cf_inductive
+    R.string.cf_inductive_3 -> VehicleSettingsText.cf_inductive_3
     R.string.cf_widgets -> VehicleSettingsText.cf_widgets
     R.string.cf_widgets_hint -> VehicleSettingsText.cf_widgets_hint
     R.string.cl_title -> VehicleSettingsText.cl_title
     R.string.cm_cast_title -> VehicleSettingsText.cm_cast_title
+    R.string.coui_cancel -> VehicleSettingsText.coui_cancel
+    R.string.coui_confirm -> VehicleSettingsText.coui_confirm
     R.string.coui_preview_setting_channel -> VehicleSettingsText.coui_preview_setting_channel
     R.string.cs_cancel -> VehicleSettingsText.cs_cancel
     R.string.csd_channel_unrecognized -> VehicleSettingsText.csd_channel_unrecognized
@@ -380,6 +506,7 @@ internal fun vehicleSettingsCommonKey(resource: Int): Int = when (resource) {
     R.string.cv_current_changed -> VehicleSettingsText.cv_current_changed
     R.string.cv_cushion -> VehicleSettingsText.cv_cushion
     R.string.cv_custom_combo -> VehicleSettingsText.cv_custom_combo
+    R.string.cv_custom_drive_mode -> VehicleSettingsText.cv_custom_drive_mode
     R.string.cv_custom_left -> VehicleSettingsText.cv_custom_left
     R.string.cv_custom_right -> VehicleSettingsText.cv_custom_right
     R.string.cv_custom_single -> VehicleSettingsText.cv_custom_single
@@ -515,6 +642,5 @@ internal fun vehicleSettingsCommonKey(resource: Int): Int = when (resource) {
     R.string.cvs_speed_ae7_only -> VehicleSettingsText.cvs_speed_ae7_only
     R.string.cvs_speed_not_applicable -> VehicleSettingsText.cvs_speed_not_applicable
     R.string.meter_key_oem_failed -> VehicleSettingsText.meter_key_oem_failed
-    R.string.cv_custom_drive_mode -> VehicleSettingsText.cv_custom_drive_mode
     else -> resource
 }

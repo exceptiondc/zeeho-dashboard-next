@@ -75,7 +75,7 @@ for (const line of notes) {
   assert.ok(line.endsWith('。'), 'iOS release note line must end with a period: ' + line);
 }
 
-const doc = read('docs/架构与维护/iOS发布流程.md');
+const doc = read('docs/构建配置与验证/05-发布流程.md');
 assert.match(doc, /version2\.json/);
 assert.match(doc, /stage-ios-release\.mjs/);
 assert.match(doc, /产物仓库/);
