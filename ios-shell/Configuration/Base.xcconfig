@@ -1,9 +1,9 @@
 // Independent iOS identity; never changes the Android package or version source.
 PRODUCT_BUNDLE_IDENTIFIER = io.github.lswlc33.zeehocoui.ios
 PRODUCT_NAME = ZeehoCouiApp
-// Initial local host version mirrors the current source snapshot, not a release claim.
-MARKETING_VERSION = 0.9.0
-CURRENT_PROJECT_VERSION = 36
+// Android and iOS share the repository version source.
+MARKETING_VERSION = 0.22.0
+CURRENT_PROJECT_VERSION = 65
 IPHONEOS_DEPLOYMENT_TARGET = 15.0
 TARGETED_DEVICE_FAMILY = 1,2
 SUPPORTED_PLATFORMS = iphoneos iphonesimulator
