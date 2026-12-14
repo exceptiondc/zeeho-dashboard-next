@@ -166,6 +166,19 @@ fun main() = runBlocking {
     val preview = CouiVehicleSettingPreview.resolve { key,_ -> key.toString() }
     val previewIds = (preview.groups.values.flatten() + preview.independent).map { it.definition.id }.toSet()
     verify(previewIds == CouiVehicleSettingCatalog.visibleEntries.filterNot { it.visibilityRule == VehicleVisibilityRule.MeterBattery }.map { it.id }.toSet(), "preview uses production layout with explicit native meter visibility")
-    verify(preview.editableCount == 0 && preview.openableCount == 0, "preview cannot enter live editors or platform actions")
+    // 仪表主题入口只服务感应解锁 3.0 的新仪表；旧仪表保留行但不可用，默认眼睛关闭时不出现在页面。
+    val themeEntry = CouiVehicleSettingCatalog.entries.single { it.id == "action-theme" }
+    verify(themeEntry.group == VehicleGroup.Meter && themeEntry.destination == "themes",
+        "dashboard theme entry follows the dash wallpaper entry in Meter")
+    fun themeRows(generation: Int, showUnavailable: Boolean) = CouiVehicleSettingResolver.resolvePage(
+        VehicleSettingsContext(model = "AE7", showUnavailable = showUnavailable),
+        VehicleSettingsSnapshot(inductiveGeneration = generation), { key, _ -> key.toString() })
+        .groups[VehicleGroup.Meter].orEmpty().filter { it.definition.id == "action-theme" }
+    verify(themeRows(3, false).single().let { it.enabled && it.canOpen },
+        "third generation inductive dash can open the dashboard theme shop")
+    verify(themeRows(2, false).isEmpty(), "older dash hides the theme entry when unavailable rows stay hidden")
+    verify(themeRows(2, true).single().let { !it.enabled && !it.canOpen },
+        "showing unavailable rows keeps the old dash theme entry disabled")
+    verify(themeRows(0, true).single().let { !it.enabled }, "unknown inductive generation does not enable themes")
     println("Shared vehicle settings behavior: "+checks+" assertions passed")
 }

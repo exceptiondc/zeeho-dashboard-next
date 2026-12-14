@@ -133,7 +133,7 @@ object CouiVehicleSettingCatalog {
             "driverAssistSetting.laneAssist", "driverAssistSetting.reverseImage",
         )),
         "Meter" to Order(listOf(
-            "action-cast", "action-carlife", "action-wallpaper", "mileageUnit", "temperatureUnit", "timeFormat",
+            "action-cast", "action-carlife", "action-wallpaper", "action-theme", "mileageUnit", "temperatureUnit", "timeFormat",
             "action-firmware",
         )),
         "Battery" to Order(listOf(
@@ -186,6 +186,9 @@ object CouiVehicleSettingCatalog {
             kind = VehicleEntryKind.Navigation, slot = VehicleEntrySlot.Append, destination = "carlife"),
         VehicleEntryDefinition("action-wallpaper", VehicleGroup.Meter, VehicleSettingsText.cv_tool_wallpaper,
             kind = VehicleEntryKind.Navigation, slot = VehicleEntrySlot.Append, destination = "wallpapers"),
+        // 仪表主题：只在感应解锁 3.0（gen3）新仪表上可用；旧仪表由 Resolver 置灰/隐藏，不删行。
+        VehicleEntryDefinition("action-theme", VehicleGroup.Meter, VehicleSettingsText.cv_tool_theme,
+            kind = VehicleEntryKind.Navigation, slot = VehicleEntrySlot.Append, destination = "themes"),
         VehicleEntryDefinition("action-firmware", VehicleGroup.Meter, VehicleSettingsText.cv_tool_firmware,
             kind = VehicleEntryKind.Navigation, slot = VehicleEntrySlot.Append, destination = "ota"),
         VehicleEntryDefinition("action-audio", VehicleGroup.Sound, VehicleSettingsText.cv_tool_audio,

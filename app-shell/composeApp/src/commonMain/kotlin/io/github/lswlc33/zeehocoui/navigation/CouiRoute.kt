@@ -40,6 +40,7 @@ public sealed interface CouiRoute : NavKey {
     @Serializable public data object VehicleShare : CouiRoute { override val path: String = "vehicle_share" }
     @Serializable public data object VehicleNfc : CouiRoute { override val path: String = "vehicle_nfc" }
     @Serializable public data object Wallpapers : CouiRoute { override val path: String = "wallpapers" }
+    @Serializable public data object Themes : CouiRoute { override val path: String = "themes" }
     @Serializable public data object WallpaperExperimental : CouiRoute { override val path: String = "wallpaper_experimental" }
     @Serializable public data object HomeWallpaper : CouiRoute { override val path: String = "home_wallpaper" }
     @Serializable public data object VehicleModel : CouiRoute { override val path: String = "vehicle_model" }
@@ -73,6 +74,12 @@ public sealed interface CouiRoute : NavKey {
         override val path: String get() = "custom_drive_mode/$mode"
     }
 
+    /** 主题详情：source 1=主题商城，2=我的主题（官方 getThemeProductDetail 的 source 口径）。 */
+    @Serializable public data class ThemeDetail(public val themeId: String, public val source: Int = 1) : CouiRoute {
+        init { require(themeId.matches(Regex("[0-9]{1,12}"))); require(source in 1..2) }
+        override val path: String get() = "theme_detail/" + themeId + "/" + source
+    }
+
     @Serializable public data class SoundApply(public val audioId: String, public val slotCode: Int? = null) : CouiRoute {
         init { require(audioId.matches(Regex("[0-9]{1,30}"))); require(slotCode == null || slotCode in 1..4) }
         override val path: String get() = "sound_apply/$audioId" + (slotCode?.let { "/$it" } ?: "")
@@ -95,6 +102,8 @@ public fun parseCouiRoute(path: String): CouiRoute {
     }
     val customMode = Regex("custom_drive_mode/(CUSTOM_M[12])").matchEntire(path)
     if (customMode != null) return CouiRoute.CustomDriveModeDetail(customMode.groupValues[1])
+    val theme = Regex("theme_detail/([0-9]{1,12})/([12])").matchEntire(path)
+    if (theme != null) return CouiRoute.ThemeDetail(theme.groupValues[1], theme.groupValues[2].toInt())
     val sound = Regex("sound_apply/([0-9]{1,30})(?:/([1-4]))?").matchEntire(path)
     if (sound != null) return CouiRoute.SoundApply(sound.groupValues[1], sound.groupValues[2].toIntOrNull())
     return CouiRoute.Feature(path)
@@ -109,6 +118,7 @@ private val couiRoutesByPath: Map<String, CouiRoute> by lazy {
         CouiRoute.BigMap, CouiRoute.Location, CouiRoute.Mall, CouiRoute.Cast, CouiRoute.CarLife,
         CouiRoute.NotificationHistory, CouiRoute.Background, CouiRoute.Notifications, CouiRoute.Widgets,
         CouiRoute.VehicleShare, CouiRoute.VehicleNfc, CouiRoute.Wallpapers, CouiRoute.WallpaperExperimental,
+        CouiRoute.Themes, CouiRoute.ThemeDetail("1", 1),
         CouiRoute.HomeWallpaper, CouiRoute.VehicleModel, CouiRoute.VehicleModelPaint, CouiRoute.Logs, CouiRoute.Cache, CouiRoute.Automation,
         CouiRoute.Tasks, CouiRoute.Ota, CouiRoute.OtaPush, CouiRoute.OtaSettings, CouiRoute.CustomDriveMode, CouiRoute.Controller,
         CouiRoute.ExternalDevices, CouiRoute.Inductive, CouiRoute.Gauge, CouiRoute.Catalog,

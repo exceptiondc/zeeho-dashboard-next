@@ -15,7 +15,8 @@ public object AppFeatureEndpoints {
         "tire_sensor_setting", "set_tire_sensor_setting", "vehicle_set_items", "vehicle_set_info", "custom_driving_mode", "set_custom_driving_mode_enable", "set_custom_driving_mode_setting", "vcu_lock_status",
         "ride_home", "ride_month", "ride_track", "analyse", "service_recharge", "ota_records", "wallpaper_page",
         "wallpaper_count", "wallpaper_detail", "wallpaper_vehicle", "wallpaper_use", "wallpaper_progress",
-        "wallpaper_delete", "wallpaper_save", "theme_list", "ota_info", "ota_content", "ota_check_version", "ota_status",
+        "wallpaper_delete", "wallpaper_save", "theme_list", "theme_shop_page", "theme_shop_banners", "theme_shop_detail",
+        "theme_use", "theme_use_progress", "ota_info", "ota_content", "ota_check_version", "ota_status",
         "ota_list", "ota_redpoint", "ota_upstatus", "car_horn", "car_ctrl_v2", "car_cmd", "net_unlock", "set_motoPlay",
         "set_property", "set_property2", "set_sound_size", "set_lowpower", "set_low_power_phone_remind", "charge_power_options",
         "set_charge_power", "custom_audio_list", "custom_audio_add", "custom_audio_delete",
@@ -116,6 +117,16 @@ public object AppFeatureEndpoints {
         e("wallpaper_delete", "/v1.0/app/cfmotoserverapp/vehicle/wallpaper/deleteWallpaperV2/{wallpaperId}", "DELETE"),
         e("wallpaper_save", "/v1.0/app/cfmotoserverapp/vehicle/wallpaper/save", "POST"),
         e("theme_list", "/v1.0/app/cfmotoserverapp/vehicleTheme/list", query = mapOf("vinNo" to "{vin}")),
+        // 主题商城（官方 ThemeShopService:98-135）。旧接口 vehicleTheme/list、theme/one 不用。
+        // purchaseFlag 省略即为不限；模板留空表示「未提供就不下发该参数」。
+        e("theme_shop_page", "/v1.0/app/cfmotoserverapp/app/theme/product/page",
+            query = mapOf("vinNo" to "{vin}", "sortType" to "0", "purchaseFlag" to "", "pageNum" to "{pageNum}", "pageSize" to "{pageSize}")),
+        e("theme_shop_banners", "/v1.0/app/cfmotoserverapp/app/theme/product/banners"),
+        e("theme_shop_detail", "/v1.0/app/cfmotoserverapp/app/theme/product/detail/{themeId}",
+            query = mapOf("vinNo" to "{vin}", "source" to "{source}")),
+        // 应用仪表主题：Body {themeId, useScope, vinNo}。useScope 固定 1（只应用仪表，标 [推断]）。
+        e("theme_use", "/v1.0/app/cfmotoserverapp/app/theme/product/useTheme", "POST"),
+        e("theme_use_progress", "/v1.0/app/cfmotoserverapp/app/theme/product/useThemeProgress/{id}"),
         e("ota_check_version", "/v1.0/app/cfmotoserverapp/checkVersion", query = mapOf("targetVersion" to "0", "vinNo" to "{vin}")),
         e("ota_info", "/v1.0/app/cfmotoserverapp/ota/mmi/info/v2", query = mapOf("vinNo" to "{vin}")),
         e("ota_content", "/v1.0/app/cfmotoserverapp/app/ota/v2/red-point/content", query = mapOf("vinNo" to "{vin}")),

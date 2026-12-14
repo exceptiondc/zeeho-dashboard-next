@@ -40,6 +40,9 @@ fun AndroidMediaPage(
             "wallpaper_apply" -> AndroidMediaWallpaperApplyPage(route.substringAfter('/'), state, onBack, modifier)
             "wallpaper_market_detail" -> AndroidMediaWallpaperMarketDetailPage(route.substringAfter('/'), state, onBack, modifier)
             "wallpaper_experimental" -> AndroidMediaWallpaperExperimentalPage(state, onBack, modifier)
+            "themes" -> AndroidMediaThemePage(state, onBack, onOpen, modifier)
+            "theme_detail" -> AndroidMediaThemeDetailPage(route.substringAfter('/').substringBefore('/'),
+                route.split('/').getOrNull(2).orEmpty(), state, onBack, modifier)
             "home_wallpaper" -> AndroidMediaHomeWallpaperPage(onBack, modifier)
             "vehicle_model" -> AndroidMediaVehicleModelPage(state, onBack, onOpen, modifier)
             "vehicle_model_paint" -> AndroidMediaVehicleModelPaintPage(state, onBack, modifier)
@@ -53,6 +56,7 @@ internal val AndroidMediaRoutes = setOf(
     "audio", "audio_market", "sound_apply", "cast", "carlife", "wallpapers",
     "wallpaper_new", "wallpaper_detail", "wallpaper_apply", "wallpaper_market_detail",
     "wallpaper_experimental", "home_wallpaper", "vehicle_model", "vehicle_model_paint", "mall",
+    "themes", "theme_detail",
 )
 
 @Composable

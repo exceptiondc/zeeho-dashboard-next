@@ -106,6 +106,21 @@ internal fun appFeatureValidateWrite(id: String, body: JsonObject?, state: AppSt
             val row = required()
             if (string(row, "vinNo") != vin || !token(string(row, "wallpaperId"))) fail("FEATURE_BODY_INVALID")
         }
+        "theme_use" -> {
+            // 只允许下发仪表主题：themeId=0 表示恢复默认 [推断]；useScope 固定 1（只应用仪表，标 [推断]）。
+            // 双主题（themeScope=3）同样只应用仪表侧，因此不传 3，也不允许调用方改成其它作用域。
+            val row = required()
+            fun numeric(key: String): Long? {
+                val value = row[key] as? JsonPrimitive ?: return null
+                if (!Regex("[0-9]{1,12}").matches(value.content)) return null
+                return value.content.toLongOrNull()
+            }
+            val themeId = numeric("themeId") ?: fail("FEATURE_BODY_INVALID")
+            val scopeValue = row["useScope"]
+            val scope = (scopeValue as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toIntOrNull()
+            if (row.keys != setOf("themeId", "useScope", "vinNo") || string(row, "vinNo") != vin ||
+                themeId !in 0L..9_999_999_999L || scope != 1) fail("FEATURE_BODY_INVALID")
+        }
         "wallpaper_bt_report" -> {
             val row = required()
             val success = row["success"] as? JsonPrimitive ?: fail("FEATURE_BODY_INVALID")
