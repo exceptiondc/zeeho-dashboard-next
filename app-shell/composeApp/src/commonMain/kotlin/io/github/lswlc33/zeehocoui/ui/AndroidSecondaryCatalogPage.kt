@@ -33,6 +33,8 @@ internal val androidSecondaryFeatureEntries = listOf(
     AndroidSecondaryFeatureEntry("inductive", Res.string.secondary_cf_inductive, Res.string.secondary_csd_feature_inductive, Res.string.secondary_cf_group_device),
     AndroidSecondaryFeatureEntry("cast", Res.string.secondary_cf_cast, Res.string.secondary_csd_feature_cast, Res.string.secondary_cf_group_device),
     AndroidSecondaryFeatureEntry("wallpapers", Res.string.secondary_cf_wallpapers, Res.string.secondary_csd_feature_wallpapers, Res.string.secondary_cf_group_device),
+    // 仪表主题只在新仪表（感应解锁 3.0）上显示；旧仪表连入口都不出现（见 androidThemeCatalogEntryVisible）。
+    AndroidSecondaryFeatureEntry("themes", Res.string.tshop_title, Res.string.tshop_entry_summary, Res.string.secondary_cf_group_device),
     AndroidSecondaryFeatureEntry("audio", Res.string.secondary_cf_audio, Res.string.secondary_cf_audio_hint, Res.string.secondary_cf_group_device),
     AndroidSecondaryFeatureEntry("services", Res.string.secondary_cf_services, Res.string.secondary_cf_services_hint, Res.string.secondary_cf_group_device),
     AndroidSecondaryFeatureEntry("ota", Res.string.secondary_cf_ota, Res.string.secondary_csd_feature_ota, Res.string.secondary_cf_group_device),
@@ -72,7 +74,7 @@ internal fun AndroidSecondaryCatalogPage(state: AppState, onBack: () -> Unit, on
                     scrollState = catalogScrollState)
             }
             if (searchState.isResultsVisible) {
-                AndroidSecondaryCatalogResults(query, onOpen,
+                AndroidSecondaryCatalogResults(state, query, onOpen,
                     Modifier.couiPageScroll(page).topAppBarSearchResults(searchState), page.contentPadding)
             }
         }
@@ -103,7 +105,9 @@ private fun AndroidSecondaryCatalogContent(
                 ) }
             }
         }
-        androidSecondaryFeatureEntries.filter { LocalAppHostCapabilities.current.allowsRoute(it.id) }.groupBy { it.group }.forEach { (group, entries) ->
+        androidSecondaryFeatureEntries.filter {
+            LocalAppHostCapabilities.current.allowsRoute(it.id) && androidThemeCatalogEntryVisible(it.id, state)
+        }.groupBy { it.group }.forEach { (group, entries) ->
             PreferenceCategory(title = stringResource(group))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
@@ -123,6 +127,7 @@ private fun AndroidSecondaryCatalogContent(
 /** Android CouiSettingsResults: filter the displayed title/summary and keep its flat card order. */
 @Composable
 private fun AndroidSecondaryCatalogResults(
+    state: AppState,
     query: String,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -131,7 +136,7 @@ private fun AndroidSecondaryCatalogResults(
     val keyword = query.trim()
     val capabilities = LocalAppHostCapabilities.current
     val hits = androidSecondaryFeatureEntries.filter { feature ->
-        capabilities.allowsRoute(feature.id) && (
+        capabilities.allowsRoute(feature.id) && androidThemeCatalogEntryVisible(feature.id, state) && (
         keyword.isEmpty() || stringResource(feature.title).contains(keyword, ignoreCase = true) ||
             androidSecondaryFeatureSummary(feature).orEmpty().contains(keyword, ignoreCase = true))
     }

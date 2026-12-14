@@ -279,6 +279,8 @@ object CouiVehicleSettingResolver {
             val enabled = setting?.supported ?: when (definition.id) {
                 "inductive-unlock" -> !rowContext.demo && snapshot.inductiveGeneration != 3
                 "inductive-unlock-3" -> !rowContext.demo && snapshot.inductiveGeneration == 3
+                // 仪表主题只有新仪表（感应解锁 3.0）可用；旧仪表不可用，按面板约定置灰（眼睛开关关时隐藏）。
+                "action-theme" -> !rowContext.demo && snapshot.inductiveGeneration == 3
                 "local-seat-visibility" -> !rowContext.demo
                 "custom-drive-mode" -> true
                 "local-controller" -> CouiVehicleSettingPolicy.controllerSupported(rowContext.model)

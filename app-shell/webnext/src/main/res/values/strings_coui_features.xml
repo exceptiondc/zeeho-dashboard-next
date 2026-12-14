@@ -37,6 +37,7 @@
     <string name="cf_widgets">桌面小组件</string>
     <string name="cf_widgets_hint">已有小组件与系统添加入口</string>
     <string name="cf_inductive">感应解锁</string>
+    <string name="cf_inductive_3">感应解锁 3.0</string>
     <string name="cf_inductive_hint">查看感应解锁版本并配对新设备</string>
     <string name="cf_cast">车机投屏</string>
     <string name="cf_cast_hint">连接车辆并投送手机画面</string>

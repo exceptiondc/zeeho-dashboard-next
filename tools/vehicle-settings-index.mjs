@@ -8,6 +8,8 @@ import { compileVehicleSettingsContract } from '../test/coui-vehicle-settings-ac
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const packageDir = path.join(root, 'app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext');
+// 共享 Compose 实现（composeApp/commonMain）用 shared: 前缀登记，避免只指向旧的 Android 页面。
+const sharedPackageDir = path.join(root, 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui');
 const defaultSourceDir = path.join(packageDir, 'vehicle/settings');
 const documentPath = path.join(root, 'docs/架构与维护/车辆设置-完整条目索引.md');
 const resourceDir = path.join(root, 'app-shell/webnext/src/main/res');
@@ -15,6 +17,8 @@ const resourceDir = path.join(root, 'app-shell/webnext/src/main/res');
 // These are implementation destinations, not a parallel inventory of settings or commands.
 const navigationFiles = {
   inductive: ['CouiInductiveUnlockPage.kt'],
+  inductive3: ['shared:ui/AndroidDeviceConnectionPages.kt'],
+  themes: ['shared:ui/AndroidMediaThemeShop.kt', 'shared:ui/ThemeShopModel.kt'],
   custom_drive_mode: ['vehicle/settings/ui/CouiCustomDriveModePage.kt'],
   controller: ['CouiControllerPage.kt'],
   cast: ['CouiMediaPages.kt', 'CouiCastStartFlow.kt'],
@@ -198,7 +202,8 @@ function actionDescription(entry, sourceDir) {
   if (action.kind === 'Navigation') {
     assert.ok(Object.hasOwn(navigationFiles, action.destination), 'Unmapped production navigation implementation: ' + action.destination);
     parts.push('→ ' + inline(action.destination));
-    parts.push(...navigationFiles[action.destination].map(file => sourceLink(path.join(packageDir, file))));
+    parts.push(...navigationFiles[action.destination].map(file => sourceLink(file.startsWith('shared:')
+      ? path.join(sharedPackageDir, file.slice('shared:'.length)) : path.join(packageDir, file))));
   } else if (entry.visibilityRule === 'MeterBattery') {
     parts.push(sourceLink(path.join(sourceDir, 'ui/CouiMeterBatteryEditor.kt'), '仪表参数编辑'),
       sourceLink(ui, '连接与写前回读'), sourceLink(path.join(packageDir, 'MeterDisplayWire.java'), '仪表协议'));

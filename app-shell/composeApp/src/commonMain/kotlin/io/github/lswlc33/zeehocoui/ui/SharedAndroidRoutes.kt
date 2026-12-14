@@ -54,6 +54,8 @@ internal val sharedAndroidDestinations: List<AppRoute> = listOf(
     AppRoute.VehicleNfc,
     AppRoute.Wallpapers,
     AppRoute.WallpaperExperimental,
+    AppRoute.Themes,
+    AppRoute.ThemeDetail("1", 1),
     AppRoute.HomeWallpaper,
     AppRoute.VehicleModel,
     AppRoute.VehicleModelPaint,
