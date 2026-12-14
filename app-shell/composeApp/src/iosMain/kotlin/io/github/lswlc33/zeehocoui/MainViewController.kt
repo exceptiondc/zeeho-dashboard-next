@@ -77,7 +77,13 @@ private fun createMainViewController(
             SystemSurfacesController(repository, IosPlatformSystemSurfaces(it), platform, generatedProtocolCredentials())
         } }
         LaunchedEffect(repository, historyPort) {
-            repository.state.collect { state -> historyPort.recordObservation(state) }
+            repository.state.collect { state ->
+                // Ledger parsing and NSUserDefaults.synchronize() are synchronous; keep them
+                // off the Compose/UIKit dispatcher so refresh bursts cannot block a frame.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    historyPort.recordObservation(state)
+                }
+            }
         }
         LaunchedEffect(repository) {
             while (isActive) {

@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -116,6 +117,11 @@ class CouiMainActivity : ComponentActivity() {
     }
 
     private fun systemBars(dark: Boolean) {
+        // 应用内主题可能被固定成与系统相反的深浅：XML 的 values-night 兜不住。窗口底色跟随
+        // 已解析的主题，冷启动后的窗口重现（返回子页、压缩恢复）不再闪一下浅色底。
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(
+            ContextCompat.getColor(this, if (dark) R.color.page_dark else R.color.page_light),
+        ))
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },

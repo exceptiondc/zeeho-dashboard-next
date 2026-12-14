@@ -316,6 +316,16 @@ internal object RideTrackPolicy {
         return track.startMs + (track.durationMs * safe.toDouble()).toLong()
     }
 
+    /** Shortest interval between two published replay frames; bounds native map and metric work per second. */
+    const val PUBLISH_BUDGET_NANOS = 32_000_000L
+
+    /**
+     * The clock keeps advancing every display frame; only publication to the map and metrics is bounded.
+     * A 120 Hz screen therefore drives at most ~31 map updates per second instead of one per frame.
+     */
+    fun publishDue(nowNanos: Long, lastPublishedNanos: Long): Boolean =
+        nowNanos - lastPublishedNanos >= PUBLISH_BUDGET_NANOS
+
     /** Monotonic elapsed wall time at the selected rate, never point index or a fixed animation length. */
     fun advance(startMs: Long, elapsedNanos: Long, rate: Double, endMs: Long): Long {
         val safeRate = rate.takeIf { it in rates } ?: 1.0

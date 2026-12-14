@@ -1,10 +1,10 @@
 package io.github.lswlc33.zeehocoui.ui
 
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -389,10 +389,17 @@ internal fun HomePage(
     }
 }
 
+/** 呼吸感在绘制阶段读取：在组合里读会让整块骨架每帧重组，首次加载反而更卡。 */
+@Composable
+private fun Modifier.skeletonFill(alpha: State<Float>): Modifier {
+    val color = COUITheme.colorScheme.labelTertiary
+    return drawBehind { drawRect(color.copy(alpha = alpha.value)) }
+}
+
 @Composable
 private fun HomeLoadingSkeleton() {
     val transition = rememberInfiniteTransition(label = "home_skeleton")
-    val alpha by transition.animateFloat(
+    val shimmerAlpha = transition.animateFloat(
         initialValue = 0.08f,
         targetValue = 0.20f,
         animationSpec = infiniteRepeatable(
@@ -401,7 +408,6 @@ private fun HomeLoadingSkeleton() {
         ),
         label = "home_skeleton_alpha",
     )
-    val shimmer = COUITheme.colorScheme.labelTertiary.copy(alpha = alpha)
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -418,14 +424,14 @@ private fun HomeLoadingSkeleton() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.width(92.dp).height(18.dp).clip(RoundedCornerShape(9.dp)).background(shimmer))
-                    Box(Modifier.width(68.dp).height(24.dp).clip(RoundedCornerShape(12.dp)).background(shimmer))
+                    Box(Modifier.width(92.dp).height(18.dp).clip(RoundedCornerShape(9.dp)).skeletonFill(shimmerAlpha))
+                    Box(Modifier.width(68.dp).height(24.dp).clip(RoundedCornerShape(12.dp)).skeletonFill(shimmerAlpha))
                 }
-                Box(Modifier.fillMaxWidth(0.72f).height(124.dp).clip(RoundedCornerShape(20.dp)).background(shimmer))
+                Box(Modifier.fillMaxWidth(0.72f).height(124.dp).clip(RoundedCornerShape(20.dp)).skeletonFill(shimmerAlpha))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Box(Modifier.width(64.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(shimmer))
-                    Box(Modifier.width(64.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(shimmer))
-                    Box(Modifier.width(64.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(shimmer))
+                    Box(Modifier.width(64.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).skeletonFill(shimmerAlpha))
+                    Box(Modifier.width(64.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).skeletonFill(shimmerAlpha))
+                    Box(Modifier.width(64.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).skeletonFill(shimmerAlpha))
                 }
             }
         }
@@ -434,7 +440,7 @@ private fun HomeLoadingSkeleton() {
             repeat(3) {
                 Card(Modifier.weight(1f), cornerRadius = 16.dp) {
                     Box(Modifier.fillMaxWidth().height(54.dp).padding(14.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.fillMaxWidth(0.65f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(shimmer))
+                        Box(Modifier.fillMaxWidth(0.65f).height(14.dp).clip(RoundedCornerShape(7.dp)).skeletonFill(shimmerAlpha))
                     }
                 }
             }
@@ -444,9 +450,9 @@ private fun HomeLoadingSkeleton() {
             repeat(2) {
                 Card(Modifier.weight(1f), cornerRadius = 18.dp) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.width(56.dp).height(12.dp).clip(RoundedCornerShape(6.dp)).background(shimmer))
-                        Box(Modifier.width(88.dp).height(22.dp).clip(RoundedCornerShape(8.dp)).background(shimmer))
-                        Box(Modifier.fillMaxWidth(0.8f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(shimmer))
+                        Box(Modifier.width(56.dp).height(12.dp).clip(RoundedCornerShape(6.dp)).skeletonFill(shimmerAlpha))
+                        Box(Modifier.width(88.dp).height(22.dp).clip(RoundedCornerShape(8.dp)).skeletonFill(shimmerAlpha))
+                        Box(Modifier.fillMaxWidth(0.8f).height(12.dp).clip(RoundedCornerShape(6.dp)).skeletonFill(shimmerAlpha))
                     }
                 }
             }
@@ -454,8 +460,8 @@ private fun HomeLoadingSkeleton() {
         // Location / recent card placeholder
         Card(Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.width(72.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(shimmer))
-                Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(shimmer))
+                Box(Modifier.width(72.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).skeletonFill(shimmerAlpha))
+                Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).skeletonFill(shimmerAlpha))
             }
         }
     }

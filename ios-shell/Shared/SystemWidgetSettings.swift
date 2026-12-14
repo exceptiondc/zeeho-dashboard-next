@@ -18,26 +18,31 @@ public struct SystemWidgetSettings: Codable, Equatable, Sendable {
     public var showTime: Bool
     /// 深浅色：-1 跟随系统、0 浅色、1 深色（与 Android widget_dark 同语义）。
     public var darkMode: Int
-    /// 统计槽位的指标顺序：4×4 六格、4×2 两格共用一份有序列表，
-    /// 展示层按 family 截取（large 取 6、medium 取 2）。
+    /// 4×4 大号六格统计顺序（空表示沿用该档默认顺序）。
     public var stats: [WidgetStatField]
+    /// 4×2 中号两格统计顺序；与大号各自保存，改一个尺寸不会重排另一个。
+    public var mediumStats: [WidgetStatField]
     public var statsHidden: Bool
-    /// 充电态独立统计格（与 Android 4×2/4×4 的充电配置同语义）；空表示沿用默认充电指标。
+    /// 4×4 充电态独立六格；空表示沿用日常配置（与 Android 4×4 充电配置同语义）。
     public var chargingStats: [WidgetStatField]
+    /// 4×2 充电态独立两格；空表示沿用日常中号配置。
+    public var mediumChargingStats: [WidgetStatField]
     /// 灵动岛紧凑态左右两个数值指标（只显示数值，不带图标/单位）。
     public var compactLeading: WidgetStatField
     public var compactTrailing: WidgetStatField
 
-    private enum CodingKeys: String, CodingKey { case accountHash, vehicleID, showName, showTime, darkMode, stats, statsHidden, chargingStats, compactLeading, compactTrailing }
+    private enum CodingKeys: String, CodingKey { case accountHash, vehicleID, showName, showTime, darkMode, stats, mediumStats, statsHidden, chargingStats, mediumChargingStats, compactLeading, compactTrailing }
 
     public init(accountHash: String, vehicleID: String? = nil, showName: Bool = true, showTime: Bool = true,
-                darkMode: Int = -1, stats: [WidgetStatField] = [], statsHidden: Bool = false,
-                chargingStats: [WidgetStatField] = [],
+                darkMode: Int = -1, stats: [WidgetStatField] = [], mediumStats: [WidgetStatField] = [],
+                statsHidden: Bool = false,
+                chargingStats: [WidgetStatField] = [], mediumChargingStats: [WidgetStatField] = [],
                 compactLeading: WidgetStatField = .soc, compactTrailing: WidgetStatField = .range) {
         self.accountHash = accountHash; self.vehicleID = vehicleID
         self.showName = showName; self.showTime = showTime
-        self.darkMode = darkMode; self.stats = stats; self.statsHidden = statsHidden
-        self.chargingStats = chargingStats
+        self.darkMode = darkMode; self.stats = stats; self.mediumStats = mediumStats
+        self.statsHidden = statsHidden
+        self.chargingStats = chargingStats; self.mediumChargingStats = mediumChargingStats
         self.compactLeading = compactLeading; self.compactTrailing = compactTrailing
     }
 
@@ -49,9 +54,16 @@ public struct SystemWidgetSettings: Codable, Equatable, Sendable {
         showName = (try? box.decodeIfPresent(Bool.self, forKey: .showName)) ?? true
         showTime = (try? box.decodeIfPresent(Bool.self, forKey: .showTime)) ?? true
         darkMode = (try? box.decodeIfPresent(Int.self, forKey: .darkMode)) ?? -1
-        stats = (try? box.decodeIfPresent([WidgetStatField].self, forKey: .stats)) ?? []
+        let legacyLarge = (try? box.decodeIfPresent([WidgetStatField].self, forKey: .stats)) ?? []
+        stats = legacyLarge
+        // 旧配置只有一份共用列表，中号按当年的展示口径取前两格，不整份丢弃。
+        mediumStats = (try? box.decodeIfPresent([WidgetStatField].self, forKey: .mediumStats))
+            ?? Array(legacyLarge.prefix(2))
         statsHidden = (try? box.decodeIfPresent(Bool.self, forKey: .statsHidden)) ?? false
-        chargingStats = (try? box.decodeIfPresent([WidgetStatField].self, forKey: .chargingStats)) ?? []
+        let legacyCharging = (try? box.decodeIfPresent([WidgetStatField].self, forKey: .chargingStats)) ?? []
+        chargingStats = legacyCharging
+        mediumChargingStats = (try? box.decodeIfPresent([WidgetStatField].self, forKey: .mediumChargingStats))
+            ?? Array(legacyCharging.prefix(2))
         compactLeading = (try? box.decodeIfPresent(WidgetStatField.self, forKey: .compactLeading)) ?? .soc
         compactTrailing = (try? box.decodeIfPresent(WidgetStatField.self, forKey: .compactTrailing)) ?? .range
     }
@@ -63,11 +75,17 @@ public struct SystemWidgetSettings: Codable, Equatable, Sendable {
               stats.count <= 6,
               stats.allSatisfy({ WidgetStatField.selectable.contains($0) }),
               Set(stats).count == stats.count,
+              mediumStats.count <= 2,
+              mediumStats.allSatisfy({ WidgetStatField.selectable.contains($0) }),
+              Set(mediumStats).count == mediumStats.count,
               WidgetStatField.selectable.contains(compactLeading),
               WidgetStatField.selectable.contains(compactTrailing),
               chargingStats.count <= 6,
               chargingStats.allSatisfy({ WidgetStatField.selectable.contains($0) }),
-              Set(chargingStats).count == chargingStats.count else {
+              Set(chargingStats).count == chargingStats.count,
+              mediumChargingStats.count <= 2,
+              mediumChargingStats.allSatisfy({ WidgetStatField.selectable.contains($0) }),
+              Set(mediumChargingStats).count == mediumChargingStats.count else {
             throw SystemSnapshotError("invalid_widget_settings")
         }
         return self

@@ -1,10 +1,10 @@
 package io.github.lswlc33.zeehocoui.vehicle.settings
 
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -189,8 +189,12 @@ fun VehicleSettingsPage(
     val latestSnapshot by rememberUpdatedState(liveSnapshot)
     val latestContext by rememberUpdatedState(settingsContext)
     // Only static preview labels are cached; live evidence is resolved on every publication.
+    // 目录投影对 context / snapshot / 本地化文本是纯函数；这一页在根 pager 里常驻组合，
+    // 不缓存就会在每次无关重组时重新过滤、排序整本条目目录。
     val pageModel = if (preview) remember(templates) { CouiVehicleSettingPreview.resolve(text) }
-        else CouiVehicleSettingResolver.resolvePage(settingsContext, liveSnapshot, text)
+        else remember(settingsContext, liveSnapshot, text) {
+            CouiVehicleSettingResolver.resolvePage(settingsContext, liveSnapshot, text)
+        }
 
     LaunchedEffect(status, writingKey) {
         if (status.isNotBlank() && writingKey == null) snackbar.showSnackbar(status)
@@ -458,10 +462,17 @@ fun VehicleSettingsPage(
         })
 }
 
+/** 同首页骨架：呼吸感只在绘制阶段读取，避免整页骨架每帧重组。 */
+@Composable
+private fun Modifier.settingsSkeletonFill(alpha: State<Float>): Modifier {
+    val color = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme.labelTertiary
+    return drawBehind { drawRect(color.copy(alpha = alpha.value)) }
+}
+
 @Composable
 private fun VehicleSettingsLoadingSkeleton() {
     val transition = rememberInfiniteTransition(label = "vs_skeleton")
-    val alpha by transition.animateFloat(
+    val shimmerAlpha = transition.animateFloat(
         initialValue = 0.08f,
         targetValue = 0.20f,
         animationSpec = infiniteRepeatable(
@@ -470,7 +481,6 @@ private fun VehicleSettingsLoadingSkeleton() {
         ),
         label = "vs_skeleton_alpha",
     )
-    val shimmer = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme.labelTertiary.copy(alpha = alpha)
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -486,10 +496,10 @@ private fun VehicleSettingsLoadingSkeleton() {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(shimmer))
-                        Box(Modifier.width(if (it % 2 == 0) 96.dp else 120.dp).height(16.dp).clip(RoundedCornerShape(8.dp)).background(shimmer))
+                        Box(Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).settingsSkeletonFill(shimmerAlpha))
+                        Box(Modifier.width(if (it % 2 == 0) 96.dp else 120.dp).height(16.dp).clip(RoundedCornerShape(8.dp)).settingsSkeletonFill(shimmerAlpha))
                     }
-                    Box(Modifier.width(34.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(shimmer))
+                    Box(Modifier.width(34.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).settingsSkeletonFill(shimmerAlpha))
                 }
             }
         }

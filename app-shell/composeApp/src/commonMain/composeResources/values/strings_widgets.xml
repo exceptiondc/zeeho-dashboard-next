@@ -27,7 +27,11 @@
     <string name="widget_compact_hint">Compact mode shows two numbers only, without icons or units.</string>
     <string name="widget_show_statistics">Show statistics</string>
     <string name="widget_statistics">Statistics</string>
-    <string name="widget_stats_hint">Medium widgets use two slots; large widgets use six. Missing observations stay unknown.</string>
+    <string name="widget_stats_hint">Medium (4×2) and large (4×4) are configured separately. Missing observations stay unknown.</string>
+    <string name="widget_stats_medium_title">4×2 medium statistics</string>
+    <string name="widget_stats_large_title">4×4 large statistics</string>
+    <string name="widget_medium_slot_top">Top slot</string>
+    <string name="widget_medium_slot_bottom">Bottom slot</string>
     <string name="widget_slot">Statistic %1$d</string>
     <string name="widget_sync">Refresh and synchronize</string>
     <string name="widget_reload">Read extension configuration</string>
@@ -92,7 +96,7 @@
     <string name="widget_location_auth_when_in_use">While Using (Always recommended)</string>
     <string name="widget_location_auth_denied">Denied (tap to open Settings)</string>
     <string name="widget_location_auth_unset">Not Determined</string>
-    <string name="widget_slot_hint">Medium (4×2) uses the first two slots; large (4×4) uses all six.</string>
+    <string name="widget_slot_hint">The medium (4×2) two slots and the large (4×4) six slots save separately; editing one size never overwrites the other.</string>
     <string name="widget_slot_tl">Top left</string>
     <string name="widget_slot_tm">Top middle</string>
     <string name="widget_slot_tr">Top right</string>
@@ -100,7 +104,7 @@
     <string name="widget_slot_bm">Bottom middle</string>
     <string name="widget_slot_br">Bottom right</string>
     <string name="widget_stats_charging">Separate charging statistics</string>
-    <string name="widget_stats_charging_hint">Off reuses the daily set; on lets charging pick its own six fields.</string>
+    <string name="widget_stats_charging_hint">Off reuses the daily set; on lets the medium and large sizes each pick their own charging fields.</string>
     <string name="carplay_link_status">Connection status</string>
     <string name="carplay_link_ready">Native receiver and vehicle actions are wired up.</string>
     <string name="carplay_link_missing">Vehicle link is not available on this platform.</string>

@@ -16,8 +16,10 @@ struct ZeehoVehicleEntry: TimelineEntry {
     var showTime = true
     /// 深浅色：-1 跟随系统、0 浅色、1 深色（与 Android widget_dark 同语义）。
     var darkMode: Int = -1
-    /// 4×4 六格 / 4×2 两格的统计指标；空数组表示用该档默认顺序。
+    /// 4×4 六格统计；空数组表示用大号默认顺序。
     var stats: [WidgetStatField] = []
+    /// 4×2 两格统计；与大号各存一份，空数组表示用中号默认顺序。
+    var mediumStats: [WidgetStatField] = []
     /// 原生编辑面板里「隐藏统计」开关；true 时 4×4/4×2 的统计块整块不占位。
     var statsHidden = false
     /// 这一帧的数据来源（诊断用，也决定「打开面板同步」那句提示要不要出现）。
@@ -45,12 +47,16 @@ struct ZeehoVehicleEntry: TimelineEntry {
         }
     }
 
-    /// 该档位实际使用的统计指标（空则默认）。
+    /// 该档位实际使用的统计指标：4×2 只读中号列表、4×4 只读大号列表，空则用该档默认。
     func statFields(for family: WidgetFamily) -> [WidgetStatField] {
-        let defaults = family == .systemLarge ? WidgetStatField.defaultLarge
-            : family == .systemMedium ? WidgetStatField.defaultMedium : []
-        guard !defaults.isEmpty else { return [] }
-        let resolved = stats.filter { WidgetStatField.selectable.contains($0) }
+        let configured: [WidgetStatField]
+        let defaults: [WidgetStatField]
+        switch family {
+        case .systemLarge: configured = stats; defaults = WidgetStatField.defaultLarge
+        case .systemMedium: configured = mediumStats; defaults = WidgetStatField.defaultMedium
+        default: return []
+        }
+        let resolved = configured.filter { WidgetStatField.selectable.contains($0) }
         var result: [WidgetStatField] = []
         for field in resolved where !result.contains(field) { result.append(field) }
         for field in defaults where result.count < defaults.count && !result.contains(field) { result.append(field) }
@@ -257,8 +263,8 @@ struct ZeehoVehicleProvider: TimelineProvider {
             if deadline > now && deadline <= refreshAfter {
                 entries.append(ZeehoVehicleEntry(date: deadline, snapshot: snapshot, requiresRefresh: true,
                     showName: entry.showName, showTime: entry.showTime, darkMode: entry.darkMode,
-                    stats: entry.stats, statsHidden: entry.statsHidden, origin: entry.origin,
-                    authorizationProof: entry.authorizationProof))
+                    stats: entry.stats, mediumStats: entry.mediumStats, statsHidden: entry.statsHidden,
+                    origin: entry.origin, authorizationProof: entry.authorizationProof))
             }
         }
         // 这是刷新请求，不是系统保证；扩展自取到新数据时会另外请求一次 reload
@@ -316,19 +322,21 @@ enum ZeehoWidgetReader {
         if let owner = owner, let value = snapshot, value.owner == owner { currentSnapshot = value }
         else { currentSnapshot = nil }
         let projected = SystemSnapshotStore.applyingDualDisplay(currentSnapshot)
-        // 充电时优先用独立的充电统计集；未配置则回落到日常集合（不猜指标）。
+        // 充电时优先用对应尺寸的独立充电统计集；未配置则回落到该尺寸日常集合（不猜指标）。
+        // 4×4 与 4×2 各取一份顺序，尺寸之间不共享。
         let charging = projected?.vehicle?.visibleCharging(at: date) == true
-        let preferredStats: [WidgetStatField]
-        if charging, let chargingStats = settings?.chargingStats, !chargingStats.isEmpty {
-            preferredStats = chargingStats
-        } else {
-            preferredStats = settings?.stats ?? []
-        }
+        let dailyLarge = settings?.stats ?? []
+        let dailyMedium = settings?.mediumStats ?? []
+        let chargingLarge = settings?.chargingStats ?? []
+        let chargingMedium = settings?.mediumChargingStats ?? []
+        let preferredStats = charging && !chargingLarge.isEmpty ? chargingLarge : dailyLarge
+        let preferredMediumStats = charging && !chargingMedium.isEmpty ? chargingMedium : dailyMedium
         return ZeehoVehicleEntry(date: date, snapshot: projected, requiresRefresh: false,
             showName: showName ?? settings?.showName ?? true,
             showTime: showTime ?? settings?.showTime ?? true,
             darkMode: settings?.darkMode ?? -1,
-            stats: preferredStats, statsHidden: settings?.statsHidden ?? false, origin: origin)
+            stats: preferredStats, mediumStats: preferredMediumStats,
+            statsHidden: settings?.statsHidden ?? false, origin: origin)
     }
 
     private static func readSnapshot(at date: Date, vehicleID: String?) -> SystemSnapshot? {

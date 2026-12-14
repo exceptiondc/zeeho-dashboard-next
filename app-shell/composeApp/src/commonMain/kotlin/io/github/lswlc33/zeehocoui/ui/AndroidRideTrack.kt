@@ -1,13 +1,16 @@
 package io.github.lswlc33.zeehocoui.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -74,9 +77,14 @@ private fun AndroidRideTrackPlayer(track: RideTrack, state: AppState, active: Bo
         fun ownsClock() = isActive && playing && currentActive.value && epoch == capturedEpoch && rate == capturedRate
         if (!track.playable || !ownsClock()) return@LaunchedEffect
         val start = cursor; val began = withFrameNanos { it }
+        var lastFrame = began
         while (ownsClock()) {
             val now = withFrameNanos { it }; currentCoroutineContext().ensureActive()
             if (!ownsClock()) return@LaunchedEffect
+            // The clock stays time-based; publication to the native map and metrics is bounded so a
+            // 120 Hz display cannot drive the interop view at 120 updates per second.
+            if (!RideTrackPolicy.publishDue(now, lastFrame)) continue
+            lastFrame = now
             cursor = RideTrackPolicy.advance(start, now - began, capturedRate, track.endMs)
             if (cursor >= track.endMs) { playing = false; break }
         }
@@ -85,6 +93,8 @@ private fun AndroidRideTrackPlayer(track: RideTrack, state: AppState, active: Bo
     val mapHost = LocalHistoryHostPort.current; val identity = state.historyIdentity()
     val points = remember(track) { track.samples.map { HistoryMapPoint(it.latitude, it.longitude, it.gapBefore, it.speedKmh) } }
     val playhead = frame?.takeUnless { it.missing }?.let { HistoryMapPoint(RideTrackPolicy.latitude(it.y!!), RideTrackPolicy.longitude(it.x!!), speedKmh = it.speedKmh) }
+    val clockSecond = frame?.timeMs?.div(1000L)
+    val clockText = remember(clockSecond) { clockSecond?.let { formatHomeLocalDateTime(it * 1000L, "HH:mm:ss") } ?: "—" }
     val progress = if (track.durationMs > 0) ((cursor - track.startMs).toDouble() / track.durationMs).toFloat() else 0f
     fun command(action: String) { viewportAction = action; viewportActionId++ }
     CouiPageScaffold(stringResource(Res.string.android_ride_track_title), modifier.fillMaxSize(), onBack = onBack, topBarStyle = CouiTopBarStyle.Small) { page ->
@@ -92,17 +102,18 @@ private fun AndroidRideTrackPlayer(track: RideTrack, state: AppState, active: Bo
             val side = androidRideTrackSideBySide(maxWidth, maxHeight)
             val panelMaxHeight = androidRideTrackPanelMaxHeight(maxHeight, side)
             AndroidRideTrackLayout(side, map = {
-                Card(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize()) {
-                        if (displayValid && mapHost != null && identity != null) {
-                            mapHost.MapSurface(HistoryMapRequest(identity, visible = true, rideVisible = true, track = points, playhead = playhead,
-                                viewportAction = viewportAction, viewportActionId = viewportActionId), Modifier.fillMaxSize())
-                        } else if (displayValid) AndroidRideTrackOffline(track, playhead, viewportAction, viewportActionId, Modifier.fillMaxSize())
-                        Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TrackMapButton("+", stringResource(Res.string.android_ride_track_zoom_in)) { command("zoom_in") }
-                            TrackMapButton("⊙", stringResource(Res.string.android_ride_track_fit)) { command("fit") }
-                            TrackMapButton("−", stringResource(Res.string.android_ride_track_zoom_out)) { command("zoom_out") }
-                        }
+                // Keep the same direct interop hierarchy as the vehicle location map. A COUI
+                // Card underneath a UIKitView may capture a black layer on iOS.
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(COUITheme.colorScheme.card)) {
+                    if (displayValid && mapHost != null && identity != null) {
+                        mapHost.MapSurface(HistoryMapRequest(identity, visible = true, rideVisible = true, interactive = true,
+                            track = points, playhead = playhead, viewportAction = viewportAction, viewportActionId = viewportActionId),
+                            Modifier.fillMaxSize())
+                    } else if (displayValid) AndroidRideTrackOffline(track, playhead, viewportAction, viewportActionId, Modifier.fillMaxSize())
+                    Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TrackMapButton("+", stringResource(Res.string.android_ride_track_zoom_in)) { command("zoom_in") }
+                        TrackMapButton("⊙", stringResource(Res.string.android_ride_track_fit)) { command("fit") }
+                        TrackMapButton("−", stringResource(Res.string.android_ride_track_zoom_out)) { command("zoom_out") }
                     }
                 }
             }, panel = {
@@ -110,7 +121,7 @@ private fun AndroidRideTrackPlayer(track: RideTrack, state: AppState, active: Bo
                     Column(Modifier.fillMaxWidth().heightIn(max = panelMaxHeight).verticalScroll(rememberScrollState())) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             AndroidRideTrackMetric(stringResource(Res.string.ride_parity_speed), frame?.speedKmh?.let { androidRideNumber(it, 1) + " km/h" } ?: "—", Modifier.weight(1f))
-                            AndroidRideTrackMetric(stringResource(Res.string.android_ride_track_clock), frame?.let { formatHomeLocalDateTime(it.timeMs, "HH:mm:ss") } ?: "—", Modifier.weight(1f))
+                            AndroidRideTrackMetric(stringResource(Res.string.android_ride_track_clock), clockText, Modifier.weight(1f))
                             AndroidRideTrackMetric(stringResource(Res.string.android_ride_track_distance), frame?.distanceMeters?.let { androidRideNumber(it, 0) + " m" } ?: "—", Modifier.weight(1f))
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -150,8 +150,12 @@ public fun ZeehoCouiApp(
     }
     COUITheme(controller = theme) {
         val dark = COUITheme.colorScheme.isDark
-        DisposableEffect(theme, onDarkChanged, dark) {
-            onDarkChanged?.invoke(dark)
+        // Hosts pass a method reference (new identity on every recomposition of the host content).
+        // Keying this effect on that parameter re-ran the host's window/system-bar reconfigure on
+        // unrelated recompositions; only the resolved lightness may reselect the bar style.
+        val latestDarkChanged by rememberUpdatedState(onDarkChanged)
+        DisposableEffect(theme, dark) {
+            latestDarkChanged?.invoke(dark)
             onDispose {}
         }
         val unavailable = stringResource(Res.string.shell_action_unavailable)

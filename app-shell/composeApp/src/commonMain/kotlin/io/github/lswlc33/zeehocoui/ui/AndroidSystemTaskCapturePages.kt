@@ -36,8 +36,10 @@ internal fun AndroidSystemTasksPage(state: AppState, onBack: () -> Unit, onOpen:
     val native = "tasks_native" in session.port.capabilities
     var cloud by remember(session) { mutableStateOf(JsonObject(emptyMap())) }
     var busy by remember { mutableStateOf(false) }
+    var claimedToday by remember(session) { mutableStateOf(false) }
     var confirmation by remember(session) { mutableStateOf("") }
     var taskCode by remember { mutableStateOf("") }
+    var taskName by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var ticket by remember { mutableStateOf<AppFeatureWriteTicket?>(null) }
     var notes by remember(session) { mutableStateOf(emptyList<Pair<String, String>>()) }
@@ -56,6 +58,8 @@ internal fun AndroidSystemTasksPage(state: AppState, onBack: () -> Unit, onOpen:
             listOf("count", "tasks", "integral").forEachIndexed { index, key -> put(key, buildJsonObject {
                 put("ok", replies[index].ok && !replies[index].auth); put("auth", replies[index].auth); put("data", replies[index].data ?: JsonNull)
             }) }
+            // 仓库宿主没有原生奖品记账；本次会话领取成功后就保持「已领取」展示。
+            put("claimed", claimedToday)
         }
     }
     fun refresh() {
@@ -80,9 +84,74 @@ internal fun AndroidSystemTasksPage(state: AppState, onBack: () -> Unit, onOpen:
     fun cancel() { ticket?.let { repository?.cancelFeatureWrite(it.id) }; ticket = null; confirmation = "" }
     fun ask(action: String) {
         if (!ready) return
-        if (native || action != "task.sign") confirmation = action
-        else if (repository != null) scope.launch {
+        // 只有签到需要提前准备票据；单条/一键/盲盒在用户确认后由真实任务执行器
+        // 逐次 prepare + confirm，不能偷偷降级成一次签到。
+        if (action != "task.sign") { confirmation = action; return }
+        if (native) { confirmation = action; return }
+        if (repository != null) scope.launch {
             session.protect { ticket = repository.prepareFeatureWrite(identity, "signin"); confirmation = action }
+        }
+    }
+
+    suspend fun noteText(note: TaskNote): String = getString(when (note) {
+        TaskNote.Signed -> Res.string.asp_cat_task_note_signed
+        TaskNote.SignFailed -> Res.string.asp_cat_task_note_sign_failed
+        TaskNote.AlreadyDone -> Res.string.asp_cat_task_note_already
+        TaskNote.NotListed -> Res.string.asp_cat_task_note_not_listed
+        TaskNote.ReadFailed -> Res.string.asp_cat_task_note_read_failed
+        TaskNote.AuthExpired -> Res.string.asp_cat_task_note_auth
+        TaskNote.Stale -> Res.string.asp_cat_task_note_stale
+        TaskNote.SquareUnavailable -> Res.string.asp_cat_task_note_square_failed
+        TaskNote.WriteFailed -> Res.string.asp_cat_task_note_write_failed
+        TaskNote.PostPublished -> Res.string.asp_cat_task_note_post_published
+        TaskNote.PostDeleted -> Res.string.asp_cat_task_note_post_deleted
+        TaskNote.PostRetained -> Res.string.asp_cat_task_note_post_retained
+        TaskNote.PostBaselineFailed -> Res.string.asp_cat_task_note_post_baseline_failed
+        TaskNote.Verified -> Res.string.asp_cat_task_note_verified
+        TaskNote.VerifyFailed -> Res.string.asp_cat_task_note_verify_failed
+        TaskNote.Claimed -> Res.string.asp_cat_task_note_claimed
+        TaskNote.ClaimUnavailable -> Res.string.asp_cat_task_note_claim_failed
+    })
+
+    /** 没有原生任务宿主时（例如 iOS）走同一批真实端点；每条都回读任务表。 */
+    suspend fun runRepositoryAction(action: String) {
+        val repo = repository ?: return
+        busy = true
+        try {
+            val runner = TaskActionRunner(RepositoryTaskActionHost(repo, identity), repo.state.value.account?.userid.orEmpty())
+            val result = when (action) {
+                "task.sign" -> {
+                    val pending = ticket
+                    ticket = null
+                    if (pending == null) listOf(TaskNote.WriteFailed) else {
+                        val reply = repo.confirmFeatureWrite(pending.id)
+                        listOf(when {
+                            reply.auth -> TaskNote.AuthExpired
+                            reply.live -> TaskNote.Signed
+                            else -> TaskNote.SignFailed
+                        })
+                    }
+                }
+                "task.single" -> runner.complete(taskCode, content.ifBlank { defaultPost })
+                "task.quick" -> runner.completeAll(content.ifBlank { defaultPost })
+                "task.claim" -> runner.claimPrize()
+                else -> emptyList()
+            }
+            if (!repo.featureIdentityCurrent(identity)) return
+            if (TaskNote.Claimed in result) claimedToday = true
+            log(result.map { noteText(it) })
+            loadCloud()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: AppFailure) {
+            if (repo.featureIdentityCurrent(identity)) {
+                val note = if (failure.code == "STALE_RESULT") TaskNote.Stale else TaskNote.WriteFailed
+                log(listOf(noteText(note)))
+            }
+        } catch (_: Exception) {
+            if (repo.featureIdentityCurrent(identity)) feedback.snackbar.showSnackbar(getString(Res.string.sys_failed))
+        } finally {
+            busy = false
         }
     }
     CouiPage(title = stringResource(Res.string.asp_cat_task_title), onBack = onBack, modifier = modifier,
@@ -90,29 +159,32 @@ internal fun AndroidSystemTasksPage(state: AppState, onBack: () -> Unit, onOpen:
             if ("automation" in session.port.capabilities) IconButton(onClick = { onOpen("automation") }) { Icon(COUIIcons.Settings, stringResource(Res.string.asp_me_bg_tasks)) }
             if ("notifications" in session.port.capabilities) IconButton(onClick = { onOpen("notifications") }) { Icon(COUIIcons.Messages, stringResource(Res.string.asp_me_bg_notify)) }
         }, overlays = {
-            CouiOverlayDialog(show = confirmation.isNotEmpty(), title = stringResource(when (confirmation) {
-                "task.sign" -> Res.string.asp_ctp_sign; "task.claim" -> Res.string.sys_task_claim; else -> Res.string.asp_cat_task_quick
-            }), summary = stringResource(when (confirmation) {
-                "task.sign" -> Res.string.asp_cat_task_signin_confirm; "task.claim" -> Res.string.sys_task_claim_body; else -> Res.string.asp_cat_task_quick_confirm
-            }), onDismissRequest = { cancel() }, customContent = {
-                if (confirmation == "task.quick" || confirmation == "task.single" && taskCode == "1023") InputPreference(
+            val confirmKind = taskConfirmKind(confirmation, taskCode)
+            CouiOverlayDialog(show = confirmation.isNotEmpty(), title = when (confirmKind) {
+                TaskConfirmKind.Sign -> stringResource(Res.string.asp_ctp_sign)
+                TaskConfirmKind.Claim -> stringResource(Res.string.sys_task_claim)
+                TaskConfirmKind.Quick -> stringResource(Res.string.asp_cat_task_quick)
+                else -> stringResource(Res.string.asp_cat_task_single_title, taskName.ifBlank { taskCode })
+            }, summary = when (confirmKind) {
+                TaskConfirmKind.Sign -> stringResource(Res.string.asp_cat_task_signin_confirm)
+                TaskConfirmKind.Claim -> stringResource(Res.string.sys_task_claim_body)
+                TaskConfirmKind.Quick -> stringResource(Res.string.asp_cat_task_quick_confirm)
+                TaskConfirmKind.SinglePost -> stringResource(Res.string.asp_cat_task_single_post_confirm)
+                TaskConfirmKind.SingleLike -> stringResource(Res.string.asp_cat_task_single_like_confirm)
+                TaskConfirmKind.SingleShare -> stringResource(Res.string.asp_cat_task_single_share_confirm)
+                TaskConfirmKind.SingleUnsupported -> stringResource(Res.string.asp_cat_task_single_unsupported)
+            }, onDismissRequest = { if (!busy) cancel() }, customContent = {
+                if (confirmKind.showsContent) InputPreference(
                     value = content, onValueChange = { content = it.take(2000) }, title = stringResource(Res.string.asp_cat_task_content_optional),
                     hint = defaultPost, maxCount = 2000, modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp))
             }) {
-                DialogButtonBar(negative = DialogButtonBarAction(stringResource(Res.string.asp_cs_cancel)) { cancel() },
-                    positive = DialogButtonBarAction(stringResource(Res.string.asp_cs_confirm), enabled = ready) {
-                        if (!ready) return@DialogButtonBarAction
+                DialogButtonBar(negative = DialogButtonBarAction(stringResource(Res.string.asp_cs_cancel), enabled = !busy) { cancel() },
+                    positive = DialogButtonBarAction(stringResource(Res.string.asp_cs_confirm), enabled = ready && confirmKind.supported && !busy, recommended = true) {
+                        if (!ready || !confirmKind.supported) return@DialogButtonBarAction
                         val action = confirmation; confirmation = ""
                         if (native) session.run(action, systemArgs("content" to JsonPrimitive(content.ifBlank { defaultPost }), "code" to JsonPrimitive(taskCode))) { result ->
                             log((result["notes"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
-                        } else {
-                            val pending = ticket; ticket = null
-                            if (pending != null && repository != null) scope.launch {
-                                busy = true
-                                try { session.protect { val reply = repository.confirmFeatureWrite(pending.id); check(reply.ok); loadCloud() } }
-                                finally { busy = false }
-                            }
-                        }
+                        } else scope.launch { runRepositoryAction(action) }
                     })
             }
         }) {
@@ -182,7 +254,7 @@ internal fun AndroidSystemTasksPage(state: AppState, onBack: () -> Unit, onOpen:
                     summary = listOf(stateText, points, task.remarks).filter(String::isNotBlank).joinToString(" · "),
                     endActions = {
                         if (task.actionable && !task.complete) LoadingButton(text = stringResource(Res.string.profile_feedback_task_run),
-                            onClick = { taskCode = task.code; ask("task.single") }, enabled = ready, isLoading = session.busy && taskCode == task.code,
+                            onClick = { taskCode = task.code; taskName = task.name; ask("task.single") }, enabled = ready, isLoading = (session.busy || busy) && taskCode == task.code,
                             colors = ButtonDefaults.textButtonColorsPrimary(), minWidth = ButtonDefaults.MinWidthSmall,
                             minHeight = ButtonDefaults.MinHeightSmall, insideMargin = ButtonDefaults.InsideMarginSmall, textStyle = ButtonDefaults.textStyleSmall())
                     })

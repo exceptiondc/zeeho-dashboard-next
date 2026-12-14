@@ -27,7 +27,11 @@
     <string name="widget_compact_hint">紧凑态只显示两个数值，不带图标与单位。</string>
     <string name="widget_show_statistics">显示统计指标</string>
     <string name="widget_statistics">统计指标</string>
-    <string name="widget_stats_hint">中号小组件使用前两项，大号使用六项；缺失数据保持未知。</string>
+    <string name="widget_stats_hint">中号（4×2）与大号（4×4）分别设置；缺失数据保持未知。</string>
+    <string name="widget_stats_medium_title">4×2 中号统计项</string>
+    <string name="widget_stats_large_title">4×4 大号统计项</string>
+    <string name="widget_medium_slot_top">上格</string>
+    <string name="widget_medium_slot_bottom">下格</string>
     <string name="widget_slot">统计项 %1$d</string>
     <string name="widget_sync">刷新并同步</string>
     <string name="widget_reload">读取扩展配置</string>
@@ -92,7 +96,7 @@
     <string name="widget_location_auth_when_in_use">仅使用期间（建议改为始终）</string>
     <string name="widget_location_auth_denied">已拒绝（点击前往设置）</string>
     <string name="widget_location_auth_unset">尚未授权</string>
-    <string name="widget_slot_hint">中号（4×2）只使用前两格；大号（4×4）使用全部六格。</string>
+    <string name="widget_slot_hint">中号（4×2）两格与大号（4×4）六格分别保存，改一个尺寸不会覆盖另一个。</string>
     <string name="widget_slot_tl">上左</string>
     <string name="widget_slot_tm">上中</string>
     <string name="widget_slot_tr">上右</string>
@@ -100,7 +104,7 @@
     <string name="widget_slot_bm">下中</string>
     <string name="widget_slot_br">下右</string>
     <string name="widget_stats_charging">充电时使用独立统计项</string>
-    <string name="widget_stats_charging_hint">默认沿用日常统计；打开后可单独选择充电时显示的六格指标。</string>
+    <string name="widget_stats_charging_hint">默认沿用日常统计；打开后可分别为中号与大号选择充电时的指标。</string>
     <string name="carplay_link_status">连接状态</string>
     <string name="carplay_link_ready">已接通原生接收端与车机动作。</string>
     <string name="carplay_link_missing">当前平台尚未接入车机互联。</string>

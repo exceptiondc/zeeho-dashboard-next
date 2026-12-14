@@ -33,6 +33,20 @@ class SystemSurfacesControllerTest {
         assertTrue(second.state.value.backgroundRefresh)
         assertTrue(f.host.payloads.none { it["clear"]!=null || it["credential"]!=null })
     }
+    @Test fun mediumAndLargeStatsPersistSeparately() = runTest {
+        val f=SyntheticSurfaceRepo();val first=f.ready()
+        assertTrue(first.setPresentation(true,true,true,true,-1,
+            listOf("soc","voltage","power","current","range","total"),false,
+            mediumStats=listOf("integral","unread")).ok)
+        // 改大号不能覆盖已经设好的中号两格。
+        assertTrue(first.setPresentation(true,true,true,true,-1,
+            listOf("range","soc","voltage","current","power","total"),false,
+            mediumStats=first.state.value.mediumStats).ok)
+        assertEquals(listOf("integral","unread"),first.state.value.mediumStats)
+        val second=f.controller();assertTrue(second.synchronize().ok)
+        assertEquals(listOf("range","soc","voltage","current","power","total"),second.state.value.stats)
+        assertEquals(listOf("integral","unread"),second.state.value.mediumStats)
+    }
     @Test fun changedOwnerDoesNotAdoptPriorSharing() = runTest {
         val f=SyntheticSurfaceRepo();f.ready();f.repository.selectAccount(syntheticB.id)
         val next=f.controller();assertTrue(next.synchronize().ok)

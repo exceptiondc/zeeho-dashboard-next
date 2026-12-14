@@ -56,14 +56,18 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
     var consent by remember { mutableStateOf("") }
     var consentEpoch by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var themeSheetOpen by remember { mutableStateOf(false) }
-    var editingSlot by remember { mutableStateOf<Int?>(null) }
+    var editingSlot by remember { mutableStateOf<WidgetStatSlot?>(null) }
     var statsCharging by remember { mutableStateOf(false) }
     var compactSheet by remember { mutableStateOf("") }
 
     val busy = task.busy || state.busy
     val canShare = app.accountsLoaded && app.vehicle != null && state.supported
     val displayedStats = remember(state.stats) { visibleWidgetStats(state.stats) }
+    val displayedMediumStats = remember(state.mediumStats) { visibleMediumStats(state.mediumStats) }
     val displayedChargingStats = remember(state.chargingStats) { visibleChargingStats(state.chargingStats) }
+    val displayedMediumChargingStats = remember(state.mediumChargingStats, state.mediumStats) {
+        visibleMediumChargingStats(state.mediumChargingStats, state.mediumStats)
+    }
     val compactOptions = remember { listOf("soc","range","voltage","current","power","total","today","last","duration",
         "tireFront","tireRear","tireTempFront","tireTempRear","integral","unread")
         .mapNotNull { key -> widgetStatOptions.firstOrNull { it.first == key }?.let { key to it.second } } }
@@ -94,8 +98,15 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
         leading: String = state.compactLeading,
         trailing: String = state.compactTrailing,
         chargingStats: List<String> = state.chargingStats,
+        mediumStats: List<String> = state.mediumStats,
+        mediumChargingStats: List<String> = state.mediumChargingStats,
     ) {
-        runAction { controller.setPresentation(vehicle, charging, name, time, dark, stats, hidden, leading, trailing, chargingStats) }
+        runAction {
+            controller.setPresentation(
+                vehicle, charging, name, time, dark, stats, hidden, leading, trailing,
+                chargingStats, mediumStats, mediumChargingStats,
+            )
+        }
     }
 
     val themeLabels = listOf(
@@ -226,14 +237,21 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
             }
 
             val slot = editingSlot
+            val slotLabelRes = slot?.let {
+                if (it.size == WidgetStatSize.Medium) mediumSlotLabels[it.index] else widgetSlotLabels[it.index]
+            }
             CouiBottomSheet(
                 show = slot != null,
-                title = slot?.let { stringResource(Res.string.widget_slot, it + 1) },
+                title = slotLabelRes?.let { stringResource(it) },
                 onDismiss = { editingSlot = null },
             ) {
                 if (slot != null) {
-                    val sheetStats = if (statsCharging) displayedChargingStats else displayedStats
-                    val currentKey = sheetStats.getOrElse(slot) { widgetStatOptions.first().first }
+                    val sheetStats = when (slot.size) {
+                        WidgetStatSize.Medium ->
+                            if (statsCharging) displayedMediumChargingStats else displayedMediumStats
+                        WidgetStatSize.Large -> if (statsCharging) displayedChargingStats else displayedStats
+                    }
+                    val currentKey = sheetStats.getOrElse(slot.index) { widgetStatOptions.first().first }
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -245,8 +263,17 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                             val choose = {
                                 editingSlot = null
                                 if (!busy) {
-                                    val next = replaceWidgetStat(sheetStats, slot, key)
-                                    if (statsCharging) presentation(chargingStats = next) else presentation(stats = next)
+                                    val next = when (slot.size) {
+                                        WidgetStatSize.Medium -> replaceMediumWidgetStat(sheetStats, slot.index, key)
+                                        WidgetStatSize.Large -> replaceWidgetStat(sheetStats, slot.index, key)
+                                    }
+                                    when {
+                                        slot.size == WidgetStatSize.Medium && statsCharging ->
+                                            presentation(mediumChargingStats = next)
+                                        slot.size == WidgetStatSize.Medium -> presentation(mediumStats = next)
+                                        statsCharging -> presentation(chargingStats = next)
+                                        else -> presentation(stats = next)
+                                    }
                                 }
                             }
                             BasicComponent(
@@ -486,7 +513,7 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
             }
         }
 
-        // 6. Statistics (all 6 slots grouped cleanly in one card)
+        // 6. Statistics: the 4×2 (two slots) and 4×4 (six slots) lists are stored and edited separately.
         item(key = "sec-stats") {
             PreferenceCategory(title = stringResource(Res.string.widget_section_stats))
         }
@@ -510,18 +537,46 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                         onCheckedChange = { statsCharging = it },
                     )
                 }
-                val activeStats = if (statsCharging) displayedChargingStats else displayedStats
-                if (state.enabled && !state.statsHidden) {
-                    repeat(6) { slotIndex ->
+            }
+        }
+        if (state.enabled && !state.statsHidden) {
+            item(key = "sec-stats-medium") {
+                PreferenceCategory(title = stringResource(Res.string.widget_stats_medium_title))
+            }
+            item(key = "card-stats-medium") {
+                val activeStats = if (statsCharging) displayedMediumChargingStats else displayedMediumStats
+                RowsCard {
+                    mediumSlotLabels.forEachIndexed { slotIndex, titleRes ->
                         val fieldKey = activeStats.getOrElse(slotIndex) { widgetStatOptions.first().first }
                         val fieldLabel = widgetStatOptions.firstOrNull { it.first == fieldKey }?.second
                             ?: Res.string.widget_stat_total
-                        item {
+                        item(key = "medium_$slotIndex") {
                             ArrowPreference(
-                                title = stringResource(widgetSlotLabels[slotIndex]),
+                                title = stringResource(titleRes),
                                 enabled = !busy,
                                 endActions = { SurfaceTrailingText(stringResource(fieldLabel)) },
-                                onClick = { editingSlot = slotIndex },
+                                onClick = { editingSlot = WidgetStatSlot(WidgetStatSize.Medium, slotIndex) },
+                            )
+                        }
+                    }
+                }
+            }
+            item(key = "sec-stats-large") {
+                PreferenceCategory(title = stringResource(Res.string.widget_stats_large_title))
+            }
+            item(key = "card-stats-large") {
+                val activeStats = if (statsCharging) displayedChargingStats else displayedStats
+                RowsCard {
+                    widgetSlotLabels.forEachIndexed { slotIndex, titleRes ->
+                        val fieldKey = activeStats.getOrElse(slotIndex) { widgetStatOptions.first().first }
+                        val fieldLabel = widgetStatOptions.firstOrNull { it.first == fieldKey }?.second
+                            ?: Res.string.widget_stat_total
+                        item(key = "large_$slotIndex") {
+                            ArrowPreference(
+                                title = stringResource(titleRes),
+                                enabled = !busy,
+                                endActions = { SurfaceTrailingText(stringResource(fieldLabel)) },
+                                onClick = { editingSlot = WidgetStatSlot(WidgetStatSize.Large, slotIndex) },
                             )
                         }
                     }
@@ -540,6 +595,14 @@ private fun SurfaceTrailingText(text: String, error: Boolean = false) {
         color = if (error) COUITheme.colorScheme.error else COUITheme.colorScheme.labelTertiary,
     )
 }
+
+/** 当前正在编辑的统计格：4×2 两格与 4×4 六格各自定位，不共用槽位编号。 */
+private enum class WidgetStatSize { Medium, Large }
+private data class WidgetStatSlot(val size: WidgetStatSize, val index: Int)
+
+private val mediumSlotLabels = listOf(
+    Res.string.widget_medium_slot_top, Res.string.widget_medium_slot_bottom,
+)
 
 private val widgetSlotLabels = listOf(
     Res.string.widget_slot_tl, Res.string.widget_slot_tm, Res.string.widget_slot_tr,
@@ -574,11 +637,37 @@ internal fun visibleWidgetStats(stats: List<String>): List<String> {
     return (stats.filter { it in allowed } + defaults + allowed).distinct().take(6)
 }
 
+/** 4×2 中号两格默认顺序，与原生 `WidgetStatField.defaultMedium` 保持一致。 */
+private val mediumStatDefaults = listOf("total", "tirePair")
+
+/** 4×2 中号两格统计；与大号六格各自独立，改大号不会重排这里。 */
+internal fun visibleMediumStats(stats: List<String>): List<String> {
+    val allowed = widgetStatOptions.map { it.first }
+    return (stats.filter { it in allowed } + mediumStatDefaults + allowed).distinct().take(2)
+}
+
+/** 4×2 充电态两格：空配置时与原生一致，回落到日常中号顺序而不是另造一套默认值。 */
+internal fun visibleMediumChargingStats(stats: List<String>, daily: List<String> = emptyList()): List<String> {
+    val allowed = widgetStatOptions.map { it.first }
+    val fallback = (daily.filter { it in allowed } + mediumStatDefaults + allowed).distinct().take(2)
+    return (stats.filter { it in allowed } + fallback + allowed).distinct().take(2)
+}
+
 /** Selecting an occupied field swaps slots, keeping the native unique-field contract. */
 internal fun visibleChargingStats(stats: List<String>): List<String> {
     val allowed = widgetStatOptions.map { it.first }
     val defaults = listOf("voltage", "current", "power", "soc", "range", "total")
     return (stats.filter { it in allowed } + defaults + allowed).distinct().take(6)
+}
+
+/** 4×2 内选择已在另一格出现的指标时交换两格，和 4×4 的规则一致。 */
+internal fun replaceMediumWidgetStat(stats: List<String>, slot: Int, selected: String): List<String> {
+    require(slot in 0..1 && widgetStatOptions.any { it.first == selected })
+    val result = visibleMediumStats(stats).toMutableList()
+    val existing = result.indexOf(selected)
+    if (existing >= 0) result[existing] = result[slot]
+    result[slot] = selected
+    return result
 }
 
 internal fun replaceWidgetStat(stats: List<String>, slot: Int, selected: String): List<String> {

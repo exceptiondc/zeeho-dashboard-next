@@ -14,6 +14,15 @@ class WidgetStatsTest {
         assertEquals("total", result[5])
         assertEquals(6, result.distinct().size)
     }
+    @Test fun mediumDefaultsMatchNativeTwoSlotOrder() {
+        assertEquals(listOf("total", "tirePair"), visibleMediumStats(emptyList()))
+        assertEquals(2, visibleMediumStats(listOf("unknown", "soc", "soc")).size)
+    }
+    @Test fun mediumSwapStaysInsideTwoSlotsAndNeverTouchesLargeList() {
+        val next = replaceMediumWidgetStat(listOf("total", "tirePair"), 0, "tirePair")
+        assertEquals(listOf("tirePair", "total"), next)
+        assertFailsWith<IllegalArgumentException> { replaceMediumWidgetStat(emptyList(), 2, "soc") }
+    }
     @Test fun invalidSlotsAndFieldsCannotReachNativeConfiguration() {
         assertEquals(6, visibleWidgetStats(listOf("unknown", "soc", "soc")).size)
         assertFalse("unknown" in visibleWidgetStats(listOf("unknown")))

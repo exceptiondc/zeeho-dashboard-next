@@ -56,12 +56,14 @@ final class SystemSurfaceModelTests: XCTestCase {
     }
     func testSettingsCodableRoundTripPreservesEveryField() throws {
         let value = SystemWidgetSettings(accountHash: owner.accountHash!, vehicleID: owner.ownerIdentifierString,
-            showName: false, showTime: false, darkMode: 1, stats: [.voltage, .range], statsHidden: true,
-            chargingStats: [.current, .power])
+            showName: false, showTime: false, darkMode: 1, stats: [.voltage, .range],
+            mediumStats: [.integral, .unread], statsHidden: true,
+            chargingStats: [.current, .power], mediumChargingStats: [.soc, .range])
         let data = try JSONEncoder().encode(value.validated())
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(Set(object.keys), Set(["accountHash", "vehicleID", "showName", "showTime",
-                                             "darkMode", "stats", "statsHidden", "chargingStats",
+                                             "darkMode", "stats", "mediumStats", "statsHidden",
+                                             "chargingStats", "mediumChargingStats",
                                              "compactLeading", "compactTrailing"]))
         let restored = try JSONDecoder().decode(SystemWidgetSettings.self, from: data).validated()
         XCTAssertEqual(restored, value)
@@ -74,6 +76,19 @@ final class SystemSurfaceModelTests: XCTestCase {
         XCTAssertEqual(compatible.stats, value.stats)
         XCTAssertEqual(compatible.chargingStats, [])
         XCTAssertEqual(restored.chargingStats, [.current, .power])
+        XCTAssertEqual(restored.mediumStats, [.integral, .unread])
+        XCTAssertEqual(restored.mediumChargingStats, [.soc, .range])
+    }
+    func testLegacySharedStatsListFillsTheMediumSlots() throws {
+        // 旧版本只有一份共用列表：大号原样保留，中号按当年的展示口径取前两格。
+        let legacy: [String: Any] = ["accountHash": owner.accountHash!,
+                                     "stats": ["soc", "range", "voltage"],
+                                     "chargingStats": ["current", "power", "soc"]]
+        let data = try JSONSerialization.data(withJSONObject: legacy)
+        let decoded = try JSONDecoder().decode(SystemWidgetSettings.self, from: data).validated()
+        XCTAssertEqual(decoded.stats, [.soc, .range, .voltage])
+        XCTAssertEqual(decoded.mediumStats, [.soc, .range])
+        XCTAssertEqual(decoded.mediumChargingStats, [.current, .power])
     }
     func testCredentialTimeAndMaterialIsolation() {
         let value = WidgetCredential(ownerID: owner.ownerIdentifierString, vin: "SYNTHETIC_ONLY",

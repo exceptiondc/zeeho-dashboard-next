@@ -23,7 +23,9 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
         } else {
             base = [
                 "enabled": false, "dualDisplay": false, "independentRefreshEnabled": false,
-                "settings": ["showName": true, "showTime": true, "darkMode": -1, "stats": [], "statsHidden": false],
+                "settings": ["showName": true, "showTime": true, "darkMode": -1, "stats": [],
+                             "mediumStats": [], "statsHidden": false,
+                             "chargingStats": [], "mediumChargingStats": []],
                 "liveVehicle": false, "liveCharging": false, "liveActivityKind": NSNull(),
             ]
         }
@@ -47,15 +49,18 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
         let showTime: Bool?
         let darkMode: Int?
         let stats: [WidgetStatField]?
+        let mediumStats: [WidgetStatField]?
         let statsHidden: Bool?
         let chargingStats: [WidgetStatField]?
+        let mediumChargingStats: [WidgetStatField]?
         let compactLeading: WidgetStatField?
         let compactTrailing: WidgetStatField?
         func bind(to owner: SystemSnapshotOwner) throws -> SystemWidgetSettings {
             try SystemWidgetSettings(accountHash: owner.accountHash ?? owner.accountVINHash,
                 showName: showName ?? true, showTime: showTime ?? true, darkMode: darkMode ?? -1,
-                stats: stats ?? [], statsHidden: statsHidden ?? false,
-                chargingStats: chargingStats ?? []).validated()
+                stats: stats ?? [], mediumStats: mediumStats ?? [], statsHidden: statsHidden ?? false,
+                chargingStats: chargingStats ?? [],
+                mediumChargingStats: mediumChargingStats ?? []).validated()
         }
     }
 

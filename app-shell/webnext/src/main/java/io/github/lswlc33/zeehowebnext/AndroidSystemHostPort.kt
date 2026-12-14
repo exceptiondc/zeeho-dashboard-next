@@ -730,6 +730,19 @@ public class AndroidSystemHostPort(
             }
         }
         val result = taskRead(identity).toMutableMap()
+        // 单条完成必须按「选中的那一条」回读并明确给出结论，不能只把请求成功当完成。
+        if (action == "task.single") {
+            val code = args.text("code")
+            val rows = ((result["tasks"] as? JsonObject)?.get("data") as? JsonObject)
+                ?.get("ps0003_01_002_VOList") as? JsonArray
+            val done = rows?.any { element ->
+                val row = element as? JsonObject ?: return@any false
+                val flag = (row["completeFlag"] as? JsonPrimitive)?.content?.trim()
+                (row["code"] as? JsonPrimitive)?.contentOrNull == code &&
+                    (flag == "0" || flag?.toDoubleOrNull() == 0.0)
+            } == true
+            notes.put(app.getString(if (done) R.string.cat_task_verified else R.string.cat_task_verify_failed))
+        }
         result["notes"] = Json.parseToJsonElement(notes.toString())
         return JsonObject(result)
     }

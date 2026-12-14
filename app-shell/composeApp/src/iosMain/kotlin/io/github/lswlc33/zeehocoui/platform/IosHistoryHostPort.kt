@@ -383,16 +383,13 @@ public class IosHistoryHostPort(
     @Composable
     override fun MapSurface(request: HistoryMapRequest, modifier: Modifier) {
         if (!request.visible) return
-        // Non-interactive previews (home parking card & ride record track preview) render as pure Compose Image
-        // from MKMapSnapshotter so rounded Card/Expandable clipping never produces UIKitView black screens.
-        // Ride-track playback also renders as a pure Compose Image: UIKitView inside the playback
-        // Card kept showing an opaque black layer, while a snapshot always draws on the Compose canvas.
-        val playback = request.track.isNotEmpty()
-        if (!request.interactive || playback) {
-            IosStaticSnapshotMap(request, modifier, playback)
+        if (request.track.isNotEmpty() && !request.rideVisible) return
+        // Only non-interactive cards use snapshots. Both detail maps need MapKit gestures.
+        if (!request.interactive) {
+            IosStaticSnapshotMap(request, modifier)
             return
         }
-        val holder = remember { IosMapHolder() }
+        val holder = remember(request.identity) { IosMapHolder() }
         val latestOnLocation by rememberUpdatedState(request.onLocation)
 
         DisposableEffect(holder) {
@@ -417,34 +414,16 @@ public class IosHistoryHostPort(
     }
 
     @Composable
-    private fun IosStaticSnapshotMap(request: HistoryMapRequest, modifier: Modifier, playback: Boolean = false) {
+    private fun IosStaticSnapshotMap(request: HistoryMapRequest, modifier: Modifier) {
         val isDark = isSystemInDarkTheme()
         val density = LocalDensity.current.density.coerceAtLeast(1f)
         var sizePx by remember { mutableStateOf(0 to 0) }
-        var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-        val trackHash = remember(request.track) { request.track.hashCode() }
-        // 回放页的缩放/全览按钮作用在快照跨度上（没有 UIKit 手势时的等价交互）。
-        var zoomDelta by remember { mutableStateOf(0) }
-        LaunchedEffect(request.viewportActionId) {
-            if (!playback || request.viewportActionId == 0) return@LaunchedEffect
-            zoomDelta = when (request.viewportAction) {
-                "zoom_in" -> (zoomDelta - 1).coerceAtLeast(-3)
-                "zoom_out" -> (zoomDelta + 1).coerceAtMost(3)
-                "fit" -> 0
-                else -> zoomDelta
-            }
-        }
-        val playheadKey = remember(request.playhead) { request.playhead.hashCode() }
-
-        LaunchedEffect(request.latitude, request.longitude, trackHash, request.zoom, request.satellite, isDark, sizePx, playback, zoomDelta, playheadKey) {
-            val widthPt = (sizePx.first / density).toDouble().takeIf { it >= 32.0 } ?: 340.0
-            val heightPt = (sizePx.second / density).toDouble().takeIf { it >= 32.0 } ?: 180.0
-            val rendered = if (playback) {
-                IosMapSnapshotRenderer.renderTrack(request, request.playhead, widthPt, heightPt, isDark, zoomDelta)
-            } else {
-                IosMapSnapshotRenderer.render(request, widthPt, heightPt, isDark)
-            }
-            if (rendered != null) bitmap = rendered
+        var bitmap by remember(request.identity, request.track) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(request.identity, request.latitude, request.longitude, request.track, request.zoom, request.satellite, isDark, sizePx) {
+            val widthPt = (sizePx.first / density).toDouble()
+            val heightPt = (sizePx.second / density).toDouble()
+            if (widthPt < 32.0 || heightPt < 32.0) return@LaunchedEffect
+            IosMapSnapshotRenderer.render(request, widthPt, heightPt, isDark)?.let { bitmap = it }
         }
 
         Box(
@@ -471,7 +450,7 @@ private class IosMapHolder {
     private var locationDelegate: IosLocationDelegate? = null
     private var lastCarCoord: Pair<Double, Double>? = null
     private var lastUserCoord: Pair<Double, Double>? = null
-    private var lastTrackKey: Int = 0
+    private var lastTrack: List<HistoryMapPoint>? = null
     private var lastRecenter: Int = -1
     private var lastViewportActionId: Int = -1
     private var lastPlayhead: HistoryMapPoint? = null
@@ -560,9 +539,9 @@ private class IosMapHolder {
         }
 
         // 2. Track polylines (segmented at gapBefore, with per-point speed for MKGradientPolylineRenderer)
-        val trackKey = request.track.hashCode()
-        if (trackKey != lastTrackKey) {
-            lastTrackKey = trackKey
+        // The player remembers one immutable point list per trip. Avoid walking it on every tick.
+        if (request.track !== lastTrack) {
+            lastTrack = request.track
             mapView.removeOverlays(mapView.overlays)
             walkingRouteOverlay = null
             lastWalkingRouteKey = ""
@@ -603,9 +582,8 @@ private class IosMapHolder {
         // 3. Playhead marker + 3D heading-follow camera
         if (request.playhead != lastPlayhead) {
             lastPlayhead = request.playhead
-            playheadAnnotation?.let { mapView.removeAnnotation(it) }
             val ph = request.playhead
-            playheadAnnotation = if (ph != null && ph.latitude.isFinite() && ph.longitude.isFinite()) {
+            if (ph != null && ph.latitude.isFinite() && ph.longitude.isFinite()) {
                 val (pLat, pLon) = gcj02ToWgs84(ph.latitude, ph.longitude)
                 val prev = lastPlayheadWgs
                 lastPlayheadWgs = pLat to pLon
@@ -622,14 +600,22 @@ private class IosMapHolder {
                     )
                     mapView.setCamera(camera, animated = true)
                 }
-                MKPointAnnotation().apply {
-                    setCoordinate(CLLocationCoordinate2DMake(pLat, pLon))
-                    setTitle("回放位置")
-                    mapView.addAnnotation(this)
+                // One reusable pin: removing and re-adding it on every tick made MapKit rebuild the
+                // annotation view per frame, which is what turned replay into a stutter.
+                val existing = playheadAnnotation
+                if (existing == null) {
+                    playheadAnnotation = MKPointAnnotation().apply {
+                        setCoordinate(CLLocationCoordinate2DMake(pLat, pLon))
+                        setTitle("回放位置")
+                        mapView.addAnnotation(this)
+                    }
+                } else {
+                    existing.setCoordinate(CLLocationCoordinate2DMake(pLat, pLon))
                 }
             } else {
+                playheadAnnotation?.let { mapView.removeAnnotation(it) }
+                playheadAnnotation = null
                 lastPlayheadWgs = null
-                null
             }
         }
 
@@ -870,108 +856,11 @@ private object IosMapSnapshotRenderer {
                 cont.resume(finalImg)
             }
         } ?: return null
-        val pngData = UIImagePNGRepresentation(renderedImage) ?: return null
-        val bytes = pngData.iosBytes(16 * 1024 * 1024)
-        val bitmap = runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull() ?: return null
-        if (cache.size >= MAX_CACHE_ENTRIES) {
-            val oldest = cache.keys.firstOrNull()
-            if (oldest != null) cache.remove(oldest)
-        }
-        cache[cacheKey] = bitmap
-        return bitmap
-    }
-
-    suspend fun renderTrack(
-        request: HistoryMapRequest,
-        playhead: HistoryMapPoint?,
-        widthPt: Double,
-        heightPt: Double,
-        isDark: Boolean,
-        zoomDelta: Int,
-    ): ImageBitmap? {
-        val validTrack = request.track.filter { it.latitude.isFinite() && it.longitude.isFinite() }
-        if (validTrack.isEmpty()) return null
-        val wgs = validTrack.map { gcj02ToWgs84(it.latitude, it.longitude) }
-        val minLat = wgs.minOf { it.first }
-        val maxLat = wgs.maxOf { it.first }
-        val minLon = wgs.minOf { it.second }
-        val maxLon = wgs.maxOf { it.second }
-        val spanScale = 2.0.pow(zoomDelta.toDouble())
-        val spanLat = ((maxLat - minLat) * 1.45).coerceAtLeast(0.004) * spanScale
-        val spanLon = ((maxLon - minLon) * 1.45).coerceAtLeast(0.004) * spanScale
-        val head = playhead?.takeIf { it.latitude.isFinite() && it.longitude.isFinite() }?.let { gcj02ToWgs84(it.latitude, it.longitude) }
-        val center = if (request.followPlayhead && head != null) head else (minLat + maxLat) / 2.0 to (minLon + maxLon) / 2.0
-        val region = MKCoordinateRegionMake(
-            CLLocationCoordinate2DMake(center.first, center.second),
-            MKCoordinateSpanMake(spanLat, spanLon),
-        )
-        val cacheKey = "play:" + validTrack.hashCode() + ":" + (head?.let { (it.first * 1e4).toInt() to (it.second * 1e4).toInt() } ?: (0 to 0)) +
-            ":" + zoomDelta + ":" + request.satellite + ":" + isDark + ":" + widthPt.toInt() + "x" + heightPt.toInt()
-        cache[cacheKey]?.let { return it }
-
-        val style = if (isDark) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight
-        val options = MKMapSnapshotOptions().apply {
-            this.region = region
-            mapType = if (request.satellite) MKMapTypeHybrid else MKMapTypeStandard
-            size = CGSizeMake(widthPt, heightPt)
-            scale = UIScreen.mainScreen.scale.coerceAtMost(2.0)
-            traitCollection = UITraitCollection.traitCollectionWithUserInterfaceStyle(style)
-        }
-        val snapshotter = MKMapSnapshotter(options = options)
-        val image = suspendCancellableCoroutine<UIImage?> { cont ->
-            cont.invokeOnCancellation { snapshotter.cancel() }
-            snapshotter.startWithCompletionHandler { snapshot, _ ->
-                if (!cont.isActive) return@startWithCompletionHandler
-                if (snapshot == null) {
-                    cont.resume(null)
-                    return@startWithCompletionHandler
-                }
-                val base = snapshot.image
-                UIGraphicsBeginImageContextWithOptions(base.size, true, base.scale)
-                val drawn = try {
-                    base.drawAtPoint(CGPointMake(0.0, 0.0))
-                    val ctx = UIGraphicsGetCurrentContext()
-                    if (ctx != null) {
-                        CGContextSetLineWidth(ctx, 4.0)
-                        CGContextSetLineCap(ctx, CGLineCap.kCGLineCapRound)
-                        CGContextSetLineJoin(ctx, CGLineJoin.kCGLineJoinRound)
-                        UIColor.systemBlueColor.setStroke()
-                        var open = false
-                        for (pt in validTrack) {
-                            val (lat, lon) = gcj02ToWgs84(pt.latitude, pt.longitude)
-                            val p = snapshot.pointForCoordinate(CLLocationCoordinate2DMake(lat, lon))
-                            p.useContents {
-                                if (!open || pt.gapBefore) {
-                                    if (open) CGContextStrokePath(ctx)
-                                    CGContextBeginPath(ctx)
-                                    CGContextMoveToPoint(ctx, x, y)
-                                    open = true
-                                } else {
-                                    CGContextAddLineToPoint(ctx, x, y)
-                                }
-                            }
-                        }
-                        if (open) CGContextStrokePath(ctx)
-                        if (head != null) {
-                            val p = snapshot.pointForCoordinate(CLLocationCoordinate2DMake(head.first, head.second))
-                            p.useContents {
-                                UIColor.whiteColor.setFill()
-                                CGContextFillEllipseInRect(ctx, CGRectMake(x - 8.0, y - 8.0, 16.0, 16.0))
-                                UIColor.systemRedColor.setFill()
-                                CGContextFillEllipseInRect(ctx, CGRectMake(x - 6.0, y - 6.0, 12.0, 12.0))
-                            }
-                        }
-                    }
-                    UIGraphicsGetImageFromCurrentImageContext()
-                } finally {
-                    UIGraphicsEndImageContext()
-                }
-                cont.resume(drawn ?: base)
-            }
+        val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val pngData = UIImagePNGRepresentation(renderedImage) ?: return@withContext null
+            val bytes = pngData.iosBytes(16 * 1024 * 1024)
+            runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
         } ?: return null
-        val pngData = UIImagePNGRepresentation(image) ?: return null
-        val bytes = pngData.iosBytes(16 * 1024 * 1024)
-        val bitmap = runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull() ?: return null
         if (cache.size >= MAX_CACHE_ENTRIES) {
             val oldest = cache.keys.firstOrNull()
             if (oldest != null) cache.remove(oldest)
@@ -979,6 +868,7 @@ private object IosMapSnapshotRenderer {
         cache[cacheKey] = bitmap
         return bitmap
     }
+
 
     private fun drawTrackOnSnapshot(snapshot: MKMapSnapshot, track: List<HistoryMapPoint>): UIImage {
         val base = snapshot.image
