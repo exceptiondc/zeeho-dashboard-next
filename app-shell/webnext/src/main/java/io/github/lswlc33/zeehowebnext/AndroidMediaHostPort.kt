@@ -217,7 +217,8 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
             val left=(spec.width-w)/2+spec.panX.coerceIn(-1f,1f)*(w-spec.width)/2
             val top=(spec.height-h)/2+spec.panY.coerceIn(-1f,1f)*(h-spec.height)/2
             Canvas(target).apply { drawColor(Color.BLACK); drawBitmap(source,null,RectF(left,top,left+w,top+h),Paint(Paint.FILTER_BITMAP_FLAG)) }
-            val out=ByteArrayOutputStream(); check(target.compress(if(spec.png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG,90,out))
+            // 官方上传的壁纸 PNG 以质量 100 导出；JPEG 仅用于本地实验预览。
+            val out=ByteArrayOutputStream(); check(target.compress(if(spec.png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG,if(spec.png) 100 else 90,out))
             check(serial == generation.get()); ensureActive(); val bytes=out.toByteArray(); require(bytes.size in 1..8*1024*1024)
             MediaAsset(if(spec.png) "wallpaper.png" else "wallpaper.jpg",if(spec.png) "image/png" else "image/jpeg",bytes,width=spec.width,height=spec.height)
         } finally { source.recycle(); target.recycle() }

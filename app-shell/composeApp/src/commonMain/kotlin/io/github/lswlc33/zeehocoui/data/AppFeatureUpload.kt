@@ -25,8 +25,9 @@ internal fun appFeaturePrepareMultipart(
         "wallpaper_save" -> {
             val name = fields["wallpaperName"]?.trim()?.takeIf { it.length in 1..15 } ?: fail("FEATURE_UPLOAD_FIELDS")
             val types = fields["types"]?.split(',')?.map { it.trim() } ?: fail("FEATURE_UPLOAD_FIELDS")
-            if (fields.keys.any { it !in setOf("vinNo", "wallpaperName", "types") } ||
-                types.size != files.size || types.any { it !in setOf("2", "1") } || types.distinct().size != types.size ||
+            // 固定两槽：files 与 types 同序，只允许 [2]（仅主页）或 [2,1]（主页+速度卡）；3/4 号槽从不上传。
+            val expected = listOf("2", "1").take(files.size)
+            if (fields.keys.any { it !in setOf("vinNo", "wallpaperName", "types") } || types != expected ||
                 files.any { it.fieldName != "files" || it.mime != wallpaperUploadMime(it.fileName) || !Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,100}").matches(it.fileName) })
                 fail("FEATURE_UPLOAD_FIELDS")
             // vinNo/wallpaperName travel in the official query string; types become ordered text/plain parts.

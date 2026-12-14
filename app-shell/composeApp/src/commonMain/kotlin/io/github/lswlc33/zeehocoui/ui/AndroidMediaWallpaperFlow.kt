@@ -113,9 +113,9 @@ internal suspend fun AndroidMediaSession.offerWallpaperSend(title:String,summary
             if(!mediaMutationAccepted(used) || !record.matches(Regex("[A-Za-z0-9_-]{1,128}"))) false else {
                 val report=ticket("wallpaper_bt_report",body=androidMediaWallpaperReportBody(record,true));val reported=send(report)
                 val back=read("vehicle_home")
-                // The applied wallpaper must be re-read from the cloud list so the in-use marker can refresh.
-                read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50"))
-                mediaMutationAccepted(reported) && back.ok
+                // 应用后必须回读云端列表：使用中标记只可能来自服务端；云端显式回答“没有自定义壁纸”时不能算成功。
+                val list=read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50"))
+                mediaMutationAccepted(reported) && back.ok && androidMediaWallpaperListInUse(list.data) != false
             }
         }
     }
@@ -142,7 +142,10 @@ internal suspend fun AndroidMediaSession.offerWallpaperNetworkSend(
         for (attempt in 0 until 60) {
             requireCurrent()
             val prog = read("wallpaper_progress", mapOf("recordId" to record))
-            val pct = prog.obj().text("progress").toIntOrNull() ?: -1
+            // 官方进度体未被抓包覆盖：同时接受 data.progress 与 data 直接为数字两种形态，未知就不猜测完成。
+            val pct = prog.obj().text("progress", "percent", "rate").toIntOrNull()
+                ?: (prog.data as? JsonPrimitive)?.takeIf { it.isString || it.intOrNull != null }?.content?.toIntOrNull()
+                ?: -1
             if (prog.ok && pct >= 0) {
                 val clamped = pct.coerceIn(0, 100)
                 onState(InstallLoadState.Loading, (clamped / 100f).coerceIn(0.05f, 0.99f), "下发中 $clamped%")
@@ -151,10 +154,10 @@ internal suspend fun AndroidMediaSession.offerWallpaperNetworkSend(
             if (attempt < 59) delay(1_000)
         }
         val back = read("vehicle_home")
-        // Refresh both the list and detail so the cloud "in use" state cannot stay on the previous wallpaper.
-        read("wallpaper_page", mapOf("pageNum" to "1", "pageSize" to "50"))
+        // 云端下发完成后回读列表与详情：使用中标记只能来自服务端，云端显式回答“没有自定义壁纸”时视为未确认。
+        val list = read("wallpaper_page", mapOf("pageNum" to "1", "pageSize" to "50"))
         read("wallpaper_detail", mapOf("wallpaperId" to wallpaperId))
-        val ok = completed && back.ok
+        val ok = completed && back.ok && androidMediaWallpaperListInUse(list.data) != false
         if (ok) onState(InstallLoadState.Idle, 1f, "已应用")
         else onState(InstallLoadState.Failed, 0f, "下发失败，点击重试")
         ok

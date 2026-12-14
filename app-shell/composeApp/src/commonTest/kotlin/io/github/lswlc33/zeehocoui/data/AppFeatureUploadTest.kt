@@ -61,6 +61,26 @@ class AppFeatureUploadTest {
         }.code)
     }
 
+    @Test fun mainOnlyWallpaperUploadKeepsTheFixedTwoSlotOrder() {
+        val main=AppFeatureUploadFile("files","main.png","image/png",byteArrayOf(1))
+        val speed=AppFeatureUploadFile("files","speed.png","image/png",byteArrayOf(2))
+        assertNotNull(appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "2"),listOf(main),SYNTHETIC_VEHICLE))
+        assertEquals("FEATURE_UPLOAD_FIELDS",assertFailsWith<AppFailure> {
+            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "1"),listOf(main),SYNTHETIC_VEHICLE)
+        }.code)
+        assertEquals("FEATURE_UPLOAD_FIELDS",assertFailsWith<AppFailure> {
+            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "2,1"),listOf(main),SYNTHETIC_VEHICLE)
+        }.code)
+        // 速度卡不能单独上传，顺序固定为主页在前。
+        assertEquals("FEATURE_UPLOAD_FIELDS",assertFailsWith<AppFailure> {
+            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "1,2"),listOf(main,speed),SYNTHETIC_VEHICLE)
+        }.code)
+        // 第三个文件在进入槽位校验前就被总大小/数量上限拒绝。
+        assertFailsWith<AppFailure> {
+            appFeaturePrepareMultipart("wallpaper_save",mapOf("wallpaperName" to "Synthetic","types" to "2,1"),listOf(main,speed,speed),SYNTHETIC_VEHICLE)
+        }
+    }
+
     @Test fun wallpaperSaveSendsOfficialQueryAndTwoSlotTypes() = runTest {
         val p=SyntheticPlatform(); val wire=SyntheticTransport(p); val store=SyntheticStore(AppSnapshotCodec.encode(syntheticState(false)))
         val repo=AppRepository(store,p,wire); repo.load(); repo.refresh(); wire.requests.clear()

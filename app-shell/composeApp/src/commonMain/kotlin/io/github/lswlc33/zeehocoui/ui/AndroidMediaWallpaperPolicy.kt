@@ -17,15 +17,13 @@ internal data class AndroidMediaWallpaperSlot(val type: String, val name: String
 internal data class AndroidMediaWallpaperRaster(
     val width: Int,
     val height: Int,
+    /** 官方对速度卡等小图做圆角裁剪；主页大图保持直边。 */
     val rounded: Boolean = false,
-    val circle: Boolean = false,
 )
 
 internal val androidMediaWallpaperFallbackSlots = androidMediaWallpaperSlotTypes.map { AndroidMediaWallpaperSlot(it) }
 
 private val androidMediaWallpaperConfigTypes = androidMediaWallpaperSlotTypes.toSet()
-/** 裁剪常量仍按官方四类图保留，供以后扩展；当前 UI 只创建 2/1 两槽。 */
-private val androidMediaWallpaperRasterTypes = setOf("1", "2", "3", "4")
 
 /**
  * 官方 `subjectWallpaperConfig` 只用来取两槽的显示名；顺序与槽位固定为主页在前、速度卡在后。
@@ -56,20 +54,19 @@ internal fun androidMediaWallpaperRaster(
     home: JsonObject,
     canvas: AndroidMediaWallpaperCanvas? = null,
 ): AndroidMediaWallpaperRaster {
-    require(type in androidMediaWallpaperRasterTypes) { "WALLPAPER_TYPE" }
+    // 只接受两个官方槽位；新增槽位时需要同时在上面的 slotTypes 与这里的官方裁剪尺寸登记。
+    require(type in androidMediaWallpaperConfigTypes) { "WALLPAPER_TYPE" }
     val mmi = home.text("mmiConfigId").trim().toIntOrNull()
     fun resolution(key: String, fallback: Int): Int =
         home.text(key).trim().toIntOrNull()?.takeIf { it in 1..4096 } ?: fallback
-    return when {
-        type == "2" -> AndroidMediaWallpaperRaster(
+    return when (type) {
+        "2" -> AndroidMediaWallpaperRaster(
             resolution("wallpaperResolutionWidth", canvas?.width ?: 1280),
             resolution("wallpaperResolutionHeight", canvas?.height ?: 672),
         )
-        type == "1" && mmi == 1 -> AndroidMediaWallpaperRaster(307, 460)
-        type == "4" && mmi == 4 -> AndroidMediaWallpaperRaster(708, 708, rounded = true, circle = true)
-        type == "1" -> AndroidMediaWallpaperRaster(274, 392, rounded = true)
-        type == "3" -> AndroidMediaWallpaperRaster(122, 141, rounded = true)
-        else -> AndroidMediaWallpaperRaster(708, 708, rounded = true)
+        "1" -> if (mmi == 1) AndroidMediaWallpaperRaster(307, 460)
+        else AndroidMediaWallpaperRaster(274, 392, rounded = true)
+        else -> error("WALLPAPER_TYPE")
     }
 }
 

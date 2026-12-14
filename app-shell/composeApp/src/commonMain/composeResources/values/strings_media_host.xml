@@ -43,10 +43,7 @@
     <string name="media_host_wallpaper_sync_pending">The cloud reports a custom wallpaper in use, but the list has not marked which one. Refresh to check again.</string>
     <string name="media_host_wallpaper_slot_main">Dashboard main image</string>
     <string name="media_host_wallpaper_slot_speed">Speed card</string>
-    <string name="media_host_wallpaper_slot_small_UNUSED">Small card</string>
-    <string name="media_host_wallpaper_slot_circle">Circle card</string>
     <string name="media_host_wallpaper_slot_selected">%1$d of %2$d slots selected</string>
-    <string name="media_host_wallpaper_slot_empty">No image selected</string>
     <string name="media_host_wallpaper_slots">Wallpaper slots</string>
     <string name="media_host_wallpaper_preview">Final preview</string>
     <string name="media_host_wallpaper_adjust">Image framing</string>

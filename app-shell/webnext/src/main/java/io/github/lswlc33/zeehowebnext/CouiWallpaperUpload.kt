@@ -96,7 +96,7 @@ internal object CouiWallpaperUpload {
             canvas.drawBitmap(decoded, null, RectF(fit.left.toFloat(), fit.top.toFloat(),
                 (fit.left + fit.drawWidth).toFloat(), (fit.top + fit.drawHeight).toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
             val out = ByteArrayOutputStream()
-            check(cropped.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, out))
+            check(cropped.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if (png) 100 else 90, out))
             val encoded = out.toByteArray()
             require(encoded.size in 1..MAX_OUTPUT_BYTES) { "OUTPUT_TOO_LARGE" }
             checkRead()

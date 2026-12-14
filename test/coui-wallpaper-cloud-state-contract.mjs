@@ -34,4 +34,8 @@ verify(/fun typeField[\s\S]*Content-Type: text\/plain/.test(upload) &&
 verify(/Content-Type: "\+file\.mime/.test(upload), 'files use the extension-derived MIME type');
 verify(/it\.length in 1\.\.15/.test(upload), 'wallpaperName is limited to 15 characters');
 verify(/\"wallpaper_use\" ->/.test(requests) && /id\.isString/.test(requests), 'wallpaper_use rejects string ids in validation');
+verify(/androidMediaWallpaperSlotTypes = listOf\("2", "1"\)/.test(policy), 'the panel exposes exactly the official two slots');
+verify(!/"3" ->/.test(policy) && !/"4" ->/.test(policy), '3/4 slot crops are not supported by the panel');
+verify(/listOf\("2", "1"\)\.take\(files\.size\)/.test(upload), 'upload parts stay ordered 2 then 1 and reject 3/4');
+verify(/androidMediaWallpaperListInUse\(list\.data\) != false/.test(flow), 'apply success is gated on a fresh cloud list read');
 console.log('Wallpaper cloud state contract: ' + checks + ' checks passed (static; runtime covered by commonTest)');

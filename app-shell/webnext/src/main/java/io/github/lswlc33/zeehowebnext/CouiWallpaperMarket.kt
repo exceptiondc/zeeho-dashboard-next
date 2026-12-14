@@ -852,7 +852,7 @@ private fun marketCompose(plan: MarketPlan, canvas: WallpaperCanvas, png: Boolea
     val manifest = plan.manifest
     fun encode(bitmap: Bitmap): ByteArray? {
         val output = ByteArrayOutputStream()
-        if (!bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, output)) return null
+        if (!bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if (png) 100 else 92, output)) return null
         return output.toByteArray().takeIf { it.size in 1..4 * 1024 * 1024 }
     }
     fun layerSource(layer: MarketLayer, legacy: String): Bitmap? {
