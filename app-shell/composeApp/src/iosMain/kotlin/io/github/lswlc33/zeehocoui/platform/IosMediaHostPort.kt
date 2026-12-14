@@ -583,7 +583,7 @@ public class IosMediaHostPort(
 
     private suspend fun joinCarWithinHotspot(ssid: String, password: String): Boolean =
         suspendCancellableCoroutine { continuation ->
-            val configuration = NEHotspotConfiguration(ssid, password, false)
+            val configuration = NEHotspotConfiguration(sSID = ssid, passphrase = password, isWEP = false)
             NEHotspotConfigurationManager.sharedManager.applyConfiguration(configuration) { error ->
                 if (continuation.isActive) continuation.resume(error == null)
             }
