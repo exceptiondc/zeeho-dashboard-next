@@ -53,6 +53,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun AndroidMediaWallpaperPage(state:AppState,onBack:()->Unit,onOpen:(String)->Unit,modifier:Modifier) {
     val session=rememberAndroidMediaSession()
+    val localFilesSupported = MediaCapability.Files in session.host.capabilities
     var tab by remember { mutableStateOf(0) }
     val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) };val canvas=mediaWallpaperCanvas(home,state)
     var mineLoaded by remember(session) { mutableStateOf(false) }
@@ -63,12 +64,13 @@ internal fun AndroidMediaWallpaperPage(state:AppState,onBack:()->Unit,onOpen:(St
         title=stringResource(Res.string.media_cw_title),
         modifier=modifier,
         onBack=onBack,
-        actions={ IconButton(onClick=::refresh,enabled=!session.busy) { Icon(COUIIcons.Refresh,stringResource(Res.string.media_cw_refresh)) };if(tab==0) IconButton(onClick={ onOpen("wallpaper_experimental") }) { Icon(COUIIcons.UploadCloud,"本地应用壁纸") } },
+        // 本机图片导入与本地打包需要宿主提供文件选择与渲染；缺失时不留入口。
+        actions={ IconButton(onClick=::refresh,enabled=!session.busy) { Icon(COUIIcons.Refresh,stringResource(Res.string.media_cw_refresh)) };if(tab==0 && localFilesSupported) IconButton(onClick={ onOpen("wallpaper_experimental") }) { Icon(COUIIcons.UploadCloud,"本地应用壁纸") } },
         topBarBottomContent={ SegmentButton(items=listOf(stringResource(Res.string.media_cw_tab_mine),stringResource(Res.string.media_cw_tab_market)),selectedIndex=tab,onSelectedIndexChange={ tab=it },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(top=4.dp,bottom=10.dp)) },
         floatingToolbar={
             if(tab==0) Box(Modifier.navigationBarsPadding()) { FloatingEditToolbar(visible=true,materialEffect=true) {
                 FloatingEditToolbarItem(onClick={ session.launch { offerWrite(review,writeNote,"wallpaper_use",body=mediaJson("wallpaperId" to "0","vinNo" to state.selectedVin)) { sent -> val back=read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50"));mediaMutationAccepted(sent) && back.ok && androidMediaRows(back.data).none { it.text("usingFlag","useFlag","isUse") in setOf("1","true") } } } },icon=COUIIcons.Reset,label=stringResource(Res.string.media_cw_restore_default),enabled=!session.busy && state.vehicle?.shared==false)
-                FloatingEditToolbarItem(onClick={ onOpen("wallpaper_new") },icon=COUIIcons.Add,label=stringResource(Res.string.media_cw_new))
+                if(localFilesSupported) FloatingEditToolbarItem(onClick={ onOpen("wallpaper_new") },icon=COUIIcons.Add,label=stringResource(Res.string.media_cw_new))
             } }
         },
         overlays={ AndroidMediaSessionOverlays(session) },
@@ -1095,9 +1097,14 @@ internal fun AndroidMediaHomeWallpaperPage(onBack:()->Unit,modifier:Modifier) {
         if(MediaCapability.HomeWallpaper !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }
         check(host.saveHomeAppearance(value,image,remove));requireCurrent();config=host.snapshot.value.home
     } }
+    // 宿主没有首页壁纸能力时只说明事实，不渲染一组点了不会生效的开关。
+    val homeWallpaperSupported = MediaCapability.HomeWallpaper in session.host.capabilities
     CouiPage(title=stringResource(Res.string.media_app_custom_wallpaper_title),modifier=modifier,onBack=onBack,overlays={ AndroidMediaSessionOverlays(session) },snackbarHostState=session.snackbar) {
         if(session.unconfirmed) item("unconfirmed") { AndroidMediaNote(stringResource(Res.string.media_host_unconfirmed)) }
-        item("home_wallpaper_controls") { AndroidMediaCard {
+        if(!homeWallpaperSupported) item("home_wallpaper_unavailable") {
+            AndroidMediaCard { item { BasicComponent(summary=stringResource(Res.string.media_store_unavailable)) } }
+        }
+        if(homeWallpaperSupported) item("home_wallpaper_controls") { AndroidMediaCard {
             item { SwitchPreference(title=stringResource(Res.string.media_home_wallpaper_enabled),summary=stringResource(Res.string.media_home_wallpaper_enabled_summary),checked=config.enabled,enabled=!session.busy,onCheckedChange={ val next=config.copy(enabled=it);config=next;save(next) }) }
             item { ArrowPreference(title=stringResource(Res.string.media_home_wallpaper_choose),summary=config.imageName.ifBlank { stringResource(Res.string.media_home_wallpaper_no_image) },enabled=config.enabled && !session.busy,onClick={ session.launch {
                 if(MediaCapability.Files !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }

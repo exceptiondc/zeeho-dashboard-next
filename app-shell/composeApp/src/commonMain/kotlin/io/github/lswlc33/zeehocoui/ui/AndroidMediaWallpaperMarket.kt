@@ -165,8 +165,10 @@ internal fun AndroidMediaWallpaperMarketDetailPage(wallpaperId:String,state:AppS
         onBack=onBack,
         floatingToolbar={
             if(row!=null) Box(Modifier.navigationBarsPadding()) { FloatingEditToolbar(visible=true,materialEffect=true) {
-                FloatingEditToolbarItem(onClick={ session.launch { uploadMarketWallpaperToMine(state,row,canvas,review,writeNote) } },icon=COUIIcons.UploadCloud,label="上传到我的",enabled=!session.busy && canvas!=null && state.vehicle?.shared==false)
-                FloatingEditToolbarItem(onClick={ session.launch { applyMarketWallpaperOffline(state,row,canvas,review,writeNote) } },icon=COUIIcons.Send,label="离线使用",enabled=!session.busy && canvas!=null)
+                // 这两项都要先把市场原图重绘成本机画布，宿主没有渲染能力时禁用而不是让用户白点一次。
+                val canRender = MediaCapability.WallpaperRendering in session.host.capabilities
+                FloatingEditToolbarItem(onClick={ session.launch { uploadMarketWallpaperToMine(state,row,canvas,review,writeNote) } },icon=COUIIcons.UploadCloud,label="上传到我的",enabled=!session.busy && canvas!=null && state.vehicle?.shared==false && canRender)
+                FloatingEditToolbarItem(onClick={ session.launch { applyMarketWallpaperOffline(state,row,canvas,review,writeNote) } },icon=COUIIcons.Send,label="离线使用",enabled=!session.busy && canvas!=null && canRender)
             } }
         },
         overlays={ AndroidMediaSessionOverlays(session) },

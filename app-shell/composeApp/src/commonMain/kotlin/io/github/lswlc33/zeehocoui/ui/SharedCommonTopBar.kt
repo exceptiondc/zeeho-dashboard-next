@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.data.AppRepository
 import io.github.lswlc33.zeehocoui.data.AppState
+import io.github.lswlc33.zeehocoui.platform.LocalMediaHostPort
+import io.github.lswlc33.zeehocoui.platform.MediaCapability
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.theme.CouiThemeMode
 import io.github.lswlc33.zeehocoui.theme.CouiThemePreferences
@@ -182,14 +184,17 @@ internal fun SharedCommonTopBarSheets(
                 )
             } }
         }
-        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp)) {
-            CardListGroup { item {
-                ArrowPreference(
-                    title = stringResource(Res.string.secondary_app_custom_wallpaper_title),
-                    summary = stringResource(Res.string.secondary_app_custom_wallpaper_summary),
-                    onClick = { pendingThemeRoute = "home_wallpaper"; bar.theme = false },
-                )
-            } }
+        // 宿主没有首页壁纸能力时不留可点入口（与「设置 → 外观」使用同一个判断）。
+        if (MediaCapability.HomeWallpaper in LocalMediaHostPort.current.capabilities) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp)) {
+                CardListGroup { item {
+                    ArrowPreference(
+                        title = stringResource(Res.string.secondary_app_custom_wallpaper_title),
+                        summary = stringResource(Res.string.secondary_app_custom_wallpaper_summary),
+                        onClick = { pendingThemeRoute = "home_wallpaper"; bar.theme = false },
+                    )
+                } }
+            }
         }
         PreferenceCategory(title = stringResource(Res.string.secondary_home_theme_color))
         Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
