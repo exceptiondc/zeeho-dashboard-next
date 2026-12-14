@@ -52,10 +52,6 @@ internal suspend fun AndroidMediaSession.offerAudioUpload(asset:MediaAsset,name:
 @Composable
 internal fun AndroidMediaAudioPage(state:AppState,repository:AppRepository,onBack:()->Unit,onOpen:(String)->Unit,modifier:Modifier) {
     val session=rememberAndroidMediaSession(repository)
-    // 上传音效需要本机文件选择与系统编码；试听需要本机播放。宿主缺少时不再摆出会失败的操作。
-    val hostCaps=session.host.capabilities
-    val hostUploadSupported=MediaCapability.Files in hostCaps && MediaCapability.AudioEditing in hostCaps
-    val hostPlaybackSupported=MediaCapability.Playback in hostCaps
     var uploadOpen by remember { mutableStateOf(false) };var audioName by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf<MediaAsset?>(null) };var start by remember { mutableStateOf(0f) };var end by remember { mutableStateOf(1f) }
     var options by remember { mutableStateOf<Map<String,List<JsonObject>>>(emptyMap()) }
@@ -71,8 +67,8 @@ internal fun AndroidMediaAudioPage(state:AppState,repository:AppRepository,onBac
         item("market") { AndroidMediaCard { item { ArrowPreference(title=stringResource(Res.string.media_am_title),summary=stringResource(Res.string.media_am_entry_hint),onClick={ onOpen("audio_market") }) } } }
         item("instrument") { AndroidMediaCard { item { ArrowPreference(title=stringResource(Res.string.media_cm_sound_apply),onClick={ onOpen("sound_apply/0/0") }) } } }
         if(state.vehicle==null) item("status") { AndroidMediaCard { item { BasicComponent(summary=stringResource(Res.string.media_cm_need_vehicle)) } } }
-        if(hostUploadSupported) item("upload_toggle") { PreferenceCategory(title=stringResource(Res.string.media_cm_upload));TextButton(text=stringResource(if(uploadOpen) Res.string.media_cm_upload_collapse else Res.string.media_cm_upload_expand),onClick={ uploadOpen=!uploadOpen },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=8.dp)) }
-        if(uploadOpen && hostUploadSupported) {
+        item("upload_toggle") { PreferenceCategory(title=stringResource(Res.string.media_cm_upload));TextButton(text=stringResource(if(uploadOpen) Res.string.media_cm_upload_collapse else Res.string.media_cm_upload_expand),onClick={ uploadOpen=!uploadOpen },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=8.dp)) }
+        if(uploadOpen) {
             item("upload") { AndroidMediaCard {
                 item { BasicComponent(summary=stringResource(Res.string.media_cm_upload_hint)) }
                 item { ArrowPreference(title=stringResource(Res.string.media_cm_choose_audio),summary=picked?.name,enabled=!session.busy,onClick={ session.launch {
@@ -101,7 +97,7 @@ internal fun AndroidMediaAudioPage(state:AppState,repository:AppRepository,onBac
         } }
         item("audio_list") { PreferenceCategory(title=stringResource(Res.string.media_cm_audio_list));if(rows.none { it.text("id","audioId")!="0" }) AndroidMediaCard { item { BasicComponent(summary=stringResource(Res.string.media_cm_audio_empty)) } } }
         rows.filter { it.text("id","audioId")!="0" }.distinctBy { it.text("id","audioId") }.forEach { audio -> item("audio:"+audio.text("id","audioId")) { AndroidMediaCard { item { BasicComponent(title=mediaName(audio).ifBlank { stringResource(Res.string.media_cm_unnamed) },endActions={ Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            if(hostPlaybackSupported) IconButton(onClick={ session.launch { preview(audio) } },enabled=!session.busy) { Icon(COUIIcons.Play,stringResource(Res.string.media_cm_preview)) }
+            IconButton(onClick={ session.launch { preview(audio) } },enabled=!session.busy) { Icon(COUIIcons.Play,stringResource(Res.string.media_cm_preview)) }
             IconButton(onClick={ session.launch { val id=audio.text("id","audioId");offerWrite(review,mediaName(audio),"custom_audio_delete",body=mediaJson("vinNo" to state.selectedVin,"audioId" to id,"cacheAudioId" to "")) { result -> val after=read("custom_audio_list",mapOf("settingFlag" to "1"));mediaMutationAccepted(result) && after.ok && androidMediaRows(after.data).none { it.text("id","audioId")==id } } } },enabled=!session.busy && state.vehicle?.shared==false) { Icon(COUIIcons.Delete,stringResource(Res.string.media_cm_delete)) }
         } }) } } } }
     }
@@ -110,9 +106,6 @@ internal fun AndroidMediaAudioPage(state:AppState,repository:AppRepository,onBac
 @Composable
 internal fun AndroidMediaAudioMarketPage(onBack:()->Unit,modifier:Modifier) {
     val session=rememberAndroidMediaSession()
-    // 市场里的试听/「应用」同样依赖本机播放与音频编码；缺失时按钮不出现。
-    val hostPlaybackSupported=MediaCapability.Playback in session.host.capabilities
-    val hostApplySupported=MediaCapability.AudioEditing in session.host.capabilities
     var catalog by remember { mutableStateOf<List<JsonObject>>(emptyList()) };var hidden by remember { mutableStateOf<Set<String>?>(null) }
     var category by remember { mutableStateOf(0) };var query by remember { mutableStateOf("") };var page by remember { mutableStateOf(1) }
     val review=stringResource(Res.string.media_host_review)
@@ -135,8 +128,8 @@ internal fun AndroidMediaAudioMarketPage(onBack:()->Unit,modifier:Modifier) {
             AndroidMediaCard { item { InputPreference(value=query,onValueChange={ query=it;page=1 },title=stringResource(Res.string.media_host_search)) } } }
         visible.drop((page-1)*12).take(12).forEach { row -> item("sound:"+mediaId(row)) { AndroidMediaCard { item {
             BasicComponent(title=mediaName(row),summary=row.text("author"),endActions={ Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                if(hostPlaybackSupported) IconButton(onClick={ session.launch { preview(row) } },enabled=!session.busy) { Icon(COUIIcons.Play,stringResource(Res.string.media_cm_preview)) }
-                if(hostApplySupported) TextButton(text=stringResource(Res.string.media_host_apply),enabled=!session.busy,onClick={ session.launch {
+                IconButton(onClick={ session.launch { preview(row) } },enabled=!session.busy) { Icon(COUIIcons.Play,stringResource(Res.string.media_cm_preview)) }
+                TextButton(text=stringResource(Res.string.media_host_apply),enabled=!session.busy,onClick={ session.launch {
                     if(MediaCapability.AudioEditing !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }
                     val cloud=checkNotNull(publicCloud);val url=cloud.authorize(row.text("url")) ?: error("INVALID_AUDIO_URL")
                     val source=MediaAsset(mediaName(row),"audio/mpeg",cloud.asset(url,8*1024*1024),durationMs=row.text("duration_ms").toLongOrNull() ?: 0)

@@ -9,7 +9,6 @@ import io.github.lswlc33.zeehocoui.data.text
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.*
 import io.github.lswlc33.zeehocoui.resources.*
-import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.preference.OverlayDropdownPreference
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
@@ -137,12 +136,6 @@ internal fun ParkingMapProviderPreference(onUnavailable: () -> Unit) {
         }
     }
     val selectedIndex = providers.indexOf(provider).coerceAtLeast(0)
-    // 只有一个可选来源的宿主（例如 iOS 固定 Apple 地图）不摆出看似能选的单选项下拉；
-    // 那样每次选择都只是把同一个值再存一遍，用户会以为切换没生效。
-    if (providers.size <= 1) {
-        BasicComponent(title = stringResource(Res.string.parking_map_source), summary = labels.firstOrNull().orEmpty())
-        return
-    }
     val scope = rememberCoroutineScope()
     CouiOverlayLifetime {
         OverlayDropdownPreference(

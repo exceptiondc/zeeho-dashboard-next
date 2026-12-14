@@ -7,8 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.lswlc33.zeehocoui.platform.LocalMediaHostPort
-import io.github.lswlc33.zeehocoui.platform.MediaCapability
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.theme.*
 import io.github.suqi8.coui.kmp.basic.*
@@ -34,8 +32,6 @@ internal fun AppearancePage(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val unavailable = stringResource(Res.string.secondary_unavailable)
-    // 只有宿主提供了本机图片存储与渲染，首页壁纸才可能落实；否则不留可点入口。
-    val homeWallpaperAvailable = MediaCapability.HomeWallpaper in LocalMediaHostPort.current.capabilities
     fun open(route: String) { if (onOpen != null) onOpen(route) else scope.launch { snackbar.showSnackbar(unavailable) } }
     CouiPage(title = stringResource(Res.string.secondary_home_topbar_theme), modifier = modifier, onBack = onBack, snackbarHostState = snackbar) {
         item {
@@ -65,7 +61,7 @@ internal fun AppearancePage(
                 onClick = { open("vehicle_model") },
             ) } }
         }
-        if (homeWallpaperAvailable) item {
+        item {
             RowsCard { item { ArrowPreference(
                 title = stringResource(Res.string.secondary_app_custom_wallpaper_title),
                 summary = stringResource(Res.string.secondary_app_custom_wallpaper_summary),

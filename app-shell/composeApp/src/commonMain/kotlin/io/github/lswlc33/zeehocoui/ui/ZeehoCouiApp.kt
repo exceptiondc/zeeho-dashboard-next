@@ -76,11 +76,7 @@ public fun ZeehoCouiApp(
             appSettingsModal = true
             return
         }
-        if (!sharedAndroidDestinationAvailable(route, capabilities)) {
-            // 宿主没接通的页面以前被静默吞掉：点下去既不跳转也没有任何反馈，会被当成坏按钮。
-            scope.launch { snackbar.showSnackbar(getString(Res.string.shell_action_unavailable)) }
-            return
-        }
+        if (!sharedAndroidDestinationAvailable(route, capabilities)) return
         val current = stack.map { it as AppRoute }
         val next = openCouiRoute(current, route)
         if (next == current) return

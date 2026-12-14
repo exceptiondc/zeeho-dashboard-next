@@ -69,22 +69,6 @@ data class VehicleSettingsPageModel(
     val editableCount: Int get() = groups.values.flatten().count { it.canEdit } + independent.count { it.canEdit }
 }
 
-/**
- * 只保留宿主确实能打开的目录入口。宿主没有接通的页面（例如 iOS 的投屏、未注入 CarPlay 时的车机互联）
- * 以前会留在列表里，点击后既不跳转也没有提示；这里让计数和渲染使用同一份可见条目。
- */
-fun hostVisibleVehicleSettings(
-    model: VehicleSettingsPageModel,
-    allowsRoute: (String) -> Boolean,
-): VehicleSettingsPageModel {
-    fun keep(row: ResolvedVehicleEntry): Boolean = row.definition.destination?.let(allowsRoute) ?: true
-    if (model.groups.values.all { rows -> rows.all(::keep) } && model.independent.all(::keep)) return model
-    return VehicleSettingsPageModel(
-        groups = model.groups.mapValues { (_, rows) -> rows.filter(::keep) }.filterValues { it.isNotEmpty() },
-        independent = model.independent.filter(::keep),
-    )
-}
-
 /** 目录 → 一次解析 → 页面与计数共用结果。无 Compose、存储或网络调用。 */
 object CouiVehicleSettingResolver {
     private fun displayPriority(row: ResolvedVehicleEntry): Int {

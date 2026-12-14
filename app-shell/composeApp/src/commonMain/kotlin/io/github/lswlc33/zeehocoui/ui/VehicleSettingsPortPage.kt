@@ -191,15 +191,9 @@ fun VehicleSettingsPage(
     // Only static preview labels are cached; live evidence is resolved on every publication.
     // 目录投影对 context / snapshot / 本地化文本是纯函数；这一页在根 pager 里常驻组合，
     // 不缓存就会在每次无关重组时重新过滤、排序整本条目目录。
-    val resolvedModel = if (preview) remember(templates) { CouiVehicleSettingPreview.resolve(text) }
+    val pageModel = if (preview) remember(templates) { CouiVehicleSettingPreview.resolve(text) }
         else remember(settingsContext, liveSnapshot, text) {
             CouiVehicleSettingResolver.resolvePage(settingsContext, liveSnapshot, text)
-        }
-    // 宿主未接通的目录入口不进列表，避免出现点了没有任何反应的入口；预览页保持目录原样。
-    val hostCapabilities = LocalAppHostCapabilities.current
-    val pageModel = if (preview) resolvedModel
-        else remember(resolvedModel, hostCapabilities) {
-            hostVisibleVehicleSettings(resolvedModel) { hostCapabilities.allowsRoute(it) }
         }
 
     LaunchedEffect(status, writingKey) {
