@@ -45,6 +45,12 @@ internal fun appFeatureRequestSpec(
         if (value.isNotEmpty()) query[key] = value
     }
     if (endpoint.id == "wallpaper_save") query["vinNo"] = vin
+    if (endpoint.id in setOf("msg_list", "msg_unread", "msg_read_all", "msg_read_one", "msg_del_all", "msg_del_one")) {
+        val kind = query["messageKind"]?.toIntOrNull()
+        if (kind !in 1..4) fail("FEATURE_PARAMS_INVALID")
+        query["messageKind"] = kind.toString()
+        query["messageId"]?.let { id -> if (id.isBlank() || id.length > 256 || id.any { it.code < 32 || it.code == 127 }) fail("FEATURE_PARAMS_INVALID") }
+    }
     if (body != null && !endpoint.write && !endpoint.readBody) fail("FEATURE_BODY_INVALID")
     if (endpoint.id == "signin_prize" && query["supplementDate"]?.let { !Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").matches(it) } == true) fail("FEATURE_PARAMS_INVALID")
     val effectiveBody = if (endpoint.id == "signin" && body == null) JsonObject(emptyMap()) else body

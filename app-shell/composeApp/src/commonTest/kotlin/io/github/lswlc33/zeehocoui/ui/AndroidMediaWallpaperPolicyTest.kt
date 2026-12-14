@@ -50,6 +50,14 @@ class AndroidMediaWallpaperPolicyTest {
         )
         assertTrue(androidMediaWallpaperListUsing(stale) == true)
         assertFalse(androidMediaWallpaperRowInUse(idleItem))
+        assertTrue(androidMediaWallpaperTargetInUse(pageUsing, "" ) == null)
+        val targetPage = jsonObject("isUsingWallpaper" to JsonPrimitive(true), "list" to buildJsonArray {
+            add(jsonObject("id" to JsonPrimitive("1487302"), "useState" to JsonPrimitive(1)))
+            add(jsonObject("id" to JsonPrimitive("1487303"), "useState" to JsonPrimitive(0)))
+        })
+        assertTrue(androidMediaWallpaperTargetInUse(targetPage, "1487302") == true)
+        assertTrue(androidMediaWallpaperTargetInUse(targetPage, "1487303") == false)
+        assertNull(androidMediaWallpaperTargetInUse(targetPage, "1487304"))
     }
 
     @Test fun slotsComeFromSubjectConfigAndFallBackToMainAndSpeed() {

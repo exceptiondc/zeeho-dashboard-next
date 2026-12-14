@@ -343,6 +343,14 @@
     <string name="asp_cms_refresh">刷新车辆消息</string>
     <string name="asp_cmi_read_all_confirm">将当前账号的 %1$s 全部标为已读，并回读核对未读数。</string>
     <string name="asp_cmi_channel_unread_total">%1$s共 %2$d 条未读</string>
+    <string name="asp_cmi_delete">删除消息</string>
+    <string name="asp_cmi_delete_confirm">确认删除这条消息？服务端删除结果会在刷新后核对。</string>
+    <string name="asp_cmi_clear_all">清除本类消息</string>
+    <string name="asp_cmi_clear_all_confirm">确认清除当前分类的全部消息？</string>
+    <string name="asp_cmi_mutation_read_ok">已读状态已由服务端确认。</string>
+    <string name="asp_cmi_mutation_delete_ok">删除状态已由服务端确认。</string>
+    <string name="asp_cmi_mutation_failed">服务端操作失败，请稍后刷新重试。</string>
+    <string name="asp_cmi_mutation_unconfirmed">请求已发送，但服务端回读未确认，请刷新核对。</string>
     <string name="asp_cmi_chat_unavailable">私聊内容由融云提供；当前版本没有集成融云聊天 SDK，因此暂时无法查看私聊消息。</string>
     <string name="asp_cmi_chat_body">官方私聊使用融云会话服务。当前版本不伪造私聊数据；接入融云 SDK 后才会显示会话列表和聊天详情。</string>
     <string name="asp_cmi_unread_total">车辆消息共 %1$d 条未读</string>

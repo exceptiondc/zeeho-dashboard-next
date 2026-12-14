@@ -110,6 +110,16 @@ internal fun androidMediaWallpaperListInUse(data: JsonElement?): Boolean? {
     return array.filterIsInstance<JsonObject>().any(::androidMediaWallpaperRowInUse)
 }
 
+/** Only a row matching the requested wallpaper ID can verify an apply operation. */
+internal fun androidMediaWallpaperTargetInUse(data: JsonElement?, targetId: String): Boolean? {
+    val root = data as? JsonObject ?: return null
+    val array = root["list"] as? JsonArray ?: root["records"] as? JsonArray ?: root["rows"] as? JsonArray ?: return null
+    val target = array.filterIsInstance<JsonObject>().firstOrNull { row ->
+        row.text("id", "uuid", "wallpaperId").trim() == targetId.trim()
+    } ?: return null
+    return androidMediaWallpaperRowInUse(target)
+}
+
 /** 官方 `dashThemeUseFlag==1`：当前仪表主题不支持自定义壁纸，应用前必须提示并由服务端恢复默认主题。 */
 internal fun androidMediaWallpaperThemeConflict(home: JsonObject?): Boolean =
     androidMediaJsonFlag(home?.get("dashThemeUseFlag")) == true

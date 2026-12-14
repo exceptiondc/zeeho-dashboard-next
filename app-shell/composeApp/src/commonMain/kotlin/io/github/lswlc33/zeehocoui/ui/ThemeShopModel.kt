@@ -74,7 +74,7 @@ internal fun androidThemeId(row: JsonObject): Long? = androidThemeLong(row["them
 internal fun androidThemeScope(row: JsonObject): Int? = androidThemeInt(row["themeScope"])
 
 /** 只展示/只处理仪表主题：纯 App 主题（themeScope=2）过滤掉；双主题（3）保留但只显示仪表部分。 */
-internal fun androidThemeDashboardVisible(row: JsonObject): Boolean = androidThemeScope(row) != THEME_SCOPE_APP
+internal fun androidThemeDashboardVisible(row: JsonObject): Boolean = androidThemeScope(row) in setOf(THEME_SCOPE_DASH, THEME_SCOPE_DUAL)
 
 internal fun androidThemeNewFlag(row: JsonObject): Boolean = androidThemeFlag(row["newFlag"]) == true
 
@@ -222,7 +222,7 @@ internal fun androidThemeApplied(home: JsonObject, rows: List<JsonObject>, theme
     val used = rows.filter(::androidThemeUseFlag).mapNotNull(::androidThemeId)
     val flag = androidThemeInt(home["dashThemeUseFlag"])
     return if (themeId == THEME_DEFAULT_ID) flag == 0 && used.isEmpty()
-    else themeId in used || flag == 1
+    else themeId in used
 }
 
 /**

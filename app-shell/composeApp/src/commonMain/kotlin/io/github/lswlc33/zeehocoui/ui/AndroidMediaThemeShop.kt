@@ -306,6 +306,7 @@ internal fun AndroidMediaThemeDetailPage(
         session.launch {
             try {
                 session.read("vehicle_home")
+                if (!androidThemeShopEnabled(state, session.obj("vehicle_home").ifEmpty { home })) return@launch
                 if (state.vehicle != null && id != null) {
                     val reply = session.read("theme_shop_detail", mapOf("themeId" to id.toString(), "source" to sourceCode))
                     if (reply.ok) androidMediaDetailOrSelf(reply.data)?.takeIf { androidThemeId(it) == id }?.let { detail = it }

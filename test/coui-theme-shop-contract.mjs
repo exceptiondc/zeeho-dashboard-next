@@ -60,7 +60,7 @@ test('进度轮询：1.5s 节拍、有上限、可取消、未知不算完成', 
 
 test('只显示仪表主题：scope=2 过滤、scope=3 只取仪表侧', () => {
   verify(model, /THEME_SCOPE_APP = 2/, '纯 App 主题作用域常量');
-  verify(model, /internal fun androidThemeDashboardVisible\(row: JsonObject\): Boolean =\s*androidThemeScope\(row\) != THEME_SCOPE_APP/, '过滤只剔除纯 App 主题');
+  verify(model, /internal fun androidThemeDashboardVisible\(row: JsonObject\): Boolean =\s*androidThemeScope\(row\) in setOf\(THEME_SCOPE_DASH, THEME_SCOPE_DUAL\)/, '只接受明确的仪表或双主题作用域');
   verify(model, /internal fun androidThemeRows[\s\S]*?filter \{ androidThemeId\(it\) != null && androidThemeDashboardVisible\(it\) \}/, '列表行必须过仪表侧过滤');
   verify(model, /internal fun androidThemeImages[\s\S]*?modelText\("listImageUrl"\)[\s\S]*?androidThemeStringList\(deepField\(detail, "detailImages"\)\)/, '素材只取 listImageUrl + detailImages');
   // 注释里会提到这些字段名（说明“不渲染”），所以只检查去掉注释后的真实代码。
@@ -94,7 +94,7 @@ test('新仪表(gen3)才显示，旧仪表隐藏入口且不发请求', () => {
 test('应用后回读 vehicle_home 与我的主题列表，未确认不算成功', () => {
   verify(page, /val home = read\("vehicle_home"\)\.obj\(\)[\s\S]*?val mine = read\("theme_shop_page", mapOf\("pageNum" to "1", "pageSize" to "50", "purchaseFlag" to "1"\)\)/, '回读当前车辆与我的主题');
   verify(page, /val verified = completed && androidThemeApplied\(home, androidThemeRows\(mine\.data\), themeId\)/, '回读结论决定成功与否');
-  verify(model, /internal fun androidThemeApplied\(home: JsonObject, rows: List<JsonObject>, themeId: Long\): Boolean \{[\s\S]*?if \(themeId == THEME_DEFAULT_ID\) flag == 0 && used\.isEmpty\(\)[\s\S]*?else themeId in used \|\| flag == 1/, '恢复默认要 flag=0；应用要 useFlag 或 flag=1');
+  verify(model, /internal fun androidThemeApplied\(home: JsonObject, rows: List<JsonObject>, themeId: Long\): Boolean \{[\s\S]*?if \(themeId == THEME_DEFAULT_ID\) flag == 0 && used\.isEmpty\(\)[\s\S]*?else themeId in used/, '恢复默认要 flag=0；应用必须匹配目标主题 ID');
   verify(page, /when \{\s*verified -> ThemeApplyStage\.Done\s*completed -> ThemeApplyStage\.Unconfirmed\s*else -> ThemeApplyStage\.Failed/, '未确认不显示为成功');
   verify(page, /refresh = \{ loadMine\(\) \}/, '应用后刷新我的主题列表');
   verify(page, /refresh = \{[\s\S]*?theme_shop_detail[\s\S]*?theme_shop_page/, '详情页应用后刷新详情与列表');

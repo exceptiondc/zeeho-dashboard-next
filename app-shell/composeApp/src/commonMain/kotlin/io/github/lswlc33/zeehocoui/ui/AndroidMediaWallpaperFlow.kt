@@ -157,7 +157,8 @@ internal suspend fun AndroidMediaSession.offerWallpaperNetworkSend(
         // 云端下发完成后回读列表与详情：使用中标记只能来自服务端，云端显式回答“没有自定义壁纸”时视为未确认。
         val list = read("wallpaper_page", mapOf("pageNum" to "1", "pageSize" to "50"))
         read("wallpaper_detail", mapOf("wallpaperId" to wallpaperId))
-        val ok = completed && back.ok && androidMediaWallpaperListInUse(list.data) != false
+        val targetUsing = androidMediaWallpaperTargetInUse(list.data, wallpaperId)
+        val ok = completed && back.ok && targetUsing == true
         if (ok) onState(InstallLoadState.Idle, 1f, "已应用")
         else onState(InstallLoadState.Failed, 0f, "下发失败，点击重试")
         ok

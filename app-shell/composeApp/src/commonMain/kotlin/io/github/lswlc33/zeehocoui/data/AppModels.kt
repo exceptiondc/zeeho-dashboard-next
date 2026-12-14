@@ -130,8 +130,9 @@ public data class AppState(
         val candidates = if (aggregate) vehicles else vehicles.filter { it.ownerAccountId == currentAccountId }
         val ordered = candidates.sortedWith(compareBy<AppVehicle> { if (it.shared) 1 else 0 }
             .thenBy { it.ownerAccountId }.thenBy { it.vin })
-        // Aggregate display collapses duplicate same-VIN memberships; selected state still keeps the owner.
-        return if (aggregate) ordered.distinctBy { it.vin } else ordered.distinctBy { it.ownerAccountId to it.vin }
+        // A VIN is not a membership identity: the same VIN can appear under different owners/tokens.
+        // Keep each owner+VIN row so the selected checkmark and every request retain the exact owner.
+        return ordered.distinctBy { it.ownerAccountId to it.vin }
     }
     override fun toString(): String = "AppState(busy=$busy,redacted)"
 }

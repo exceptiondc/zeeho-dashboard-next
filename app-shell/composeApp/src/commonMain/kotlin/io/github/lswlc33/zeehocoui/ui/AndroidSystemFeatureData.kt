@@ -1,6 +1,7 @@
 package io.github.lswlc33.zeehocoui.ui
 
 import io.github.lswlc33.zeehocoui.data.AppState
+import io.github.lswlc33.zeehocoui.data.AppReply
 import io.github.lswlc33.zeehocoui.data.text
 import kotlinx.serialization.json.*
 
@@ -15,6 +16,19 @@ internal data class AndroidSystemMessages(
     val rows: List<AndroidSystemMessage> = emptyList(),
     val unreadCount: Int? = null,
 )
+
+/** Official allUnRead is account-wide; keep unknown separate from zero. */
+internal fun androidSystemAllUnread(reply: AppReply?): Int? {
+    if (reply?.ok != true) return null
+    val value = reply.data
+    val count = when (value) {
+        is JsonPrimitive -> value.intOrNull
+        is JsonObject -> (value["noRead"] as? JsonPrimitive)?.intOrNull
+            ?: (value["count"] as? JsonPrimitive)?.intOrNull
+        else -> null
+    }
+    return count?.takeIf { it >= 0 }
+}
 
 internal fun androidSystemMessages(state: AppState): AndroidSystemMessages {
     if (state.account == null) return AndroidSystemMessages()

@@ -57,7 +57,10 @@ class AppCodecTest {
         val decoded=AppSnapshotCodec.decode(AppSnapshotCodec.encode(original))
         assertEquals(2,decoded.vehicles.size);assertTrue(decoded.mapVisible);assertEquals(syntheticA.id,decoded.vehicle?.ownerAccountId)
         assertNull(decoded.history.single().voltage);assertNull(decoded.history.single().temperatureC)
-        assertEquals(1,decoded.vehiclePickerVehicles(true).size);assertEquals(1,decoded.vehiclePickerVehicles(false).size)
+        // The same VIN under another owner is a distinct membership and must keep its own selection mark.
+        assertEquals(2,decoded.vehiclePickerVehicles(true).size);assertEquals(1,decoded.vehiclePickerVehicles(false).size)
+        val otherOwner = decoded.vehiclePickerVehicles(true).first { it.ownerAccountId == syntheticB.id }
+        assertTrue(otherOwner.vin == SYNTHETIC_VEHICLE)
     }
     @Test fun snapshotRejectsDanglingOwnerSelectionDuplicateIdentityAndNonfiniteSamples() {
         assertFailsWith<AppFailure> { AppSnapshotCodec.encode(syntheticState().copy(selectedVehicleAccountId="synthetic_missing")) }

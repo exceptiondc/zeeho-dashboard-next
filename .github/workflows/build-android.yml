@@ -50,6 +50,7 @@ jobs:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
     steps:
       - name: Prepare Windows tools
         if: github.event_name != 'push' && inputs.runner != 'ubuntu'
@@ -181,7 +182,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify app-shell/webnext/build/outputs/apk/release/webnext-release.apk
+          apk='app-shell/webnext/build/outputs/apk/release/webnext-release.apk'
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$signer" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/apksigner.txt"
+          expected="${ANDROID_SIGNING_CERT_SHA256:-}"
+          if [[ -n "$expected" ]] && ! grep -Fqi "$expected" "$RUNNER_TEMP/apksigner.txt"; then
+            echo 'APK certificate fingerprint does not match ANDROID_SIGNING_CERT_SHA256' >&2
+            exit 1
+          fi
+      - name: Run Android source contracts
+        if: github.event_name == 'push' || inputs.runner == 'ubuntu'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node test/coui-theme-shop-contract.mjs
+          node test/coui-vehicle-picker-contract.mjs
+          node test/coui-wallpaper-cloud-state-contract.mjs
+          JAVA_HOME="$JAVA_HOME" NATIVE_ANDROID_JAR="$ANDROID_HOME/platforms/android-37.0/android.jar" node test/coui-system-feature-parity.mjs
+          JAVA_HOME="$JAVA_HOME" NATIVE_ANDROID_JAR="$ANDROID_HOME/platforms/android-37.0/android.jar" node test/coui-system-host-contract.mjs
+          JAVA_HOME="$JAVA_HOME" NATIVE_ANDROID_JAR="$ANDROID_HOME/platforms/android-37.0/android.jar" node test/coui-message-channel-contract.mjs
       - name: Build configured isolated acceptance APK
         if: github.event_name == 'workflow_dispatch' && inputs.acceptance_artifacts
         shell: bash

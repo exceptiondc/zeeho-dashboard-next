@@ -343,6 +343,14 @@
     <string name="asp_cms_refresh">Refresh vehicle messages</string>
     <string name="asp_cmi_read_all_confirm">Mark all %1$s for this account as read, then verify the unread count.</string>
     <string name="asp_cmi_channel_unread_total">%1$s · %2$d unread</string>
+    <string name="asp_cmi_delete">Delete message</string>
+    <string name="asp_cmi_delete_confirm">Delete this message? The server result will be checked after refresh.</string>
+    <string name="asp_cmi_clear_all">Clear this category</string>
+    <string name="asp_cmi_clear_all_confirm">Clear all messages in this category?</string>
+    <string name="asp_cmi_mutation_read_ok">The server confirmed the read state.</string>
+    <string name="asp_cmi_mutation_delete_ok">The server confirmed the deletion.</string>
+    <string name="asp_cmi_mutation_failed">The server operation failed. Refresh and try again later.</string>
+    <string name="asp_cmi_mutation_unconfirmed">The request was sent, but server readback was not confirmed. Refresh to verify.</string>
     <string name="asp_cmi_chat_unavailable">Private chat is provided by RongCloud. This build does not include its chat SDK, so private messages are unavailable.</string>
     <string name="asp_cmi_chat_body">Official private chat uses RongCloud sessions. This build does not fabricate private messages; conversations will appear after the RongCloud SDK is integrated.</string>
     <string name="asp_cmi_unread_total">%1$d unread vehicle messages</string>

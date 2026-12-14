@@ -17,7 +17,8 @@ function jar(group, artifact, version) {
   }
   throw Error('Missing cached jar: ' + artifact);
 }
-const java = path.join(process.env.JAVA_HOME || 'E:/Java/jdk-21.0.12.1+1','bin',process.platform === 'win32' ? 'java.exe' : 'java');
+const javaHome = process.env.JAVA_HOME || (process.platform === 'win32' ? 'E:/Java/jdk-21.0.12.1+1' : '/usr/lib/jvm/java-21-openjdk-arm64');
+const java = path.join(javaHome,'bin',process.platform === 'win32' ? 'java.exe' : 'java');
 assert.ok(existsSync(java), 'Missing local JDK: ' + java);
 const std = jar('org.jetbrains.kotlin','kotlin-stdlib','2.4.20');
 const annotations = jar('org.jetbrains','annotations');

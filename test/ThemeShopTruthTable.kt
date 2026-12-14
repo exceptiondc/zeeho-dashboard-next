@@ -72,7 +72,7 @@ fun main() {
     // 回读
     val used = obj("themeId" to num(7), "useFlag" to JsonPrimitive(true))
     check(androidThemeApplied(obj("dashThemeUseFlag" to num(1)), listOf(used), 7L), "apply verified by useFlag")
-    check(androidThemeApplied(obj("dashThemeUseFlag" to num(1)), emptyList(), 8L), "apply verified by home flag")
+    check(!androidThemeApplied(obj("dashThemeUseFlag" to num(1)), emptyList(), 8L), "home flag alone does not verify target theme")
     check(!androidThemeApplied(obj("dashThemeUseFlag" to num(0)), emptyList(), 9L), "unknown apply rejected")
     check(androidThemeApplied(obj("dashThemeUseFlag" to num(0)), emptyList(), 0L), "restore verified")
     check(!androidThemeApplied(obj(), emptyList(), 0L), "restore requires flag 0")

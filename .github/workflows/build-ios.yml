@@ -8,6 +8,7 @@ on:
     paths:
       - 'ios-shell/**'
       - 'app-shell/**'
+      - 'native-shared/**'
       - 'tools/ci-build-ios.sh'
       - 'tools/ci-preflight-ios.sh'
       - 'tools/ios-app-icons.py'
