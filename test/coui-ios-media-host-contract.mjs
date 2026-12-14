@@ -10,8 +10,7 @@ const main=readFileSync(path.join(root,'app-shell/composeApp/src/iosMain/kotlin/
 let assertions=0;
 const has=(s,t)=>{assert.ok(s.includes(t),'missing: '+t);assertions++};
 const absent=(s,t)=>{assert.ok(!s.includes(t),'forbidden: '+t);assertions++};
-for(const capability of ['Files','Playback','WallpaperRendering','HomeWallpaper','VehicleArtwork','SoundTransfer','WallpaperTransfer']) has(host,'MediaCapability.'+capability);
-absent(host,'MediaCapability.AudioEditing');
+for(const capability of ['Files','Playback','AudioEditing','WallpaperRendering','HomeWallpaper','VehicleArtwork','SoundTransfer','WallpaperTransfer']) has(host,'MediaCapability.'+capability);
 for(const capability of ['ScreenCast','CarLife']) absent(host,'MediaCapability.'+capability);
 for(const method of ['override suspend fun pick','override suspend fun prepareAudio','override suspend fun renderWallpaper','override suspend fun previewAudio','override fun stopPreview','override suspend fun saveHomeAppearance','override fun HomeWallpaper']) has(host,method);
 for(const token of ['AVAudioPlayer','AVAssetExportSession','AVAssetExportPresetAppleM4A','CMTimeRangeMake','UIImagePNGRepresentation','UIImageJPEGRepresentation','UIGraphicsBeginImageContextWithOptions','iosReadBounded','NSDataWritingFileProtectionComplete','MediaHomeWallpaperHost']) has(host,token);

@@ -76,7 +76,8 @@ public class IosMediaHostPort(
     private val documentPicker = IosMediaDocumentPicker(presenter)
     private var previewPlayer: AVAudioPlayer? = null
     private var previewFile: NSURL? = null
-    private var operationSerial = 0L
+    private var audioOperationSerial = 0L
+    private var homeOperationSerial = 0L
 
     private companion object {
         const val AUDIO_PICK_LIMIT = 10 * 1024 * 1024
@@ -183,9 +184,9 @@ public class IosMediaHostPort(
                     }
                 }
             }
-            MediaAsset(name, mime, source.copyOf(), url.absoluteString.orEmpty(), duration, width, height)
-        } catch (_: CancellationException) {
-            throw CancellationException()
+            MediaAsset(name, mime, source.copyOf(), "ios.document", duration, width, height)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             null
         } finally {
@@ -202,7 +203,9 @@ public class IosMediaHostPort(
             if (source.isEmpty() || source.size > AUDIO_PICK_LIMIT) return@withContext null
             val player = runCatching { AVAudioPlayer(data = source.iosData(), error = null) }.getOrNull()
                 ?: return@withContext null
-            val durationMs = (player.duration * 1000.0).toLong().coerceIn(1L, 300_000L)
+            val seconds = player.duration
+            if (!seconds.isFinite() || seconds <= 0.0 || seconds > 300.0) return@withContext null
+            val durationMs = (seconds * 1000.0).toLong().coerceIn(1L, 300_000L)
             if (startMs < 0 || endMs <= startMs || endMs > durationMs || endMs - startMs > 60_000L) return@withContext null
             if (startMs == 0L && endMs == durationMs && source.size <= AUDIO_OUTPUT_LIMIT) {
                 return@withContext MediaAsset(asset.name, asset.mime, source.copyOf(), asset.sourceRef, durationMs)
@@ -219,14 +222,14 @@ public class IosMediaHostPort(
             exporter.outputURL = outUrl
             exporter.outputFileType = AVFileTypeAppleM4A
             exporter.timeRange = CMTimeRangeMake(CMTimeMake(startMs, 1000), CMTimeMake(endMs - startMs, 1000))
-            val serial = ++operationSerial
+            val serial = ++audioOperationSerial
             val completed = suspendCancellableCoroutine<Boolean> { continuation ->
                 continuation.invokeOnCancellation { exporter.cancelExport() }
                 exporter.exportAsynchronouslyWithCompletionHandler {
-                    if (continuation.isActive) continuation.resume(exporter.error == null)
+                    if (continuation.isActive) continuation.resume(exporter.status == AVAssetExportSessionStatusCompleted)
                 }
             }
-            if (!completed || serial != operationSerial) return@withContext null
+            if (!completed || serial != audioOperationSerial) return@withContext null
             val encoded = runCatching { iosReadBounded(outUrl, AUDIO_OUTPUT_LIMIT) }.getOrNull() ?: return@withContext null
             if (encoded.isEmpty() || encoded.size > AUDIO_OUTPUT_LIMIT) {
                 encoded.fill(0)
@@ -245,15 +248,17 @@ public class IosMediaHostPort(
     }
 
     override suspend fun renderWallpaper(asset: MediaAsset, spec: MediaRasterSpec): MediaAsset? = withContext(Dispatchers.Default) {
-        if (spec.width !in 1..RENDER_EDGE_LIMIT || spec.height !in 1..RENDER_EDGE_LIMIT ||
+        if (asset.bytes.isEmpty() || asset.bytes.size > IMAGE_PICK_LIMIT ||
+            spec.width !in 1..RENDER_EDGE_LIMIT || spec.height !in 1..RENDER_EDGE_LIMIT ||
             spec.width.toLong() * spec.height.toLong() > RENDER_PIXEL_LIMIT || !spec.zoom.isFinite() ||
             !spec.panX.isFinite() || !spec.panY.isFinite()) return@withContext null
         val encoded = asset.bytes.copyOf()
         try {
+            val dimensions = iosEncodedImageSize(encoded) ?: return@withContext null
             val source = UIImage(data = encoded.iosData()) ?: return@withContext null
             val sourceSize = source.size.useContents { width to height }
             if (sourceSize.first <= 0.0 || sourceSize.second <= 0.0 ||
-                sourceSize.first * sourceSize.second > IMAGE_PIXEL_LIMIT.toDouble()) return@withContext null
+                dimensions.first.toLong() * dimensions.second.toLong() > IMAGE_PIXEL_LIMIT) return@withContext null
             val scale = maxOf(spec.width / sourceSize.first, spec.height / sourceSize.second) * spec.zoom.coerceIn(1f, 4f)
             val drawWidth = sourceSize.first * scale
             val drawHeight = sourceSize.second * scale
@@ -352,7 +357,7 @@ public class IosMediaHostPort(
     }
 
     override suspend fun saveHomeAppearance(value: MediaHomeAppearance, image: MediaAsset?, remove: Boolean): Boolean = withContext(Dispatchers.Default) {
-        val serial = ++operationSerial
+        val serial = ++homeOperationSerial
         try {
             if (image != null) {
                 if (image.bytes.size !in 1..HOME_IMAGE_LIMIT || iosEncodedImageSize(image.bytes) == null) return@withContext false
@@ -364,7 +369,7 @@ public class IosMediaHostPort(
             } else if (remove) {
                 homeImageUrl()?.let(::iosRemoveBestEffort)
             }
-            if (serial != operationSerial) return@withContext false
+            if (serial != homeOperationSerial) return@withContext false
             val retainedImage = !remove && image == null && defaults.stringForKey(HOME_PREF + ".name") == HOME_FILE && homeImageUrl()?.let { NSFileManager.defaultManager.fileExistsAtPath(it.path ?: "") } == true
             val hasImage = image != null || retainedImage
             defaults.setBool(value.enabled && hasImage, forKey = HOME_PREF + ".enabled")
