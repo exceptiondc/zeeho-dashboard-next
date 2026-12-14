@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const host=readFileSync(path.join(root,'app-shell/composeApp/src/iosMain/kotlin/io/github/lswlc33/zeehocoui/platform/IosMediaHostPort.kt'),'utf8');
+const picker=readFileSync(path.join(root,'app-shell/composeApp/src/iosMain/kotlin/io/github/lswlc33/zeehocoui/platform/IosMediaDocumentPicker.kt'),'utf8');
+const main=readFileSync(path.join(root,'app-shell/composeApp/src/iosMain/kotlin/io/github/lswlc33/zeehocoui/MainViewController.kt'),'utf8');
+let assertions=0;
+const has=(s,t)=>{assert.ok(s.includes(t),'missing: '+t);assertions++};
+const absent=(s,t)=>{assert.ok(!s.includes(t),'forbidden: '+t);assertions++};
+for(const capability of ['Files','Playback','WallpaperRendering','HomeWallpaper','VehicleArtwork','SoundTransfer','WallpaperTransfer']) has(host,'MediaCapability.'+capability);
+absent(host,'MediaCapability.AudioEditing');
+for(const capability of ['ScreenCast','CarLife']) absent(host,'MediaCapability.'+capability);
+for(const method of ['override suspend fun pick','override suspend fun prepareAudio','override suspend fun renderWallpaper','override suspend fun previewAudio','override fun stopPreview','override suspend fun saveHomeAppearance','override fun HomeWallpaper']) has(host,method);
+for(const token of ['AVAudioPlayer','AVAssetExportSession','AVAssetExportPresetAppleM4A','CMTimeRangeMake','UIImagePNGRepresentation','UIImageJPEGRepresentation','UIGraphicsBeginImageContextWithOptions','iosReadBounded','NSDataWritingFileProtectionComplete','MediaHomeWallpaperHost']) has(host,token);
+for(const token of ['UIDocumentPickerViewController','didPickDocumentsAtURLs','documentPickerWasCancelled','presentationControllerDidDismiss','presenter: () -> UIViewController?']) has(picker,token);
+has(host,'private val presenter: () -> UIViewController? = { null }');
+has(main,'IosMediaHostPort(repository, client) { controller }');
+for(const limit of ['AUDIO_PICK_LIMIT = 10 * 1024 * 1024','IMAGE_PICK_LIMIT = 24 * 1024 * 1024','MODEL_PICK_LIMIT = 20 * 1024 * 1024','AUDIO_OUTPUT_LIMIT = 200_000']) has(host,limit);
+for(const token of ['source.fill(0)','bytes?.fill(0)','bytes.fill(0)','encoded.fill(0)']) has(host,token);
+console.log(JSON.stringify({ok:true,assertions,scope:'iOS media host source contract only; Kotlin/Native and AVFoundation runtime require macOS/Xcode'}));

@@ -70,7 +70,7 @@ private fun createMainViewController(
         val systemHostPort = remember(repository) { IosSystemHostPort(repository) }
         val deviceHostPort = remember(repository) { IosDeviceHostPort(repository) { controller } }
         val profilePort = remember(repository, client) { IosProfileHostPort(repository, client) }
-        val mediaPort = remember(repository, client) { IosMediaHostPort(repository, client) }
+        val mediaPort = remember(repository, client) { IosMediaHostPort(repository, client) { controller } }
         val mallPort = remember(repository, client) { IosMallHostPort(repository, client) }
         val vehicleSettingsPort = remember { IosVehicleSettingsPlatformPort() }
         val historyPort = remember(repository) { IosHistoryHostPort(repository) }

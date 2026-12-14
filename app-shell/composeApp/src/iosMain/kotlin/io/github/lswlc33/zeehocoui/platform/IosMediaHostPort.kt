@@ -15,26 +15,38 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitView
 import io.github.lswlc33.zeehocoui.data.*
+import io.github.lswlc33.zeehocoui.ui.MediaHomeWallpaperHost
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.readRawBytes
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import org.jetbrains.skia.Image as SkiaImage
+import platform.AVFoundation.*
+import platform.CoreGraphics.*
+import platform.CoreMedia.CMTimeMake
+import platform.CoreMedia.CMTimeRangeMake
 import platform.Foundation.*
-import platform.UIKit.UIApplication
-import platform.UIKit.UIColor
-import platform.UIKit.UIPasteboard
+import platform.UIKit.*
+import platform.UniformTypeIdentifiers.UTTypeAudio
+import platform.UniformTypeIdentifiers.UTTypeData
+import platform.UniformTypeIdentifiers.UTTypeImage
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
+import kotlin.coroutines.resume
 
 /**
  * iOS implementation of [MediaHostPort]:
@@ -47,14 +59,38 @@ import platform.WebKit.WKWebViewConfiguration
 public class IosMediaHostPort(
     private val repository: AppRepository,
     private val client: HttpClient,
+    private val presenter: () -> UIViewController? = { null },
 ) : MediaHostPort {
     override val capabilities: Set<MediaCapability> = setOf(
+        MediaCapability.Files,
+        MediaCapability.Playback,
+        MediaCapability.AudioEditing,
+        MediaCapability.WallpaperRendering,
+        MediaCapability.HomeWallpaper,
         MediaCapability.VehicleArtwork,
         MediaCapability.SoundTransfer,
         MediaCapability.WallpaperTransfer,
     )
 
     private val bleSound = IosBleTransport()
+    private val documentPicker = IosMediaDocumentPicker(presenter)
+    private var previewPlayer: AVAudioPlayer? = null
+    private var previewFile: NSURL? = null
+    private var operationSerial = 0L
+
+    private companion object {
+        const val AUDIO_PICK_LIMIT = 10 * 1024 * 1024
+        const val IMAGE_PICK_LIMIT = 24 * 1024 * 1024
+        const val MODEL_PICK_LIMIT = 20 * 1024 * 1024
+        const val IMAGE_PIXEL_LIMIT = 32_000_000L
+        const val RENDER_PIXEL_LIMIT = 16_000_000L
+        const val RENDER_EDGE_LIMIT = 4096
+        const val OUTPUT_IMAGE_LIMIT = 8 * 1024 * 1024
+        const val AUDIO_OUTPUT_LIMIT = 200_000
+        const val HOME_IMAGE_LIMIT = 24 * 1024 * 1024
+        const val HOME_FILE = "home-wallpaper.img"
+        const val HOME_PREF = "zeehocoui.ios.home_wallpaper.v1"
+    }
 
     private val defaults = NSUserDefaults.standardUserDefaults
     private val json = Json { ignoreUnknownKeys = true }
@@ -100,17 +136,262 @@ public class IosMediaHostPort(
 
     override fun createResourceClient(): HttpClient = createIosHttpClient()
 
+    override suspend fun pick(kind: MediaAssetKind): MediaAsset? = withContext(Dispatchers.Default) {
+        val types = when (kind) {
+            MediaAssetKind.Audio -> listOf(UTTypeAudio)
+            MediaAssetKind.Image -> listOf(UTTypeImage)
+            MediaAssetKind.Model -> listOf(UTTypeData)
+        }
+        val url = documentPicker.pick(types) ?: return@withContext null
+        val scoped = runCatching { url.startAccessingSecurityScopedResource() }.getOrDefault(false)
+        var bytes: ByteArray? = null
+        try {
+            val limit = when (kind) {
+                MediaAssetKind.Audio -> AUDIO_PICK_LIMIT
+                MediaAssetKind.Image -> IMAGE_PICK_LIMIT
+                MediaAssetKind.Model -> MODEL_PICK_LIMIT
+            }
+            bytes = runCatching { iosReadBounded(url, limit) }.getOrNull() ?: return@withContext null
+            val source = bytes ?: return@withContext null
+            if (source.isEmpty()) return@withContext null
+            val name = (url.lastPathComponent ?: "file.bin").take(120)
+            val mime = when (kind) {
+                MediaAssetKind.Audio -> "audio/*"
+                MediaAssetKind.Image -> "image/*"
+                MediaAssetKind.Model -> "model/gltf-binary"
+            }
+            var duration = 0L
+            var width = 0
+            var height = 0
+            when (kind) {
+                MediaAssetKind.Audio -> {
+                    val player = runCatching { AVAudioPlayer(data = source.iosData(), error = null) }.getOrNull()
+                        ?: return@withContext null
+                    val seconds = player.duration
+                    if (!seconds.isFinite() || seconds <= 0.0 || seconds > 300.0) return@withContext null
+                    duration = (seconds * 1000.0).toLong().coerceIn(1L, 300_000L)
+                }
+                MediaAssetKind.Image -> {
+                    val size = iosEncodedImageSize(source) ?: return@withContext null
+                    width = size.first
+                    height = size.second
+                    if (width.toLong() * height.toLong() > IMAGE_PIXEL_LIMIT) return@withContext null
+                }
+                MediaAssetKind.Model -> {
+                    if (source.size < 12 || !source.copyOfRange(0, 4).contentEquals(byteArrayOf(0x67, 0x6c, 0x54, 0x46))) {
+                        return@withContext null
+                    }
+                }
+            }
+            MediaAsset(name, mime, source.copyOf(), url.absoluteString.orEmpty(), duration, width, height)
+        } catch (_: CancellationException) {
+            throw CancellationException()
+        } catch (_: Exception) {
+            null
+        } finally {
+            bytes?.fill(0)
+            if (scoped) runCatching { url.stopAccessingSecurityScopedResource() }
+        }
+    }
+
+    override suspend fun prepareAudio(asset: MediaAsset, startMs: Long, endMs: Long): MediaAsset? = withContext(Dispatchers.Default) {
+        val source = asset.bytes.copyOf()
+        var input: NSURL? = null
+        var output: NSURL? = null
+        try {
+            if (source.isEmpty() || source.size > AUDIO_PICK_LIMIT) return@withContext null
+            val player = runCatching { AVAudioPlayer(data = source.iosData(), error = null) }.getOrNull()
+                ?: return@withContext null
+            val durationMs = (player.duration * 1000.0).toLong().coerceIn(1L, 300_000L)
+            if (startMs < 0 || endMs <= startMs || endMs > durationMs || endMs - startMs > 60_000L) return@withContext null
+            if (startMs == 0L && endMs == durationMs && source.size <= AUDIO_OUTPUT_LIMIT) {
+                return@withContext MediaAsset(asset.name, asset.mime, source.copyOf(), asset.sourceRef, durationMs)
+            }
+            val dir = NSURL.fileURLWithPath(NSTemporaryDirectory(), isDirectory = true)
+            input = dir.URLByAppendingPathComponent("coui-audio-in-" + IosAppPlatform().randomId() + ".audio")
+            output = dir.URLByAppendingPathComponent("coui-audio-out-" + IosAppPlatform().randomId() + ".m4a")
+            val inUrl = input ?: return@withContext null
+            val outUrl = output ?: return@withContext null
+            if (!source.iosData().writeToURL(inUrl, options = NSDataWritingAtomic, error = null)) return@withContext null
+            val sourceAsset = AVURLAsset.URLAssetWithURL(inUrl, options = null)
+            val exporter = AVAssetExportSession(sourceAsset, presetName = AVAssetExportPresetAppleM4A)
+                ?: return@withContext null
+            exporter.outputURL = outUrl
+            exporter.outputFileType = AVFileTypeAppleM4A
+            exporter.timeRange = CMTimeRangeMake(CMTimeMake(startMs, 1000), CMTimeMake(endMs - startMs, 1000))
+            val serial = ++operationSerial
+            val completed = suspendCancellableCoroutine<Boolean> { continuation ->
+                continuation.invokeOnCancellation { exporter.cancelExport() }
+                exporter.exportAsynchronouslyWithCompletionHandler {
+                    if (continuation.isActive) continuation.resume(exporter.error == null)
+                }
+            }
+            if (!completed || serial != operationSerial) return@withContext null
+            val encoded = runCatching { iosReadBounded(outUrl, AUDIO_OUTPUT_LIMIT) }.getOrNull() ?: return@withContext null
+            if (encoded.isEmpty() || encoded.size > AUDIO_OUTPUT_LIMIT) {
+                encoded.fill(0)
+                return@withContext null
+            }
+            MediaAsset("audio.m4a", "audio/mp4", encoded, durationMs = endMs - startMs)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } finally {
+            source.fill(0)
+            input?.let(::iosRemoveBestEffort)
+            output?.let(::iosRemoveBestEffort)
+        }
+    }
+
+    override suspend fun renderWallpaper(asset: MediaAsset, spec: MediaRasterSpec): MediaAsset? = withContext(Dispatchers.Default) {
+        if (spec.width !in 1..RENDER_EDGE_LIMIT || spec.height !in 1..RENDER_EDGE_LIMIT ||
+            spec.width.toLong() * spec.height.toLong() > RENDER_PIXEL_LIMIT || !spec.zoom.isFinite() ||
+            !spec.panX.isFinite() || !spec.panY.isFinite()) return@withContext null
+        val encoded = asset.bytes.copyOf()
+        try {
+            val source = UIImage(data = encoded.iosData()) ?: return@withContext null
+            val sourceSize = source.size.useContents { width to height }
+            if (sourceSize.first <= 0.0 || sourceSize.second <= 0.0 ||
+                sourceSize.first * sourceSize.second > IMAGE_PIXEL_LIMIT.toDouble()) return@withContext null
+            val scale = maxOf(spec.width / sourceSize.first, spec.height / sourceSize.second) * spec.zoom.coerceIn(1f, 4f)
+            val drawWidth = sourceSize.first * scale
+            val drawHeight = sourceSize.second * scale
+            val left = (spec.width - drawWidth) / 2.0 + spec.panX.coerceIn(-1f, 1f) * (drawWidth - spec.width) / 2.0
+            val top = (spec.height - drawHeight) / 2.0 + spec.panY.coerceIn(-1f, 1f) * (drawHeight - spec.height) / 2.0
+            UIGraphicsBeginImageContextWithOptions(CGSizeMake(spec.width.toDouble(), spec.height.toDouble()), true, 1.0)
+            val rendered = try {
+                source.drawInRect(CGRectMake(left, top, drawWidth, drawHeight))
+                UIGraphicsGetImageFromCurrentImageContext()
+            } finally {
+                UIGraphicsEndImageContext()
+            } ?: return@withContext null
+            val data = if (spec.png) UIImagePNGRepresentation(rendered) else UIImageJPEGRepresentation(rendered, 0.9)
+            val output = data?.iosBytes(OUTPUT_IMAGE_LIMIT) ?: return@withContext null
+            if (output.isEmpty()) {
+                output.fill(0)
+                return@withContext null
+            }
+            MediaAsset(if (spec.png) "wallpaper.png" else "wallpaper.jpg", if (spec.png) "image/png" else "image/jpeg", output, width = spec.width, height = spec.height)
+        } catch (_: Exception) {
+            null
+        } finally {
+            encoded.fill(0)
+        }
+    }
+
     override suspend fun decodeImage(bytes: ByteArray): ImageBitmap? = withContext(Dispatchers.Default) {
-        if (bytes.isEmpty() || bytes.size > 24 * 1024 * 1024) return@withContext null
+        if (bytes.isEmpty() || bytes.size > IMAGE_PICK_LIMIT) return@withContext null
+        val size = iosEncodedImageSize(bytes) ?: return@withContext null
+        if (size.first.toLong() * size.second.toLong() > IMAGE_PIXEL_LIMIT) return@withContext null
         runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
     }
 
+    override suspend fun previewAudio(asset: MediaAsset): Boolean = withContext(Dispatchers.Main.immediate) {
+        stopPreview()
+        if (asset.bytes.isEmpty() || asset.bytes.size > AUDIO_PICK_LIMIT) return@withContext false
+        val file = NSURL.fileURLWithPath(NSTemporaryDirectory(), isDirectory = true)
+            .URLByAppendingPathComponent("coui-audio-preview-" + IosAppPlatform().randomId() + ".audio") ?: return@withContext false
+        val bytes = asset.bytes.copyOf()
+        try {
+            if (!bytes.iosData().writeToURL(file, options = NSDataWritingAtomic, error = null)) return@withContext false
+            val player = AVAudioPlayer(contentsOfURL = file, error = null) ?: return@withContext false
+            if (!player.prepareToPlay() || !player.play()) return@withContext false
+            previewFile = file
+            previewPlayer = player
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            bytes.fill(0)
+            if (previewPlayer == null) iosRemoveBestEffort(file)
+        }
+    }
+
+    override fun stopPreview() {
+        previewPlayer?.let { player ->
+            runCatching { if (player.isPlaying) player.stop() }
+            player.delegate = null
+        }
+        previewPlayer = null
+        previewFile?.let(::iosRemoveBestEffort)
+        previewFile = null
+    }
+
+    private fun homeDir(): NSURL? {
+        val parent = NSFileManager.defaultManager.URLsForDirectory(NSApplicationSupportDirectory, NSUserDomainMask).firstOrNull() as? NSURL ?: return null
+        return runCatching { iosProtectedDirectory(parent, "coui-home-wallpaper-v1") }.getOrNull()
+    }
+
+    private fun homeImageUrl(): NSURL? = homeDir()?.URLByAppendingPathComponent(HOME_FILE, isDirectory = false)
+
+    private suspend fun readHomeImage(): ImageBitmap? = withContext(Dispatchers.Default) {
+        val url = homeImageUrl() ?: return@withContext null
+        val bytes = runCatching { iosReadBounded(url, HOME_IMAGE_LIMIT) }.getOrNull() ?: return@withContext null
+        try {
+            val size = iosEncodedImageSize(bytes) ?: return@withContext null
+            if (size.first.toLong() * size.second.toLong() > IMAGE_PIXEL_LIMIT) return@withContext null
+            runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
     override suspend fun loadAppearance(identity: AppFeatureIdentity?) {
-        if (identity == null || !repository.featureIdentityCurrent(identity)) return
-        val home = repository.state.value.responses["vehicle_home"]?.data as? JsonObject
-        val official3d = home?.text("vehiclePic3dUrl")?.trim().orEmpty()
-        val choice = readChoice(identity.vin, official3d)
-        mutable.update { it.copy(artwork = choice, artworkRevision = it.artworkRevision + 1) }
+        val enabled = defaults.boolForKey(HOME_PREF + ".enabled")
+        val imageName = defaults.stringForKey(HOME_PREF + ".name").orEmpty()
+        val image = if (enabled && imageName == HOME_FILE) readHomeImage() else null
+        val home = MediaHomeAppearance(enabled && image != null, defaults.doubleForKey(HOME_PREF + ".alpha").toFloat().takeIf { it > 0f } ?: 1f,
+            defaults.boolForKey(HOME_PREF + ".blur"), if (image != null) HOME_FILE else "")
+        val artwork = if (identity != null && repository.featureIdentityCurrent(identity)) {
+            val raw = repository.state.value.responses["vehicle_home"]?.data as? JsonObject
+            readChoice(identity.vin, raw?.text("vehiclePic3dUrl")?.trim().orEmpty())
+        } else null
+        mutable.update { old -> old.copy(home = home, homeImage = image, homeRevision = old.homeRevision + 1,
+            artwork = artwork ?: old.artwork, artworkRevision = if (artwork != null) old.artworkRevision + 1 else old.artworkRevision) }
+    }
+
+    override suspend fun saveHomeAppearance(value: MediaHomeAppearance, image: MediaAsset?, remove: Boolean): Boolean = withContext(Dispatchers.Default) {
+        val serial = ++operationSerial
+        try {
+            if (image != null) {
+                if (image.bytes.size !in 1..HOME_IMAGE_LIMIT || iosEncodedImageSize(image.bytes) == null) return@withContext false
+                val url = homeImageUrl() ?: return@withContext false
+                val bytes = image.bytes.copyOf()
+                try {
+                    if (!bytes.iosData().writeToURL(url, options = NSDataWritingAtomic or NSDataWritingFileProtectionComplete, error = null)) return@withContext false
+                } finally { bytes.fill(0) }
+            } else if (remove) {
+                homeImageUrl()?.let(::iosRemoveBestEffort)
+            }
+            if (serial != operationSerial) return@withContext false
+            val retainedImage = !remove && image == null && defaults.stringForKey(HOME_PREF + ".name") == HOME_FILE && homeImageUrl()?.let { NSFileManager.defaultManager.fileExistsAtPath(it.path ?: "") } == true
+            val hasImage = image != null || retainedImage
+            defaults.setBool(value.enabled && hasImage, forKey = HOME_PREF + ".enabled")
+            defaults.setDouble(value.alpha.coerceIn(0f, 1f).toDouble(), forKey = HOME_PREF + ".alpha")
+            defaults.setBool(value.blur, forKey = HOME_PREF + ".blur")
+            defaults.setObject(if (hasImage) HOME_FILE else "", forKey = HOME_PREF + ".name")
+            defaults.synchronize()
+            loadAppearance(repository.captureFeatureIdentity())
+            true
+        } catch (_: Exception) { false }
+    }
+
+    private fun iosEncodedImageSize(bytes: ByteArray): Pair<Int, Int>? = runCatching {
+        val image = SkiaImage.makeFromEncoded(bytes)
+        val width = image.width
+        val height = image.height
+        if (width > 0 && height > 0 && width.toLong() * height.toLong() <= IMAGE_PIXEL_LIMIT) {
+            width to height
+        } else null
+    }.getOrNull()
+
+
+    @Composable
+    override fun HomeWallpaper(modifier: Modifier, content: @Composable () -> Unit) {
+        val appearance by snapshot.collectAsState()
+        LaunchedEffect(Unit) { loadAppearance(repository.captureFeatureIdentity()) }
+        MediaHomeWallpaperHost(appearance.home, appearance.homeImage, modifier, content)
     }
 
     override suspend fun saveArtwork(
