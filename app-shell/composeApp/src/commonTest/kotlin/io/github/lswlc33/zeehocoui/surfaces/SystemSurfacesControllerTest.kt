@@ -15,8 +15,12 @@ class SystemSurfacesControllerTest {
     @Test fun firstAttachmentStaysDisabledAndNeverExportsCredentials() = runTest {
         val f=SyntheticSurfaceRepo();f.repository.load();val c=f.controller()
         assertTrue(c.synchronize().ok);assertFalse(c.state.value.enabled)
-        assertTrue(f.host.payloads.any { it["revokeCredential"]!=null })
+        // 2026-12-13 起首次接管由 clear 撤销旧所有权并清 Keychain 凭据（原生 clear 内含 revoke），
+        // 不再单独发 revokeCredential；冷启动保留同户配置的需求见 sameOwnerRestartPreservesPresentationAndIndependentRefresh。
+        assertTrue(f.host.payloads.any { it["clear"]!=null })
+        assertTrue(f.host.payloads.none { it["revokeCredential"]!=null })
         assertTrue(f.host.payloads.none { it["credential"]!=null })
+        assertTrue(f.host.payloads.none { it["configuration"]!=null })
     }
     @Test fun sameOwnerRestartPreservesPresentationAndIndependentRefresh() = runTest {
         val f=SyntheticSurfaceRepo();val first=f.ready()
@@ -88,11 +92,14 @@ class SystemSurfacesControllerTest {
         val result=c.setEnabled(false)
         assertFalse(result.ok);assertEquals("clear_failed",result.code);assertTrue(c.state.value.enabled)
     }
-    @Test fun failedCredentialRevocationDoesNotFinishBootstrap() = runTest {
-        val f=SyntheticSurfaceRepo();f.repository.load();f.host.failRevoke=true
-        val c=f.controller();assertFalse(c.synchronize().ok)
-        assertFalse(c.state.value.loaded);assertEquals("credential_revocation_failed",c.state.value.errorCode)
-        f.host.failRevoke=false;assertTrue(c.synchronize().ok)
+    @Test fun failedCredentialCleanupDoesNotFinishBootstrap() = runTest {
+        // 首次接管的凭据清理失败必须让整次事务失败且不宣告可用；宿主机恢复后重试成功。
+        val f=SyntheticSurfaceRepo();f.repository.load();f.host.failClear=true
+        val c=f.controller();val first=c.synchronize()
+        assertFalse(first.ok);assertEquals("clear_failed",first.code)
+        assertEquals("clear_failed",c.state.value.errorCode);assertFalse(c.state.value.enabled)
+        assertTrue(f.host.payloads.none { it["configuration"]!=null || it["credential"]!=null })
+        f.host.failClear=false;assertTrue(c.synchronize().ok);assertFalse(c.state.value.enabled)
     }
     @Test fun mailboxControlOnlyPreparesOneUseConfirmationTicket() = runTest {
         val f=SyntheticSurfaceRepo();val c=f.ready();val sent=f.transport.requests.size

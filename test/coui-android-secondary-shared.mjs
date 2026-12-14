@@ -78,7 +78,8 @@ test('login and account actions keep real empty state and explicit mutations', a
   assert.match(settings, /secondary_home_settings_add_account/);
   assert.match(settings, /VehicleDisplayModePreference\(state\)/);
   assert.match(settings, /ParkingMapProviderPreference/);
-  assert.match(settings, /pendingRoute = "recovery"; onDismiss\(\)/);
+  // 00000be 按用户要求移除了「备份与迁移」入口与路由；账号入口仍须排队到面板关闭后再跳转，不做就地导航。
+  assert.match(settings, /pendingRoute = "accounts"; onDismiss\(\)/);
   assert.doesNotMatch(settings, /pendingRoute = "(?:account_management|catalog)"|asp_cu_export|exportLogs|logs\.export/);
   assert.match(settings, /show = pendingDelete != null/);
   assert.match(settings, /secondary_token_masked/);
@@ -116,7 +117,8 @@ test('shared common toolbar retains Android action order, badges and sheet hiera
   assert.match(source, /pendingThemeRoute = "home_wallpaper"; bar.theme = false/);
   assert.match(source, /onDismissFinished = \{/);
   assert.match(source, /pendingRoute = "accounts"; onDismiss\(\)/);
-  assert.match(source, /pendingRoute = "recovery"; onDismiss\(\)/);
+  // 00000be 移除「备份与迁移」后，顶栏设置面板不得再出现该入口。
+  assert.doesNotMatch(source, /pendingRoute = "recovery"|secondary_cm_title/);
   assert.match(source, /AndroidSecondaryAccentDropdown\(preferences.accent\)/);
   assert.match(source, /MarkWithDividerPreference\(/);
   assert.match(source, /summary = stringResource\(Res.string.secondary_token_masked\)/);
@@ -139,7 +141,9 @@ test('native host entries dismiss the app-settings sheet before navigation', asy
   const settings = sheets.slice(sheets.indexOf('internal fun SharedCommonTopBarAppSettingsSheet('));
   const nativeAction = 'nativeEntries { route -> pendingRoute = route; onDismiss() }';
   assert.ok(settings.includes(nativeAction), 'Native entries must queue the route and dismiss, without opening it immediately');
-  assert.ok(settings.indexOf(nativeAction) > settings.indexOf('pendingRoute = "recovery"'));
+  const settingsCard = settings.indexOf('ParkingMapProviderPreference');
+  assert.ok(settingsCard > 0, 'Shared settings card is still rendered in the sheet');
+  assert.ok(settings.indexOf(nativeAction) > settingsCard, 'Native entries follow the shared settings cards');
   assert.ok(settings.indexOf(nativeAction) < settings.indexOf('show = shown != null'));
   assert.match(settings, /onDismissFinished = \{\s*val route = pendingRoute\s*pendingRoute = null\s*onDismissFinished\?\.invoke\(\)\s*if \(route != null\) onOpen\(route\)/);
   assert.match(dashboard, /nativeEntries = \{ openAfterDismiss -> SharedNativeSettingsEntries\(widgetsAvailable, openCarPlay != null, openAfterDismiss\) \}/);
@@ -148,8 +152,10 @@ test('native host entries dismiss the app-settings sheet before navigation', asy
   assert.match(dashboard, /FloatingNavigationBarItem\(tab == 0, \{ tab = 0 \}, CouiMaterialSymbols\.VehicleScooter,/);
   assert.match(dashboard, /selectedColor = COUITheme\.colorScheme\.primary/);
   const entries = await readFile(new URL('SharedNativeSettingsEntries.kt', ui), 'utf8');
-  assert.doesNotMatch(entries, /RowsCard\(/);
-  assert.match(entries, /padding\(horizontal = 12.dp\)/);
+  // 6688d40 移除 APP 设置内重复的小组件/CarPlay 入口（入口改由车辆设置与车机互联承载）：
+  // 槽位保留给宿主，但当前不再渲染任何条目。
+  assert.doesNotMatch(entries, /RowsCard\(|ArrowPreference\(|Card\(/);
+  assert.match(entries, /\) = Unit/, 'The native entries slot renders nothing');
   const root = await readFile(new URL('ZeehoCouiApp.kt', ui), 'utf8');
   const modalOpen = root.slice(root.indexOf('if (route.path.substringBefore'), root.indexOf('val current = stack.map'));
   assert.match(modalOpen, /appSettingsVisible = true/);

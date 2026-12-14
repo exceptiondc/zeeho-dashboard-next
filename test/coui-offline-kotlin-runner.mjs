@@ -1,6 +1,6 @@
 // Cached Kotlin/JVM runner for offline contracts. No Gradle, downloads, Android or network.
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -20,8 +20,36 @@ export function cachedJar(group, artifact, version) {
   throw Error('Missing cached jar: ' + artifact + (version ? ':' + version : ''));
 }
 
+/**
+ * Resolve a JDK home without assuming one platform's layout: JAVA_HOME, then the
+ * JDK behind `java` on PATH, then the usual Linux install roots, and finally the
+ * historical Windows default so an existing workstation keeps working unchanged.
+ */
+export function resolveJavaHome() {
+  const exe = process.platform === 'win32' ? '.exe' : '';
+  const usable = home => typeof home === 'string' && home.length > 0 && existsSync(path.join(home, 'bin', 'java' + exe));
+  const candidates = [process.env.JAVA_HOME];
+  const lookup = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['java'], { encoding: 'utf8' });
+  if (lookup.status === 0) {
+    const found = lookup.stdout.split(/\r?\n/).map(line => line.trim()).find(Boolean);
+    if (found) {
+      try { candidates.push(path.dirname(path.dirname(fsRealpath(found)))); } catch { /* not a real path */ }
+    }
+  }
+  for (const root of ['/usr/lib/jvm']) {
+    if (!existsSync(root)) continue;
+    for (const entry of readdirSync(root).sort().reverse()) candidates.push(path.join(root, entry));
+  }
+  candidates.push('E:/Java/jdk-21.0.12.1+1');
+  return candidates.find(usable) ?? '';
+}
+
+function fsRealpath(target) {
+  try { return realpathSync(target); } catch { return target; }
+}
+
 export function compileKotlinOffline({ sources, generated = {}, javaSources = {}, extraClasspath = [], mainClass, prefix = 'coui-kotlin-contract-' }) {
-  const javaHome = process.env.JAVA_HOME || 'E:/Java/jdk-21.0.12.1+1';
+  const javaHome = resolveJavaHome();
   const executable = name => path.join(javaHome, 'bin', name + (process.platform === 'win32' ? '.exe' : ''));
   const java = executable('java');
   assert.ok(existsSync(java), 'Missing local JDK: ' + java);

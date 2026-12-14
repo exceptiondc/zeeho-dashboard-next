@@ -43,16 +43,31 @@ const widgetStats=readFileSync(path.join(source,'WidgetStats.java'),'utf8');
 assert.match(widgetStats,/SOH = add\(\"soh\", R\.string\.widget_battery_soh_label, true\)/,'BMS SOH 指标必须从小组件配置中退役');
 assert.doesNotMatch(widget,/if \(f == WidgetStats\.SOH\)/,'小组件不得直接渲染未分类 BMS SOH');
 const start=widget.indexOf('        if (f == WidgetStats.REMAINING) {');
-const end=widget.indexOf('        if (f == WidgetStats.PER_AH)',start);
+// 只切「剩余里程」一个分支：后续新增字段不得把整条 statCell 链带进桩里，否则桩要为无关分支
+// 铺一堆假字段，编译错误会掩盖真正要守的显示优先级。
+const end=widget.indexOf('        if (f == WidgetStats.',start+10);
 assert.ok(start>0&&end>start,'实际小组件剩余分支');
+const remainingBranch=widget.slice(start,end);
+assert.ok(remainingBranch.includes('s.remaining')&&remainingBranch.includes('s.rangeMile'),
+ '剩余里程仍是「canonical 剩余续航 → 仪表续航」的合并分支');
 put('io/github/lswlc33/zeehowebnext/WidgetRemainingContract.java',
  'package io.github.lswlc33.zeehowebnext; import android.content.Context; public class WidgetRemainingContract {'+
  'public static int checks; static class WidgetStats { static final int REMAINING=1; } '+
- 'static class R {static class string {static final int crp_widget_depleted=1,crp_widget_reserve=2;} }'+
- 'static class Status {int soc;double remaining,per10;} static class StatCell {String value,unit;StatCell(String t,String v,String u){value=v;unit=u;}}'+
- 'static String trim1(double v){return String.valueOf(v);} static StatCell render(int f,Status s){Context c=new Context();'+widget.slice(start,end)+'throw new AssertionError();}'+
- 'static void check(int soc,double remaining,double per10,String expected,String unit){Status s=new Status();s.soc=soc;s.remaining=remaining;s.per10=per10;StatCell r=render(1,s);checks++;if(!r.value.equals(expected)||!r.unit.equals(unit))throw new AssertionError("widget "+r.value+" "+r.unit+" expected "+expected+" "+unit);}'+
- 'public static void run(){check(90,Double.NaN,8,"—","");check(90,55,8,"55.0","km");check(90,0,8,"0.0","km");check(0,99,8,"耗尽","");check(5,99,8,"保底","");check(1,Double.NaN,8,"保底","");check(90,Double.NaN,Double.NaN,"—","");check(100,Double.NaN,300,"—","");check(-1,Double.NaN,8,"—","");check(101,Double.NaN,8,"—","");}}');
+ 'static class Status {boolean hasData;int rangeMile=-1;double remaining=Double.NaN;} '+
+ 'static class StatCell {String value,unit;StatCell(String t,String v,String u){value=v;unit=u;}}'+
+ // 格式化只做透传桩：本契约校验「选中哪个数值/单位」，数字格式由各自实现另行负责。
+ 'static String trim1(double v){return String.valueOf(v);} static String km(int m){return String.valueOf(m);}'+
+ 'static StatCell render(int f,Status s,boolean hasData){Context c=new Context();'+remainingBranch+'throw new AssertionError();}'+
+ 'static void check(boolean hasData,double remaining,int rangeMile,String expected,String unit){Status s=new Status();s.hasData=hasData;s.remaining=remaining;s.rangeMile=rangeMile;StatCell r=render(1,s,hasData);checks++;if(!r.value.equals(expected)||!r.unit.equals(unit))throw new AssertionError("widget "+r.value+" "+r.unit+" expected "+expected+" "+unit);}'+
+ 'public static void run(){'+
+ 'check(true,55,12000,"55.0","km");'+            // canonical 剩余续航优先于仪表续航
+ 'check(true,0,12000,"0.0","km");'+              // 显式 0 保留，不回退仪表
+ 'check(true,Double.NaN,12000,"12000","km");'+   // canonical 缺失时回退仪表续航
+ 'check(true,Double.NaN,0,"0","km");'+           // 仪表 0 米是有效值
+ 'check(true,Double.NaN,-1,"—","");'+            // canonical 与仪表都缺失
+ 'check(true,-5,-1,"—","");'+                    // 非法负值不显示
+ 'check(false,55,12000,"—","");'+                // 无车辆数据时一律横杠
+ '}}');
 const boundaries=put('RangeBoundaries.kt', String.raw`package io.github.lswlc33.zeehowebnext
 import android.content.Context
 import org.json.JSONObject
@@ -96,7 +111,8 @@ internal object NativeStore {
  fun sameVehicle(c:Context,s:Session)=s==active
  fun withVehicle(c:Context,s:Session,write:Runnable):Boolean {if(!sameVehicle(c,s))return false;write.run();return true}
  data class Status(val vin:String="",val updatedAt:Long=0,val batteryAt:Long=0,var remaining:Double=Double.NaN,
-  val homeRangeInputs:String="",val batteryRangeInputs:String="") {fun apply(j:JSONObject){remaining=j.optDouble("remaining",Double.NaN)}}
+  val homeRangeInputs:String="",val batteryRangeInputs:String="",
+  var soc:Int=-1,var totalMile:Int=-1,var rangeMile:Int=-1,var chargeKnown:Boolean=false,var charge:Int=0) {fun apply(j:JSONObject){remaining=j.optDouble("remaining",Double.NaN)}}
  fun status(c:Context)=projection?:stored
  fun localStatus(c:Context)=stored
  fun statusFor(c:Context,vin:String)=projection?:vehicleStored

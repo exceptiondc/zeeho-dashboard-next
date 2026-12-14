@@ -169,7 +169,15 @@ assert.equal(xml(read(ios+'ZeehoCouiApp.xcodeproj/project.xcworkspace/contents.x
 const info=plist(read(ios+'ZeehoCouiApp/Info.plist'));
 assert.equal(info.CFBundleIdentifier,'$(PRODUCT_BUNDLE_IDENTIFIER)'); assert.equal(info.CADisableMinimumFrameDurationOnPhone,true);
 assert.ok(!info.NSAppTransportSecurity,'No broad ATS exemption');
-assert.deepEqual(info.UIBackgroundModes,['bluetooth-central','audio']);
+// `location` 是可选「后台定位保活」的必要声明，不是过宽权限：IosLocationKeepAliveManager 会设置
+// allowsBackgroundLocationUpdates = true（缺少该后台模式时 iOS 直接抛异常），能力默认 .off，由用户在
+// 系统能力页显式开启，并配套 WhenInUse/Always 两条用途说明。集合仍逐项精确比对，不允许无说明地追加模式。
+assert.deepEqual(info.UIBackgroundModes,['bluetooth-central','audio','location']);
+assert.ok(info.NSLocationWhenInUseUsageDescription,'前台定位必须说明用途');
+assert.ok(info.NSLocationAlwaysAndWhenInUseUsageDescription,'声明 location 后台模式必须配套 Always 定位用途说明');
+const surfacesBridge=read(ios+'ZeehoCouiApp/SystemSurfacesBridge.swift');
+assert.match(surfacesBridge,/IosLocationKeepAliveManager[\s\S]*allowsBackgroundLocationUpdates = true/,'location 后台模式必须由保活实现实际使用');
+assert.match(surfacesBridge,/IosKeepAliveMode\(rawValue: saved\) \?\? \.off/,'后台定位默认关闭，须用户显式开启');
 for (const source of ['Integration.swift','ReceiverViewController.swift','DirectAccessoryTransport.m','TDSCarKitCrypto.c']) {
   assert.ok(phaseFiles(target,'PBXSourcesBuildPhase').some(file=>file.split('/').at(-1)===source), 'CarPlay host source missing: '+source);
 }
@@ -286,7 +294,7 @@ assert.match(sharedRoutes,/data object Home : CouiRoute \{ override val path: St
 assert.match(sharedRoutes,/data class Feature\(/,'Shared routing preserves platform feature routes');
 assert.match(appUi,/appEntry\(AppRoute\.Home\)/,'Home must remain the default registered route');
 assert.match(homeUi,/HomeSharedPage\(/,'iOS Home uses the Android-authoritative shared page');
-assert.match(homeUi,/HomeDashboardSections\(dashboard, dashboardActions\)/,'Both preview and real snapshots use the actual shared Android section tree');
+assert.match(homeUi,/HomeDashboardSections\(dashboard, dashboardActions[,)]/,'Both preview and real snapshots use the actual shared Android section tree');
 const homeCards=read(source+'commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/HomeCards.kt');
 assert.match(homeCards,/HomeVehicleHeroCard\(model/,'iOS hero delegates to the actual shared hero composition');
 assert.match(homeCards,/HomeControlEntryRow\(/,'iOS controls delegate to the actual shared action row');
@@ -310,11 +318,13 @@ assert.match(preview,/onlineStatus\s*=\s*"1"[\s\S]*chargeState\s*=\s*"1"[\s\S]*h
 assert.match(preview,/UI-only|never inserted into AppState/);
 assert.match(homeUi,/val previewMode = couiPreviewMode\(state\.accountsLoaded, state\.accounts\.size\)/);
 assert.match(homeUi,/val currentTicket = \(if \(readOnlyPreview\) null/);
-assert.match(homeUi,/if \(!readOnlyPreview\) task\.run \{ repository\.refresh\(\) \}/);
+// 首次预览不得发起真实刷新；refreshForUi() 只是 refresh() 加 Snackbar 错误上报，两种写法等价。
+assert.match(homeUi,/if \(!readOnlyPreview\) task\.run \{ repository\.refresh(?:ForUi)?\(\) \}/,'Preview cannot trigger a real refresh');
 assert.match(homeUi,/onRefresh = pull\.takeUnless \{ readOnlyPreview \}/);
 assert.match(homeUi,/show = vehiclePicker && !readOnlyPreview/);
 assert.match(homeUi,/val display = if \(readOnlyPreview\) firstRunPreviewDisplay\(\)/,'Preview stays a UI-only display projection');
-assert.match(homeUi,/if \(readOnlyPreview \|\| busy\) return/,'Preview cannot prepare a vehicle control ticket');
+// 预览或无控制任务占位时都不得准备车控票据；现实现把全局 busy 收窄成 controlTask.busy。
+assert.match(homeUi,/if \(readOnlyPreview \|\| (?:controlTask\.)?busy\) return/,'Preview cannot prepare a vehicle control ticket');
 for (const callback of ['onHorn','onLoudHorn','onSeat','onLocation','onToggleLocation','onRide','onCharging','onTire']) {
   assert.match(homeUi,new RegExp(callback + ' = if \\(readOnlyPreview\\) null'),'Preview disables side effects: '+callback);
 }
@@ -363,8 +373,12 @@ function strings(directory) {
 }
 const english=strings(source+'commonMain/composeResources/values'), chinese=strings(source+'commonMain/composeResources/values-zh');
 assert.ok(english.size>0); assert.deepEqual([...english.keys()].sort(),[...chinese.keys()].sort(),'Shared resource language keys differ');
-function formats(resource) { return resource.formatted ? [...resource.text.matchAll(/%(?:\d+\$)?[-+# 0,(]*\d*(?:\.\d+)?[a-zA-Z%]/g)].map(item=>item[0]).filter(item=>item!=='%%').sort() : []; }
+// Compose Multiplatform 只替换 %N$d / %N$s（StringResourcesUtilsKt.SimpleStringFormatRegex = %(\d+)\$[ds]），
+// 走的是正则替换而不是 String.format；printf 的空格标志位永远不会被替换，而英文文案里的字面百分号
+// （"reserve 5% charge"、"5% downloaded"）按 printf 解析会被误判成 "% c"/"% d" 指令，故提取时排除空格标志位。
+function formats(resource) { return resource.formatted ? [...resource.text.matchAll(/%(?:\d+\$)?[-+#0,(]*\d*(?:\.\d+)?[a-zA-Z%]/g)].map(item=>item[0]).filter(item=>item!=='%%').sort() : []; }
 assert.deepEqual(formats({text:'10% battery, 5% held',formatted:false}),[],'Literal percent prose respects formatted=false');
+assert.deepEqual(formats({text:'Reserve 5% charge; charge soon',formatted:true}),[],'Literal prose percent is not a format directive');
 assert.deepEqual(formats({text:'%1$s%% · %2$.1f V',formatted:true}),['%1$s','%2$.1f'],'Real indexed arguments remain checked beside escaped percent');
 for(const [key,resource] of english) {
   assert.equal(resource.formatted,chinese.get(key).formatted,'Resource formatting mode differs: '+key);

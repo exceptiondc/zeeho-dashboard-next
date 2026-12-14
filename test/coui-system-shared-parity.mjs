@@ -34,7 +34,9 @@ for (const [key, text] of english) assert.deepEqual(format(text), format(chinese
 const used = [...new Set([...source.matchAll(/Res\.string\.((?:asp_|bg_feedback_|automation_|nh_)\w+)/g)].map(match => match[1]))];
 for (const key of used) assert.ok(english.has(key), 'Missing bilingual resource: ' + key);
 assert.ok(english.size >= 280, 'Expected the full system control text catalogue');
-const routes = ['background', 'notifications', 'notification_history', 'widgets', 'logs', 'cache', 'automation', 'recovery', 'tasks', 'capture'];
+// 00000be 按用户要求移除「备份与迁移」入口、页面与路由：androidSystemRoutes 不再登记 recovery，
+// 该移除另由 test/coui-app-settings-entries-contract.mjs 正面守护。
+const routes = ['background', 'notifications', 'notification_history', 'widgets', 'logs', 'cache', 'automation', 'tasks', 'capture'];
 const declaration = core.match(/public val androidSystemRoutes: Set<String> = setOf\(([\s\S]*?)\n\)/)?.[1];
 assert.ok(declaration, 'Public system route registration is missing');
 assert.deepEqual([...declaration.matchAll(/"([^"]+)"/g)].map(match => match[1]), routes);
@@ -107,12 +109,15 @@ assert.match(notificationHistory, /row.systemFlag\("legacyContentMissing"\)/);
 assert.doesNotMatch(notificationHistory, /maxLines\s*=|TextOverflow.Ellipsis|session.run\(|port.perform\(/, 'History preserves wrapping content and is read-only');
 ordered(taskCapture.slice(taskCapture.indexOf('internal fun AndroidSystemTasksPage')), ['asp_cat_task_sign_status', 'asp_cat_task_blind_title', 'asp_cat_task_list', 'asp_cat_task_log_title']);
 ordered(taskCapture.slice(taskCapture.indexOf('internal fun AndroidSystemCapturePage')), ['asp_ccap_intro', 'asp_ccap_step1_title', 'asp_ccap_step2_title', 'asp_ccap_step3_title', 'asp_ccap_step4_title', 'asp_ccap_how_title', 'asp_ccap_diag_view']);
-ordered(widget.slice(widget.indexOf('item("widget_target")')), ['asp_cws_target', 'asp_cws_preview_size', 'asp_cws_preview', 'asp_cws_appearance', 'asp_cs_widget_vehicle', 'asp_cws_stats', 'asp_cws_wallpaper', 'asp_cws_reset_global', 'asp_cws_add']);
+// f099990 按用户要求移除小组件管理页多余的「壁纸」与「添加组件」分组；目标与尺寸改由顶部 ChipTabRow 承载后
+// 分组键为 widget_target_tabs。契约只保留仍存在的分组，并保持它们的先后顺序。
+ordered(widget.slice(widget.indexOf('item("widget_target_tabs")')), ['asp_cws_default_4x2', 'asp_cws_preview', 'asp_cws_appearance', 'asp_cs_widget_vehicle', 'asp_cws_stats', 'asp_cws_reset_global']);
 assert.match(widget, /asp_widget_preview_unavailable/);
 assert.match(taskCapture, /asp_capture_local_input/);
 assert.match(utility, /CouiBottomSheet\(show = open != null/);
-assert.match(widget, /session.port.read\("widget_preview", session.identity/);
+// 预览读取现在包在 session.protect 里，参数换成多行写法；身份作用域读取的契约不变。
+assert.match(widget, /session\.port\.read\(\s*"widget_preview",\s*session\.identity/);
 assert.match(widget, /if \(image != null\) Image\(bitmap = image/);
 assert.match(widget, /show = reset/);
 assert.match(widget, /session.run\("widget.reset", systemArgs\("id" to JsonPrimitive\(id\)\)\)/);
-console.log('PASS shared Android system source contracts: 10 routes, identity-scoped host reads, explicit confirmations, split background/automation/history pages, draft/readback invariants and control order, ' + used.length + ' referenced bilingual strings (' + english.size + ' total)');
+console.log('PASS shared Android system source contracts: ' + routes.length + ' routes, identity-scoped host reads, explicit confirmations, split background/automation/history pages, draft/readback invariants and control order, ' + used.length + ' referenced bilingual strings (' + english.size + ' total)');

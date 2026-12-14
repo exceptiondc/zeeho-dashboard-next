@@ -52,7 +52,19 @@ assert.match(player,/Box\(Modifier\.weight\(1f\)\) \{\s*CouiOverlayLifetime \{[\
 assert.match(player,/selected = rate == option[\s\S]*?current\.value\(\)[\s\S]*?rate = option\s*replayEpoch\+\+/);
 assert.match(player,/onDismiss = \{ ratePicker = false \}/);
 assert.doesNotMatch(player,/CouiBottomSheet|RadioButtonPreference/);
-assert.match(map,/LaunchedEffect\(provider, dark, retry\) \{[\s\S]*?collectTileRequests\(snapshotFlow \{ requestedKeys\.value \}\)/);
+// The tile collector restarts only for tile identity or discrete reload triggers, never per animation
+// frame: provider/dark decide which pixels are requested, satellite (added with the photography layer in
+// 4ad0f2e) picks another tile layer the effect reads itself, retry is the manual reload, and requestsActive
+// (2268df5) gates work while the map session is unfocused and must resume it afterwards.
+const tileEffect = map.match(/LaunchedEffect\(([^)]*)\) \{[\s\S]*?collectTileRequests\(snapshotFlow \{ requestedKeys\.value \}\)/);
+assert.ok(tileEffect, 'Basemap keeps a single conflating tile-collection effect that observes requested key sets');
+const tileKeys = tileEffect[1].split(',').map(key => key.trim());
+assert.deepEqual(tileKeys.slice(0, 2), ['provider', 'dark'], 'Tile identity keys stay first: provider and dark choose the requested pixels');
+assert.ok(tileKeys.includes('satellite'), 'The effect requests satellite pixels itself, so the key must restart it or the layer stays stale');
+assert.ok(tileKeys.includes('retry'), 'Manual basemap retry must restart the collector');
+assert.ok(tileKeys.includes('requestsActive'), 'The focus gate must restart the collector when the map becomes active again');
+assert.deepEqual(tileKeys.filter(key => !['provider', 'dark', 'satellite', 'retry', 'requestsActive'].includes(key)), [],
+  'Only tile identity and discrete reload triggers may key the collector; a per-frame viewport key would resubscribe during playback');
 assert.doesNotMatch(map,/LaunchedEffect\(view|collectLatest/);
 assert.match(map,/if \(!current\.value\(\)\) return@collectTileRequests/);
 assert.match(map,/ensureActive\(\)\s*if \(!current\.value\(\)\) return@coroutineScope/);
