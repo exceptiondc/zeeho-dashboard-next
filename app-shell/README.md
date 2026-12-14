@@ -1,6 +1,6 @@
 # Android 工程与共享界面
 
-本工程提供原生 COUI Android 应用与 Compose Multiplatform 共享界面。功能介绍见 [项目 README](../README.md)，环境、私有配置与 CI 见 [构建与配置](../docs/构建与配置.md)。
+本工程提供原生 COUI Android 应用与 Compose Multiplatform 共享界面。功能介绍见 [项目 README](../README.md)，环境、私有配置与 CI 见 [构建配置与验证](../docs/构建配置与验证/README.md)。
 
 ## 模块
 
@@ -26,9 +26,9 @@ bash app-shell/gradlew -p app-shell :webnext:assembleRelease
 
 ## 修改入口
 
-- 车辆设置从 [维护指南](../docs/架构与维护/车辆设置-维护指南.md) 和生产 Catalog 开始。
+- 车辆设置从 [车辆设置](../docs/架构与维护/05-车辆设置.md) 和生产 Catalog 开始。
 - 地图与地址使用同一个默认隐藏开关；账号和车辆身份应分别捕获，丢弃迟到结果。
 - 原生投屏实现见 [cast](webnext/src/main/java/io/github/lswlc33/zeehowebnext/cast/README.md)。
-- 验证命令和平台边界见 [验证指南](../docs/验证指南.md)。
+- 验证命令和平台边界见 [验证](../docs/构建配置与验证/04-验证.md)。
 
 本项目没有独立网页客户端。保留的浏览器资源用于特定内嵌场景，不代表继续维护旧网页壳分发流程。

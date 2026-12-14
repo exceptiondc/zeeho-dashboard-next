@@ -16,9 +16,10 @@
 - `native-shared/`：共享协议与纯算法模块。
 - `test/`：迁移事务、设置、壁纸、访问流程和运行时契约检查。
 - `tools/`：电池算法验证、版本管理、发布检查及发布工具。
-- `docs/README.md`：文档总索引；`docs/架构与维护/` 放长期有效的维护指南，`docs/验证与审计/` 放一次性验证与审计记录，`docs/工作日志/` 放日期化改进和交接记录。
+- `docs/README.md`：文档总索引，分三套：`docs/构建配置与验证/`（怎么配置/构建/验证/发布）、`docs/架构与维护/`（我们怎么实现、改哪里）、`docs/官方APP实现/`（官方 App 的接口、字段、门控与流程）。
+- `docs/官方APP实现/` 只写行为与接口：来源统一表述为「官方 App 的接口契约、界面行为与账号实测」，不写获取方式、分析环境或本机路径；不确定处标「未确认/待验证」。
 - `docs/verification/`：历史 UI 取证目录仅在外部证据工作区按需生成，不是当前仓库入口；不把本机归档或未提交截图当作当前验收依据。
-- 车辆设置集中在 `app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/vehicle/settings/`；先查[维护指南](docs/架构与维护/车辆设置-维护指南.md)与[生产目录生成的完整索引](docs/架构与维护/车辆设置-完整条目索引.md)，新增条目从 Catalog 登记，不另写页面白名单或手工计数。
+- 车辆设置集中在 `app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/vehicle/settings/`；先查[车辆设置](docs/架构与维护/05-车辆设置.md)与[生产目录生成的条目索引](docs/架构与维护/A-车辆设置条目索引.md)，新增条目从 Catalog 登记，不另写页面白名单或手工计数。
 
 应用显示名为“几何面板”，`applicationId=io.github.lswlc33.zeehocoui`，与旧面板并装。工程使用 Kotlin、Jetpack Compose、COUI 2.1.0；COUI skill 固定自 `suqi8/coui` 的 `coui17` commit `550c1c51a18ca97eec7b706cdafb2a8fb6da4ff0`。Android `minSdk=26`、`targetSdk=35`、`compileSdk=37`，JVM target 17。
 
