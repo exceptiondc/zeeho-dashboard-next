@@ -9,7 +9,6 @@ import kotlinx.coroutines.withContext
 import platform.UIKit.UIViewController
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
-import platform.UIKit.UIAdaptivePresentationControllerDelegateProtocol
 import platform.Foundation.NSURL
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
@@ -46,7 +45,6 @@ internal class IosMediaDocumentPicker(private val presenter: () -> UIViewControl
             }
             active = session
             picker.delegate = session
-            picker.presentationController?.delegate = session
             continuation.invokeOnCancellation {
                 dispatch_async(dispatch_get_main_queue()) { session.cancelFromCaller() }
             }
@@ -55,9 +53,7 @@ internal class IosMediaDocumentPicker(private val presenter: () -> UIViewControl
                 return@suspendCancellableCoroutine
             }
             try {
-                host.presentViewController(picker, animated = true, completion = {
-                    picker.presentationController?.delegate = session
-                })
+                host.presentViewController(picker, animated = true, completion = null)
             } catch (_: Exception) {
                 session.finish(null)
             }
@@ -70,7 +66,7 @@ private class MediaDocumentSession(
     private val picker: UIDocumentPickerViewController,
     private val continuation: CancellableContinuation<NSURL?>,
     private val released: (MediaDocumentSession) -> Unit,
-) : NSObject(), UIDocumentPickerDelegateProtocol, UIAdaptivePresentationControllerDelegateProtocol {
+) : NSObject(), UIDocumentPickerDelegateProtocol {
     private var finished = false
     private var cleaned = false
 
@@ -84,7 +80,6 @@ private class MediaDocumentSession(
     }
 
     override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) = finish(null)
-    override fun presentationControllerDidDismiss(presentationController: platform.UIKit.UIPresentationController) = finish(null)
 
     fun cancelFromCaller() {
         if (finished) return
@@ -105,7 +100,6 @@ private class MediaDocumentSession(
         if (cleaned) return
         cleaned = true
         picker.delegate = null
-        picker.presentationController?.delegate = null
         released(this)
     }
 }
