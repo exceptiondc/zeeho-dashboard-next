@@ -60,6 +60,28 @@ internal fun appFeatureRequestSpec(
     return AppFeatureRequestSpec(fill(endpoint.path, true), query, safeBody)
 }
 
+/** Official bind page accepts 15- or 17-character frames (hint 请输入15或17位完整车架号, maxLength 17). */
+internal fun appFeatureValidFrameNo(value: String): Boolean =
+    (value.length == 15 || value.length == 17) && value.all { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' }
+
+/** Real name only: no digits, control characters or surrounding blanks; 2–20 characters covers 姓名与少数民族姓名. */
+internal fun appFeatureValidRealName(value: String): Boolean =
+    value.length in 2..20 && value == value.trim() && value.none { it.isDigit() || it.code < 32 || it.code == 127 }
+
+/** 18-character resident ID: a plausible birth date plus the GB 11643 check digit (last character may be X). */
+internal fun appFeatureValidIdNumber(value: String): Boolean {
+    if (!Regex("[0-9]{17}[0-9X]").matches(value)) return false
+    val year = value.substring(6, 10).toIntOrNull() ?: return false
+    val month = value.substring(10, 12).toIntOrNull() ?: return false
+    val day = value.substring(12, 14).toIntOrNull() ?: return false
+    if (year !in 1900..2099 || month !in 1..12 || day !in 1..31) return false
+    val weights = intArrayOf(7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
+    val check = "10X98765432"
+    var sum = 0
+    for (index in weights.indices) sum += (value[index] - '0') * weights[index]
+    return check[sum % 11] == value[17]
+}
+
 internal fun appFeatureValidateWrite(id: String, body: JsonObject?, state: AppState) {
     val vin = state.vehicle?.vin.orEmpty()
     fun required(): JsonObject = body ?: fail("FEATURE_BODY_REQUIRED")
@@ -123,6 +145,27 @@ internal fun appFeatureValidateWrite(id: String, body: JsonObject?, state: AppSt
         "custom_audio_delete" -> {
             val row = required()
             if (string(row, "vinNo") != vin || !Regex("[1-9][0-9]{0,29}").matches(string(row, "audioId"))) fail("FEATURE_BODY_INVALID")
+        }
+        "bind_vehicle" -> {
+            // Official BindCarReq{frameNo, realName, idNumber, isUpdateUserInfo}; nothing else is sent.
+            val row = required()
+            if (row.keys != setOf("frameNo", "realName", "idNumber", "isUpdateUserInfo")) fail("FEATURE_BODY_INVALID")
+            val frame = string(row, "frameNo")
+            if (!appFeatureValidFrameNo(frame)) fail("FEATURE_FRAME_NO_INVALID")
+            if (!appFeatureValidRealName(string(row, "realName"))) fail("FEATURE_REAL_NAME_INVALID")
+            if (!appFeatureValidIdNumber(string(row, "idNumber"))) fail("FEATURE_ID_NUMBER_INVALID")
+            if (string(row, "isUpdateUserInfo") !in setOf("0", "1")) fail("FEATURE_BODY_INVALID")
+        }
+        "car_set_save" -> {
+            // Official CarInfoSettingReq{licensePlate, vehicleName, vinNo}; the VIN must be the current one.
+            val row = required()
+            if (row.keys != setOf("vinNo", "vehicleName", "licensePlate") || string(row, "vinNo") != vin) fail("FEATURE_BODY_INVALID")
+            val name = string(row, "vehicleName")
+            if (name.length !in 1..20 || name.any { it.code < 32 || it.code == 127 } || name != name.trim()) fail("FEATURE_BODY_INVALID")
+            // The plate is only echoed back so an alias change cannot clear it; 16 characters covers
+            // every plate the app has seen stored, while control characters and padding still fail.
+            val plate = string(row, "licensePlate")
+            if (plate.length > 16 || plate.any { it.code < 32 || it.code == 127 } || plate != plate.trim()) fail("FEATURE_BODY_INVALID")
         }
         "set_tire_sensor_setting" -> AppFeatureTirePolicy.validate(required(), state)
         "set_custom_driving_mode_enable" -> if (!CustomDriveModePolicy.validEnableBody(required(), vin)) fail("FEATURE_BODY_INVALID")

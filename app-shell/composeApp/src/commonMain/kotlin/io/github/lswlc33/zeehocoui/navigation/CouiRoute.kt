@@ -12,6 +12,9 @@ public sealed interface CouiRoute : NavKey {
     @Serializable public data object Accounts : CouiRoute { override val path: String = "accounts" }
     @Serializable public data object AddToken : CouiRoute { override val path: String = "add_token" }
     @Serializable public data object Vehicles : CouiRoute { override val path: String = "vehicles" }
+
+    /** Binding is account-scoped (bindCar_v3), so the page never needs a selected vehicle. */
+    @Serializable public data object VehicleBind : CouiRoute { override val path: String = "vehicle_bind" }
     @Serializable public data object History : CouiRoute { override val path: String = "history" }
     @Serializable public data object Settings : CouiRoute { override val path: String = "settings" }
     @Serializable public data object Appearance : CouiRoute { override val path: String = "appearance" }
@@ -63,6 +66,15 @@ public sealed interface CouiRoute : NavKey {
         override val path: String get() = "ride_day/$date"
     }
 
+    /** One membership: the owner account scopes a shared VIN that another account also holds. */
+    @Serializable public data class VehicleDetail(public val ownerAccountId: String, public val vin: String) : CouiRoute {
+        init {
+            require(ownerAccountId.matches(Regex("[A-Za-z0-9_-]{1,80}")))
+            require(vin.matches(Regex("[A-Za-z0-9_-]{1,128}")))
+        }
+        override val path: String get() = "vehicles/$ownerAccountId/$vin"
+    }
+
     /** The key is intentionally allowed to contain '/' because older callers pass compound IDs. */
     @Serializable public data class RideTrip(public val date: String, public val key: String) : CouiRoute {
         override val path: String get() = "ride_trip/$date/$key"
@@ -93,6 +105,8 @@ public fun parseCouiRoute(path: String): CouiRoute {
     if (tripParts.size == 3 && tripParts[0] == "ride_trip" && tripParts[1].isNotBlank() && tripParts[2].isNotBlank()) {
         return CouiRoute.RideTrip(tripParts[1], tripParts[2])
     }
+    val detail = Regex("vehicles/([A-Za-z0-9_-]{1,80})/([A-Za-z0-9_-]{1,128})").matchEntire(path)
+    if (detail != null) return CouiRoute.VehicleDetail(detail.groupValues[1], detail.groupValues[2])
     val customMode = Regex("custom_drive_mode/(CUSTOM_M[12])").matchEntire(path)
     if (customMode != null) return CouiRoute.CustomDriveModeDetail(customMode.groupValues[1])
     val sound = Regex("sound_apply/([0-9]{1,30})(?:/([1-4]))?").matchEntire(path)
@@ -102,7 +116,7 @@ public fun parseCouiRoute(path: String): CouiRoute {
 
 private val couiRoutesByPath: Map<String, CouiRoute> by lazy {
     listOf(
-        CouiRoute.Home, CouiRoute.Accounts, CouiRoute.AddToken, CouiRoute.Vehicles, CouiRoute.History,
+        CouiRoute.Home, CouiRoute.Accounts, CouiRoute.AddToken, CouiRoute.Vehicles, CouiRoute.VehicleBind, CouiRoute.History,
         CouiRoute.Settings, CouiRoute.Appearance, CouiRoute.SystemSurfaces, CouiRoute.Capabilities, CouiRoute.IosDiagnostics,
         CouiRoute.Ride, CouiRoute.Charge, CouiRoute.Tire, CouiRoute.Audio, CouiRoute.AudioMarket,
         CouiRoute.SoundApplyLocal, CouiRoute.Battery, CouiRoute.BatteryHistory, CouiRoute.BatteryTelemetryHistory,

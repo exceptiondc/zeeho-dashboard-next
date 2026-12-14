@@ -463,6 +463,105 @@ public class AppRepository(
         }
     }
 
+    /** bindCar_v3 is account-scoped: the request never borrows a selected vehicle, and a new VIN joins the garage. */
+    public suspend fun bindVehicle(
+        frameNo: String, realName: String, idNumber: String, updateUserInfo: Boolean,
+    ): AppVehicleBindResult {
+        ensureLoaded()
+        val identity = captureFeatureIdentity()
+        if (identity.accountId.isEmpty()) fail("NO_ACCOUNT")
+        val frame = frameNo.trim().uppercase()
+        val body = buildJsonObject {
+            put("frameNo", frame)
+            put("realName", realName.trim())
+            // The official request carries the plaintext ID; it stays in this local body only.
+            put("idNumber", idNumber.trim().uppercase())
+            put("isUpdateUserInfo", if (updateUserInfo) "1" else "0")
+        }
+        val reply = featureWriteOnce(identity, "bind_vehicle", body = body)
+        if (!reply.ok) return AppVehicleBindResult(reply)
+        // Never read a missing result flag as success: only the cloud's own result=true is an accept.
+        val accepted = (reply.data as? JsonObject)?.get("result").flag() ?: fail("BIND_RESULT_UNKNOWN")
+        if (!accepted) return AppVehicleBindResult(reply)
+        // The acknowledgement is not the garage: re-read it before selecting the new membership.
+        try { refresh() } catch (_: AppFailure) { }
+        val listed = mutex.withLock {
+            state.value.vehicles.any {
+                it.ownerAccountId == identity.accountId && it.vin == frame && !it.stale && !it.retained
+            }
+        }
+        if (listed) try { selectVehicle(identity.accountId, frame) } catch (_: AppFailure) { }
+        return AppVehicleBindResult(reply, accepted = true, listed = listed)
+    }
+
+    /** The official unbind is one DELETE of carSet/{vin}: no application, photos, review or extra step. */
+    public suspend fun unbindVehicle(ownerAccountId: String, vin: String): AppReply {
+        ensureLoaded()
+        val identity = captureFeatureIdentity()
+        val vehicle = state.value.vehicle
+        if (vehicle == null || identity.ownerAccountId != ownerAccountId || identity.vin != vin) fail("VEHICLE_NOT_CURRENT")
+        if (vehicle.shared) fail("SHARED_VEHICLE_UNBIND")
+        val reply = featureWriteOnce(identity, "car_unbind")
+        if (!reply.ok) return reply
+        // An unknown or false flag keeps the membership and the local data untouched.
+        val removed = reply.data.flag() ?: fail("UNBIND_RESULT_UNKNOWN")
+        if (!removed) fail("UNBIND_NOT_APPLIED")
+        forgetVehicle(ownerAccountId, vin)
+        try { refresh() } catch (_: AppFailure) { }
+        return reply
+    }
+
+    /** Official carSet POST carries only the alias and plate of one VIN, so the plate is preserved verbatim. */
+    public suspend fun updateVehicleAlias(ownerAccountId: String, vin: String, alias: String): AppReply {
+        ensureLoaded()
+        val identity = captureFeatureIdentity()
+        val vehicle = state.value.vehicle
+        if (vehicle == null || identity.ownerAccountId != ownerAccountId || identity.vin != vin) fail("VEHICLE_NOT_CURRENT")
+        val name = alias.trim()
+        if (name.isEmpty() || name.length > 20) fail("FEATURE_BODY_INVALID")
+        val body = buildJsonObject {
+            put("vinNo", vin); put("vehicleName", name); put("licensePlate", vehicle.raw.text("licensePlate"))
+        }
+        val reply = featureWriteOnce(identity, "car_set_save", body = body)
+        if (reply.ok && reply.data.flag() == true) try { refresh() } catch (_: AppFailure) { }
+        return reply
+    }
+
+    /** Prepare, re-check the captured identity, then confirm. Cancellation only blocks an unsent request. */
+    private suspend fun featureWriteOnce(
+        identity: AppFeatureIdentity, endpointId: String,
+        params: Map<String, String> = emptyMap(), body: JsonObject? = null,
+    ): AppReply {
+        if (!featureIdentityCurrent(identity)) fail("STALE_RESULT")
+        val ticket = prepareFeatureWrite(identity, endpointId, params, body)
+        if (!featureIdentityCurrent(identity)) { cancelFeatureWrite(ticket.id); fail("STALE_RESULT") }
+        return confirmFeatureWrite(ticket.id)
+    }
+
+    /** Drop every local trace of one membership after the cloud confirmed its removal. */
+    private suspend fun forgetVehicle(ownerAccountId: String, vin: String) {
+        (store as? VehicleSettingsDiskCache)?.let { cache -> runCatching { cache.removeVehicleSettingsCache(ownerAccountId, vin) } }
+        // Owner-scoped: another owner's membership of the same VIN keeps its own cached settings.
+        settingsReadCache.update { cached ->
+            if (cached?.identity?.vin == vin && cached.identity.ownerId == ownerAccountId) null else cached
+        }
+        mutex.withLock {
+            val s = state.value
+            if (s.vehicles.none { it.ownerAccountId == ownerAccountId && it.vin == vin }) return@withLock
+            val dropped = s.selectedVehicleAccountId == ownerAccountId && s.selectedVin == vin
+            val candidate = s.copy(
+                vehicles = s.vehicles.filterNot { it.ownerAccountId == ownerAccountId && it.vin == vin },
+                // Owner-scoped history: a different owner's membership of the same VIN is untouched.
+                history = s.history.filterNot { it.ownerAccountId == ownerAccountId && it.vin == vin },
+                selectedVin = if (dropped) "" else s.selectedVin,
+                selectedVehicleAccountId = if (dropped) "" else s.selectedVehicleAccountId,
+            )
+            // advanced() bumps both epochs and clears the per-vehicle responses/status/control.
+            commitLocked(advanced(choose(candidate)))
+            clearAccountWork()
+        }
+    }
+
     public suspend fun removeAccount(id: String) = operation {
         ensureLoaded()
         mutex.withLock {
@@ -1190,8 +1289,9 @@ public class AppRepository(
                     live.local + ("capability.localPreferences" to "supported") else base.local)
             }.stateIn(scope, SharingStarted.Eagerly, settingsState(repository.state.value, settingsRouteState.value))
 
+            // Owner-scoped: the same VIN may also be a shared membership of another account.
             private fun diskCacheKey(identity: VehicleSettingsIdentity, model: String): String =
-                "vs_" + identity.vin + "_" + model
+                "vs_" + identity.ownerId + "_" + identity.vin + "_" + model
 
             private fun loadDiskCache(identity: VehicleSettingsIdentity, model: String): VehicleSettingsRead? {
                 val disk = store as? VehicleSettingsDiskCache ?: return null
@@ -1491,4 +1591,14 @@ public class AppRepository(
         if (n in 65..90 || n in 97..122 || n in 48..57 || n in listOf(45,46,95,126)) n.toChar().toString()
         else "%"+n.toString(16).uppercase().padStart(2,'0')
     }
+}
+
+/** Server booleans arrive as true/false or "true"/"false"; anything else is unknown, never success. */
+private fun JsonElement?.flag(): Boolean? = (this as? JsonPrimitive)?.let { value ->
+    if (value is JsonNull) null
+    else if (value.isString) when (value.content.trim().lowercase()) {
+        "true", "1" -> true
+        "false", "0" -> false
+        else -> null
+    } else value.booleanOrNull
 }

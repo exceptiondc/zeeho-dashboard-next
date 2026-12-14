@@ -334,12 +334,23 @@ internal fun HomePage(
         overlays = {
             overlays()
             HomeChargePanels(repository, state, chargeSheet && !readOnlyPreview, initialRecords = chargeRecords) { chargeSheet = false }
-            CouiBottomSheet(show = vehiclePicker && !readOnlyPreview, title = stringResource(Res.string.ios_vehicles), onDismiss = { vehiclePicker = false }) {
+            CouiBottomSheet(show = vehiclePicker && !readOnlyPreview, title = stringResource(Res.string.ios_vehicles),
+                onDismiss = { vehiclePicker = false },
+                // 右上角「新增车辆」：面板里也能直接进入绑定流程，不必先去车辆设置。
+                endAction = {
+                    TextButton(text = stringResource(Res.string.vman_add_vehicle),
+                        enabled = state.account != null && !busy && !selectionTask.busy,
+                        onClick = { vehiclePicker = false; onOpen(AppRoute.VehicleBind) })
+                }) {
                 VehiclePickerContent(state, selectionTask.busy, onSelect = { vehicle ->
                     vehiclePicker = false; control = null
                     if (vehicle.ownerAccountId != state.selectedVehicleAccountId || vehicle.vin != state.selectedVin)
                         selectionTask.run { repository.selectVehicle(vehicle.ownerAccountId, vehicle.vin) }
-                }, onRefresh = { task.run { repository.refreshForUi() } })
+                }, onOpenDetail = { vehicle ->
+                    vehiclePicker = false; control = null
+                    onOpen(AppRoute.VehicleDetail(vehicle.ownerAccountId, vehicle.vin))
+                }, onAddVehicle = { vehiclePicker = false; onOpen(AppRoute.VehicleBind) },
+                    onRefresh = { task.run { repository.refreshForUi() } })
             }
             CouiOverlayDialog(show = currentTicket != null, title = stringResource(Res.string.ios_control_review),
                 summary = stringResource(Res.string.ios_control_review_body, stringResource(controlResource(currentTicket?.action.orEmpty()))),
@@ -370,8 +381,11 @@ internal fun HomePage(
                 HomeLoadingSkeleton()
             }
         } else if (!readOnlyPreview && state.vehicle == null) item(key = "vehicle_empty") {
+            // 空车库直接引导绑定；账号尚未就绪时仍然只能刷新（绑定需要账号身份）。
+            val canBind = state.account != null
             EmptyState(title = stringResource(Res.string.ios_no_vehicle), subtitle = stringResource(Res.string.ios_no_vehicle_hint),
-                actionText = stringResource(Res.string.ios_refresh), onActionClick = { task.run { repository.refreshForUi() } },
+                actionText = stringResource(if (canBind) Res.string.vman_add_vehicle else Res.string.ios_refresh),
+                onActionClick = if (canBind) ({ onOpen(AppRoute.VehicleBind) }) else ({ task.run { repository.refreshForUi() } }),
                 modifier = Modifier.fillMaxWidth().height(220.dp).padding(horizontal = 16.dp))
         } else HomeDashboardSections(dashboard, dashboardActions, mapPreview = parkingPreview, heroArt = {
             io.github.lswlc33.zeehocoui.platform.LocalMediaHostPort.current.VehicleArtwork(

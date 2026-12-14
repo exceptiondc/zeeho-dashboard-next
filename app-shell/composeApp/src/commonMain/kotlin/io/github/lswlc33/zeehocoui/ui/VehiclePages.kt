@@ -19,14 +19,20 @@ import io.github.suqi8.coui.kmp.basic.*
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun VehiclesPage(repository: AppRepository, state: AppState, onBack: () -> Unit) {
+internal fun VehiclesPage(repository: AppRepository, state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val task = rememberUiTask(replies = state.responses)
     val busy = task.busy || state.busy
     val (pulling, pull) = rememberCouiPullRefresh(busy) { task.run { repository.refreshForUi() } }
-    CouiPage(title = stringResource(Res.string.ios_vehicles), onBack = onBack, refreshing = pulling, onRefresh = pull) {
+    CouiPage(title = stringResource(Res.string.ios_vehicles), onBack = onBack, refreshing = pulling, onRefresh = pull,
+        actions = {
+            TextButton(text = stringResource(Res.string.vman_add_vehicle), enabled = state.account != null && !busy,
+                onClick = { onOpen("vehicle_bind") })
+        }) {
         item {
             VehiclePickerContent(state, busy,
                 onSelect = { vehicle -> task.run { repository.selectVehicle(vehicle.ownerAccountId, vehicle.vin); onBack() } },
+                onOpenDetail = { vehicle -> onOpen("vehicles/" + vehicle.ownerAccountId + "/" + vehicle.vin) },
+                onAddVehicle = { onOpen("vehicle_bind") },
                 onRefresh = { task.run { repository.refreshForUi() } })
         }
     }
