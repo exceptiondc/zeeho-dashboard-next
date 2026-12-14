@@ -27,6 +27,7 @@ import kotlinx.coroutines.*
 import org.jetbrains.compose.resources.getString
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
+import io.github.suqi8.coui.kmp.basic.ChipTabRow
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.basic.Check
 import io.github.suqi8.coui.kmp.icon.extended.ChevronForward
@@ -42,6 +43,20 @@ import io.github.suqi8.coui.kmp.theme.LocalContentColor
 import org.jetbrains.compose.resources.stringResource
 
 public val androidSystemFeatureRoutes: Set<String> = setOf("messages", "services")
+
+/** 官方 MessageListReq 的 messageKind：车辆默认第一项；私聊没有本地融云 SDK。 */
+private enum class AndroidMessageChannel(val kind: Int?) {
+    VEHICLE(3), SYSTEM(1), INTERACT(2), DEAL(4), CHAT(null),
+}
+private val androidMessageChannels = AndroidMessageChannel.entries.toList()
+
+private fun androidMessageChannelLabel(channel: AndroidMessageChannel): org.jetbrains.compose.resources.StringResource = when (channel) {
+    AndroidMessageChannel.VEHICLE -> Res.string.asp_cmi_channel_vehicle
+    AndroidMessageChannel.SYSTEM -> Res.string.asp_cmi_channel_system
+    AndroidMessageChannel.INTERACT -> Res.string.asp_cmi_channel_interact
+    AndroidMessageChannel.DEAL -> Res.string.asp_cmi_channel_deal
+    AndroidMessageChannel.CHAT -> Res.string.asp_cmi_channel_chat
+}
 
 /** The same message and service tree reads through the captured shared repository identity. */
 @Composable
@@ -114,6 +129,7 @@ private fun AndroidSystemMessageInbox(state: AppState, show: Boolean, onDismiss:
     var readJob by remember { mutableStateOf<Job?>(null) }
     var ticket by remember { mutableStateOf<AppFeatureWriteTicket?>(null) }
     var detail by remember { mutableStateOf<AndroidSystemMessage?>(null) }
+    var channel by remember(identity) { mutableStateOf(AndroidMessageChannel.VEHICLE) }
     val listState = rememberLazyListState()
     fun current(): Boolean = active.value && identity != null && repository?.featureIdentityCurrent(identity) == true
     fun mark(ids: Set<String>) {
@@ -132,6 +148,7 @@ private fun AndroidSystemMessageInbox(state: AppState, show: Boolean, onDismiss:
     fun load(reset: Boolean) {
         val repo = repository ?: return
         val captured = identity ?: return
+        val kind = channel.kind ?: return
         if (!current() || busy && !reset || !hasMore && !reset || state.account == null) return
         if (reset) { readJob?.cancel(); generation++ }
         val run = generation
@@ -139,8 +156,9 @@ private fun AndroidSystemMessageInbox(state: AppState, show: Boolean, onDismiss:
         busy = true; issue = null
         readJob = scope.launch {
             try {
-                val unread = if (reset) async { repo.callFeature(captured, "msg_unread") } else null
-                val reply = repo.callFeature(captured, "msg_list", mapOf("page" to page.toString(), "pageSize" to "20"))
+                val channelParams = mapOf("messageKind" to kind.toString())
+                val unread = if (reset) async { repo.callFeature(captured, "msg_unread", channelParams) } else null
+                val reply = repo.callFeature(captured, "msg_list", channelParams + mapOf("page" to page.toString(), "pageSize" to "20"))
                 check(reply.ok)
                 val data = reply.obj()
                 val raw = data["messageVOList"] as? JsonArray ?: data["list"] as? JsonArray ?: error("MESSAGE_PAGE_INVALID")
@@ -167,12 +185,16 @@ private fun AndroidSystemMessageInbox(state: AppState, show: Boolean, onDismiss:
             finally { if (generation == run) busy = false }
         }
     }
-    LaunchedEffect(show, identity) {
-        if (show) { localReads = emptySet(); loaded = false; hasMore = true; nextPage = 1; fingerprints = emptySet(); rows = emptyList(); load(true) }
-        else { readJob?.cancel(); ticket?.let { repository?.cancelFeatureWrite(it.id) }; ticket = null; detail = null }
+    LaunchedEffect(show, identity, channel) {
+        if (show) {
+            readJob?.cancel(); generation++
+            detail = null; issue = null; localReads = emptySet(); loaded = false; hasMore = true
+            nextPage = 1; fingerprints = emptySet(); rows = emptyList(); serverUnread = null
+            if (channel != AndroidMessageChannel.CHAT) load(true)
+        } else { readJob?.cancel(); ticket?.let { repository?.cancelFeatureWrite(it.id) }; ticket = null; detail = null }
     }
-    LaunchedEffect(show, identity, listState) {
-        if (show) snapshotFlow {
+    LaunchedEffect(show, identity, listState, channel) {
+        if (show && channel != AndroidMessageChannel.CHAT) snapshotFlow {
             val layout = listState.layoutInfo
             // Wait for newly appended rows to be measured before accepting another bottom event.
             val expectedItems = rows.size.coerceAtLeast(1) + 2 // section, rows or empty state, footer
@@ -187,30 +209,50 @@ private fun AndroidSystemMessageInbox(state: AppState, show: Boolean, onDismiss:
     val read = storedReads + localReads
     val unread = systemMessageUnread(serverUnread, rows, read, loaded && !hasMore && issue == null)
     val cardColors = CardDefaults.defaultColors()
+    val isChat = channel == AndroidMessageChannel.CHAT
     CouiBottomSheet(show = show, title = stringResource(Res.string.asp_cmi_title), heightFraction = 0.82f,
-        subtitle = unread?.let { stringResource(Res.string.asp_cmi_unread_total, it) },
+        subtitle = when {
+            isChat -> stringResource(Res.string.asp_cmi_chat_unavailable)
+            unread != null -> stringResource(Res.string.asp_cmi_channel_unread_total, stringResource(androidMessageChannelLabel(channel)), unread)
+            else -> stringResource(Res.string.asp_message_unread_unknown)
+        },
         scrollContent = false, onDismiss = { if (detail != null) detail = null else close() },
-        startAction = {
-            IconButton(enabled = !busy && current() && state.account != null, onClick = {
+        startAction = if (isChat) null else {{
+            IconButton(enabled = !busy && current() && state.account != null && ticket == null, onClick = {
                 val repo = repository; val captured = identity
                 if (repo != null && captured != null) { busy = true; scope.launch {
-                    try { ticket = repo.prepareFeatureWrite(captured, "msg_read_all") }
+                    try { ticket = repo.prepareFeatureWrite(captured, "msg_read_all", mapOf("messageKind" to (channel.kind ?: 3).toString())) }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { if (current()) issue = Res.string.sys_panel_message_failed }
                     finally { busy = false }
                 } }
             }) { Icon(COUIIcons.Basic.Check, stringResource(Res.string.asp_cms_read_all), Modifier.size(24.dp)) }
-        },
-        endAction = {
+        }},
+        endAction = if (isChat) null else {{
             IconButton(enabled = !busy && current(), onClick = { load(true) }) {
                 if (busy) CircularProgressIndicator(size = 24.dp)
                 else Icon(COUIIcons.Refresh, stringResource(Res.string.asp_cms_refresh), Modifier.size(24.dp))
             }
-        },
+        }},
     ) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+            ChipTabRow(
+                tabs = androidMessageChannels.map { stringResource(androidMessageChannelLabel(it)) },
+                selectedTabIndex = androidMessageChannels.indexOf(channel).coerceAtLeast(0),
+                onTabSelected = { index -> if (!busy && ticket == null) androidMessageChannels.getOrNull(index)?.let { channel = it } },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp),
+            )
+            if (isChat) {
+                Column(Modifier.fillMaxWidth().weight(1f).padding(20.dp)) {
+                    Text(stringResource(Res.string.asp_cmi_channel_chat), style = COUITheme.textStyles.headlineS,
+                        color = COUITheme.colorScheme.labelPrimary)
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(Res.string.asp_cmi_chat_body), style = COUITheme.textStyles.bodyM,
+                        color = COUITheme.colorScheme.labelSecondary)
+                }
+            } else LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f)) {
             item(key = "messages_header", contentType = "messages_header") {
-                PreferenceCategory(title = stringResource(Res.string.asp_cmi_vehicle_section))
+                PreferenceCategory(title = stringResource(androidMessageChannelLabel(channel)))
             }
             if (rows.isEmpty()) item(key = "messages_empty", contentType = "messages_empty") {
                 Text(stringResource(if (loaded) Res.string.asp_home_msg_empty else Res.string.asp_home_msg_not_loaded),
@@ -250,8 +292,9 @@ private fun AndroidSystemMessageInbox(state: AppState, show: Boolean, onDismiss:
             }
         }
     }
+    }
     CouiOverlayDialog(show = show && ticket != null, title = stringResource(Res.string.asp_cms_read_all),
-        summary = stringResource(Res.string.asp_cmi_read_all_confirm), onDismissRequest = { ticket?.let { repository?.cancelFeatureWrite(it.id) }; ticket = null }) {
+        summary = stringResource(Res.string.asp_cmi_read_all_confirm, stringResource(androidMessageChannelLabel(channel))), onDismissRequest = { ticket?.let { repository?.cancelFeatureWrite(it.id) }; ticket = null }) {
         DialogButtonBar(negative = DialogButtonBarAction(stringResource(Res.string.asp_cs_cancel)) { ticket?.let { repository?.cancelFeatureWrite(it.id) }; ticket = null },
             positive = DialogButtonBarAction(stringResource(Res.string.asp_cs_confirm), recommended = true, enabled = !busy && current()) {
                 val confirmed = ticket; ticket = null

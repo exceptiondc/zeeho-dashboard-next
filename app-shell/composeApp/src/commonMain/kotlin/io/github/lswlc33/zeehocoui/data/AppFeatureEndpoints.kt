@@ -23,7 +23,7 @@ public object AppFeatureEndpoints {
         // Binding/unbinding a membership: the DELETE and the alias update address one VIN of the owner.
         "car_unbind", "car_set_save",
     )
-    private val getWrites = setOf("adjust_by_share", "msg_read_all", "msg_del_all", "signin_prize", "signin_lottery")
+    private val getWrites = setOf("adjust_by_share", "msg_read_all", "msg_del_all", "msg_read_one", "msg_del_one", "signin_prize", "signin_lottery")
     private fun e(id: String, path: String, method: String = "GET", h5: Boolean = false, query: Map<String, String> = emptyMap()) =
         AppFeatureEndpoint(id, path, method, h5, query, id in vehicleIds, method != "GET" || id in getWrites,
             id in setOf("custom_audio_add", "wallpaper_save"))
@@ -91,6 +91,9 @@ public object AppFeatureEndpoints {
         e("msg_unread", "/v1.0/mine/cfmotoservermine/app/Message/list_v2", query = mapOf("messageKind" to "3", "page" to "1", "pageSize" to "1", "userId" to "{uid}")),
         e("msg_read_all", "/v1.0/mine/cfmotoservermine/app/Message/read", query = mapOf("messageKind" to "3")),
         e("msg_del_all", "/v1.0/mine/cfmotoservermine/app/Message/delete", query = mapOf("messageKind" to "3")),
+        e("msg_read_one", "/v1.0/mine/cfmotoservermine/app/Message/read", query = mapOf("messageKind" to "3", "messageId" to "{messageId}")),
+        e("msg_del_one", "/v1.0/mine/cfmotoservermine/app/Message/delete", query = mapOf("messageKind" to "3", "messageId" to "{messageId}")),
+        e("msg_all_unread", "/v1.0/mine/cfmotoservermine/app/Message/allUnRead"),
         e("vehicle_home", "/v1.0/app/cfmotoserverapp/vehicleHomePageV2/{vin}"),
         e("battery_info", "/v1.0/app/cfmotoserverapp/batteryInfo/{vin}"),
         e("tire_monitor", "/v1.0/app/cfmotoserverapp/app/vehicle/tire/monitoring", query = mapOf("sensorType" to "EXTERNAL", "vinNo" to "{vin}")),

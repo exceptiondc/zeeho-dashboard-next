@@ -23,8 +23,10 @@ import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.ui.home.*
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Add
 import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Location
+import io.github.suqi8.coui.kmp.icon.extended.Refresh
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.CouiHapticEffect
 import io.github.suqi8.coui.kmp.utils.rememberCouiHaptic
@@ -336,11 +338,22 @@ internal fun HomePage(
             HomeChargePanels(repository, state, chargeSheet && !readOnlyPreview, initialRecords = chargeRecords) { chargeSheet = false }
             CouiBottomSheet(show = vehiclePicker && !readOnlyPreview, title = stringResource(Res.string.ios_vehicles),
                 onDismiss = { vehiclePicker = false },
-                // 右上角「新增车辆」：面板里也能直接进入绑定流程，不必先去车辆设置。
+                // Match the compact vehicle picker toolbar: refresh left, add (+) right.
+                startAction = {
+                    IconButton(
+                        enabled = !busy && !selectionTask.busy && !state.vehicleListRefreshing,
+                        onClick = { task.run { repository.refreshForUi() } },
+                    ) {
+                        Icon(COUIIcons.Refresh, stringResource(Res.string.ios_refresh), Modifier.size(24.dp))
+                    }
+                },
                 endAction = {
-                    TextButton(text = stringResource(Res.string.vman_add_vehicle),
+                    IconButton(
                         enabled = state.account != null && !busy && !selectionTask.busy,
-                        onClick = { vehiclePicker = false; onOpen(AppRoute.VehicleBind) })
+                        onClick = { vehiclePicker = false; onOpen(AppRoute.VehicleBind) },
+                    ) {
+                        Icon(COUIIcons.Add, stringResource(Res.string.vman_add_vehicle), Modifier.size(24.dp))
+                    }
                 }) {
                 VehiclePickerContent(state, selectionTask.busy, onSelect = { vehicle ->
                     vehiclePicker = false; control = null
@@ -349,8 +362,7 @@ internal fun HomePage(
                 }, onOpenDetail = { vehicle ->
                     vehiclePicker = false; control = null
                     onOpen(AppRoute.VehicleDetail(vehicle.ownerAccountId, vehicle.vin))
-                }, onAddVehicle = { vehiclePicker = false; onOpen(AppRoute.VehicleBind) },
-                    onRefresh = { task.run { repository.refreshForUi() } })
+                })
             }
             CouiOverlayDialog(show = currentTicket != null, title = stringResource(Res.string.ios_control_review),
                 summary = stringResource(Res.string.ios_control_review_body, stringResource(controlResource(currentTicket?.action.orEmpty()))),

@@ -13,29 +13,25 @@ const ui = 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehoco
 const data = 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/data/';
 const res = 'app-shell/composeApp/src/commonMain/composeResources/';
 
-test('the vehicle picker shows the full VIN with the official model and the vehicle code', async () => {
-  const [picker, media, zh, en] = await Promise.all([
+test('the vehicle picker keeps the full VIN and full model details are available on the detail page', async () => {
+  const [picker, detail, zh, en] = await Promise.all([
     read(ui + 'VehiclePicker.kt'),
-    read(ui + 'AndroidMediaData.kt'),
+    read(ui + 'VehicleDetailPage.kt'),
     read(res + 'values-zh/strings_ios.xml'),
     read(res + 'values/strings_ios.xml'),
   ]);
 
   assert.ok(!picker.includes('takeLast(4)'), 'The picker never shortens the VIN to its suffix');
-  assert.equal(picker.split('stringResource(Res.string.ios_vehicle_id, vehicle.vin)').length - 1, 2,
-    'Both the list rows and the current-vehicle block show the full VIN');
+  assert.equal(picker.split('stringResource(Res.string.ios_vehicle_id, vehicle.vin)').length - 1, 1,
+    'The divided vehicle row shows the full VIN once; duplicate current-vehicle details are removed');
   assert.ok(!zh.includes('车辆尾号') && !en.includes('Vehicle ending'), 'The VIN label no longer promises a suffix');
 
-  assert.ok(picker.includes('stringResource(Res.string.parity_vehicle_model)'), 'The current vehicle keeps one vehicle model row');
-  assert.ok(!picker.includes('Res.string.parity_vehicle_code'), 'Model and code share one row instead of two');
-  assert.ok(picker.includes('listOf(model, code)') && picker.includes('.distinct().joinToString(" · ")'),
-    'That row joins model and code with a separator and never repeats an identical value');
-  assert.ok(media.includes('home.text("vehicleTypeName", "typeName", "vehicleType", "type", "vehicleName")'),
-    'The code half reuses the 车型 reader of the vehicle-art page');
-  assert.ok(picker.includes('androidMediaOfficialType('), 'The code half resolves through that shared reader');
+  assert.ok(!picker.includes('parity_vehicle_model'), 'The picker does not duplicate vehicle details below the list');
+  assert.ok(detail.includes('pick("vehicleTypeName", "vehicleType")'),
+    'The full official model field is displayed on the detail page');
 });
 
-test('own and shared vehicle rows are divided settings rows with a separate details entry', async () => {
+test('own and shared vehicle rows use divided mark preferences with detail on row tap', async () => {
   const [picker, host] = await Promise.all([read(ui + 'VehiclePicker.kt'), read(ui + 'HomePageHost.kt')]);
 
   // COUI draws the dividers between rows of one CardListGroup; hand-drawn dividers are not allowed.
@@ -44,20 +40,24 @@ test('own and shared vehicle rows are divided settings rows with a separate deta
   assert.ok(picker.includes('item(key = vehicle.ownerAccountId to vehicle.vin)'),
     'Every vehicle is its own row item, which is what receives the divider');
   assert.ok(!picker.includes('HorizontalDivider('), 'Dividers come from the card list group, not from drawn lines');
-  assert.equal(picker.split('MarkPreference(').length - 1, 1,
-    'One check-mark row template serves both own and shared vehicles');
+  assert.equal(picker.split('MarkWithDividerPreference(').length - 1, 1,
+    'COUI single-selection settings row draws its own dividers');
   assert.ok(picker.includes('checked = vehicle.ownerAccountId == state.selectedVehicleAccountId && vehicle.vin == state.selectedVin'),
-    'The row keeps setting the current vehicle');
-  assert.ok(picker.includes('onClick = { onSelect(vehicle) }'), 'Selecting stays on the row itself');
-  assert.ok(picker.includes('endActions = {') && picker.includes('onOpenDetail(vehicle)'),
-    'The row tail opens the vehicle details without stealing the selection tap');
-  assert.ok(picker.includes('onAddVehicle'), 'The picker exposes the add-vehicle entry');
-  assert.ok(picker.includes('actionText = stringResource(Res.string.vman_add_vehicle)'),
-    'An empty garage guides the user into binding');
+    'The checked mark keeps setting the current vehicle');
+  assert.ok(picker.includes('onCheckedChange = { checked -> if (checked) onSelect(vehicle) }'),
+    'Only checking the trailing mark selects the current vehicle');
+  assert.ok(picker.includes('onClick = { onOpenDetail(vehicle) }'),
+    'Tapping the row opens actual vehicle details; no custom info icon is needed');
+  assert.ok(!picker.includes('COUIIcons.Info') && !picker.includes('LoadingButton') && !picker.includes('vman_add_vehicle_hint'),
+    'The picker contains no info glyph, full-width add row or full-width refresh button');
+  assert.ok(!picker.includes('onAddVehicle') && !picker.includes('actionText ='),
+    'The picker itself has no large add button; binding stays in the header plus icon');
 
-  // The bottom sheet puts 新增车辆 in its top-right action slot.
-  assert.ok(host.includes('endAction = {') && host.includes('Res.string.vman_add_vehicle'),
-    'The vehicle sheet carries a top-right add button');
+  // The bottom sheet uses only two compact header icons: refresh left, plus right.
+  assert.ok(host.includes('startAction = {') && host.includes('COUIIcons.Refresh'),
+    'Refresh is a top-left icon action in the vehicle sheet');
+  assert.ok(host.includes('endAction = {') && host.includes('COUIIcons.Add') && host.includes('Res.string.vman_add_vehicle'),
+    'Add vehicle is a plus glyph at the top-right, not a large button');
   assert.ok(host.includes('onOpen(AppRoute.VehicleBind)') && host.includes('AppRoute.VehicleDetail('),
     'The sheet navigates to the bind page and to the details page');
 });

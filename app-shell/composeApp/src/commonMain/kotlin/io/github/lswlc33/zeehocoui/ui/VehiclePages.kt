@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Add
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -25,15 +27,14 @@ internal fun VehiclesPage(repository: AppRepository, state: AppState, onBack: ()
     val (pulling, pull) = rememberCouiPullRefresh(busy) { task.run { repository.refreshForUi() } }
     CouiPage(title = stringResource(Res.string.ios_vehicles), onBack = onBack, refreshing = pulling, onRefresh = pull,
         actions = {
-            TextButton(text = stringResource(Res.string.vman_add_vehicle), enabled = state.account != null && !busy,
-                onClick = { onOpen("vehicle_bind") })
+            IconButton(enabled = state.account != null && !busy, onClick = { onOpen("vehicle_bind") }) {
+                Icon(COUIIcons.Add, stringResource(Res.string.vman_add_vehicle), Modifier.size(24.dp))
+            }
         }) {
         item {
             VehiclePickerContent(state, busy,
                 onSelect = { vehicle -> task.run { repository.selectVehicle(vehicle.ownerAccountId, vehicle.vin); onBack() } },
-                onOpenDetail = { vehicle -> onOpen("vehicles/" + vehicle.ownerAccountId + "/" + vehicle.vin) },
-                onAddVehicle = { onOpen("vehicle_bind") },
-                onRefresh = { task.run { repository.refreshForUi() } })
+                onOpenDetail = { vehicle -> onOpen("vehicles/" + vehicle.ownerAccountId + "/" + vehicle.vin) })
         }
     }
 }
