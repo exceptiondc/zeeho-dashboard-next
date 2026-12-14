@@ -793,7 +793,12 @@ public class AppRepository(
                 if (saved.id == captured.id && saved.userid == captured.userid && saved.token == captured.token &&
                     saved.confirmedName != nickname) saved.copy(confirmedName = nickname) else saved
             }
-            if (accounts != before.accounts) commitLocked(before.copy(accounts = accounts))
+            if (accounts != before.accounts) {
+                val responses = before.responses
+                commitLocked(before.copy(accounts = accounts))
+                // Durable snapshots intentionally omit transient replies; keep this refresh response cache live.
+                mutableState.value = state.value.copy(responses = responses)
+            }
         }
     }
 

@@ -1080,7 +1080,7 @@ private class IosMapViewDelegate : NSObject(), MKMapViewDelegateProtocol {
         val view = mapView.dequeueReusableAnnotationViewWithIdentifier(reuseIdentifier)
             ?: MKAnnotationView(annotation = viewForAnnotation, reuseIdentifier = reuseIdentifier)
         view.annotation = viewForAnnotation
-        view.frame = CGRectMake(0.0, 0.0, 24.0, 24.0)
+        view.setFrame(CGRectMake(0.0, 0.0, 24.0, 24.0))
         view.image = UIImage.systemImageNamed(style.symbol)
         view.tintColor = style.tint
         view.canShowCallout = false
