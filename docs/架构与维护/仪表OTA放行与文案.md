@@ -1,7 +1,7 @@
 # 仪表 OTA 放行、文案与设置口径
 
 长期有效的维护说明：仪表 OTA（手机 OTA 与离线整包刷写）的车型放行表、界面文案口径、刷写行为与对应回归入口。
-**最后按实现核对：2026-12-09**（源码层与离线契约；未做真实仪表刷写）。
+**最后按实现核对：2026-12-14**（源码层与离线契约；未做真实仪表刷写）。
 
 ## 代码分层
 
@@ -9,7 +9,9 @@
 | --- | --- |
 | `webnext/.../MeterOtaPolicy.kt` | 纯策略：放行表、`modelAllowed` / `available` / `ae5iOnly`；型号归一化复用 `meterVehicleModel`，不依赖 Compose 与 Android |
 | `webnext/.../CouiAe5iMeterControls.kt` | 页面判据薄封装：`meterOtaVehicle` = OTA 放行，`ae5iMeterVehicle` = AE5i 专属仪表控制（显示与自定义按键） |
-| `webnext/.../CouiMeterOtaPage.kt` | OTA 推送页：选包、连接仪表、离线整包刷写、手机 OTA |
+| `composeApp/.../AndroidDeviceOtaPages.kt` 与 `webnext/.../AndroidDeviceHostPort.kt` | Android 0.21 共享页面和原生会话，负责确认、选包、路由校验、传输与结果展示 |
+| `webnext/.../MeterPackPusher.java` | 离线整包发送与响应观察。手机 OTA 另走 `MeterOtaWire` |
+| `webnext/.../CouiMeterOtaPage.kt` | 旧版 Android OTA 推送页，复用同一离线发送实现 |
 | `webnext/.../CouiFirmwareCheckPage.kt` | 固件入口页：只检查更新；顶栏「本机 OTA 推送」（fwc_advanced）仍作为 `ota_push` 入口保留，不再有设置页 |
 | `webnext/.../CouiDashboard.kt` | 路由 `ota`（检查更新）与 `ota_push`（本页）；`ota_settings` 已删除 |
 | `webnext/src/main/res/values{,-en}/strings_coui_meter_ota.xml` | 本页全部文案（中英键集必须一致） |
@@ -42,7 +44,12 @@
 
 - 固定「传完触发刷写」：`push()` 的 `flash` 为 `true`；`MeterPushSettings`（`coui_meter_push` 偏好）与「仅推包 / 传完刷写」开关、其设置页、顶栏齿轮入口、`ota_settings` 路由全部删除。
 - 仍然保留一次不可逆确认框（`cmota_confirm_flash`），点按钮先确认再传输；这是对刷写的唯一人工确认，不要因为「默认刷写」而删除。
-- 传输完成后的结果文案仍由 `cmota_done_flash` / `cmota_done_fail` 给出；`cmota_done_push`（未触发刷写）在固定刷写后不可达，保留作防御分支。
+- Android 离线整包在用户确认后保持屏幕常亮，结束时恢复原设置。锁屏或切后台仍会取消操作，切换账号、车辆或网络也会使原确认失效。
+- `body done` 仅表示手机写完包体。保留 3 秒等待，随后复核会话和路由，在同一连接上发送一次 `OTA`。只有指令写出并刷新后才记录 `→ OTA` 并报告 100%。旧版 0.21 曾在写完包体时提前报告 100%。
+- 指令发出后最多观察 15 秒。记录收到数据、无响应或连接中断，均不能证明已经刷写或重启。该通道没有已核实的安装确认格式，也不另外发重启指令。状态不明时保持供电，先核对仪表提示和版本，禁止自动重发。
+- Android 共享页面的运行日志有相对毫秒数，自动显示最新一行，点「复制日志」可以复制最近 200 条。另可在应用日志中搜索「仪表固件推送」或 `source:meter-pack-push`，按运行号区分不同推送。仅记录阶段、连接方式、耗时、字节数和有限错误类型，进度和中间重试仅在页面显示。不会保存响应原文、固件内容或 Wi-Fi 名称。
+- `trigger write begin` 表示准备写指令，`→ OTA` 表示本地写出并刷新。若出现 `stage=pre_trigger_check`，说明在发指令前的检查中断。若停在 `stage=trigger`，无法确定仪表是否接收，勿直接重推。
+- 排查时取同一次页面推送日志的 `body done`、`drain`、`→ OTA` 和后续几行。开头的 `+OTA` 仅表示计划刷写。遇到 `no reply (normal)` 说明旧版没有读到数据，不能当作成功回执。
 
 ## 整包尺寸判定（2026-12-10 起）
 

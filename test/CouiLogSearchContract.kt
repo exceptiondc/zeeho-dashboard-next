@@ -195,5 +195,11 @@ fun main() = runBlocking {
     expect(!expired.matches("status:abc"), "无法解析的数字不放行")
     expect(CouiLogQuery.parse("  ").isEmpty && !CouiLogQuery.parse("令牌").isEmpty, "空白查询视为无条件")
     println("PASS 生产日志行的嵌套搜索与脱敏")
+    val tail = "仪表固件推送 → OTA"
+    AppLog.fixture = "$common " + "x".repeat(160 * 1024) + " $longer $tail"
+    val exported = CouiLogReader.exportText(context, secrets)
+    expect(exported.endsWith("[hidden] $tail") && exported.startsWith("[hidden] "), "长日志保留末尾的刷写记录")
+    expect(!exported.contains(common), "完整导出仍然遮盖本机账号凭据")
+    println("PASS 超过 128 KiB 的导出保留 OTA 尾部和凭据遮盖")
     println("$assertions assertions passed; production coroutine scanner executed offline")
 }

@@ -168,6 +168,14 @@ final class CouiNetworkLogPrivacyContract {
             check(!exported.contains(secret), "private input absent from export");
         }
         check(journal.contains("ota_check_version") && exported.contains("ota_check_version"), "safe endpoint remains searchable and exportable");
+        AppLog.Scope offline = AppLog.application(context, "meter-pack-push").withRun("meter-pack-fixture");
+        for (int i = 0; i < 48; i++) {
+            AppLog.event(offline, "network", "仪表固件推送", "fixture", "info", "x".repeat(2400));
+        }
+        AppLog.event(offline, "network", "仪表固件推送", "trigger", "info", "+3000ms → OTA");
+        String full = AppLog.exportText(context);
+        check(full.indexOf("+3000ms → OTA") > 128 * 1024 && full.contains("meter-pack-fixture"),
+            "offline OTA event retained after 128 KiB with its original run");
         System.out.println("PASS synthetic safe network lifecycle and privacy: " + checks + " assertions");
     }
 }

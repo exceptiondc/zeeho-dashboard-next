@@ -57,7 +57,8 @@ object R { object string { const val cu_token_hidden = 1 } }
 object AppLog {
     var fixture = "{}"
     fun readJson(context: android.content.Context, after: String, limit: Int) = fixture
-    fun sanitize(text: String) = text
+    fun exportText(context: android.content.Context) = fixture
+    fun sanitize(text: String) = text.take(128 * 1024)
     fun sanitizeJournalField(text: String) = text
 }`);
 const json = [];

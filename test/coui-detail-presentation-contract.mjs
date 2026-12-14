@@ -175,10 +175,25 @@ try {
   const fixture = fileURLToPath(new URL('MeterPackPusherRouteContract.java', import.meta.url));
   const javac = process.env.JAVA_HOME ? path.join(path.dirname(java), process.platform === 'win32' ? 'javac.exe' : 'javac') : 'javac';
   const compile = spawnSync(javac, ['-encoding', 'UTF-8', '-d', classes,
-    src('MeterPackPusher.java'), src('MeterPackVerify.java'), fixture], { encoding: 'utf8', timeout: 60_000 });
+    src('MeterPackPusher.java'), src('MeterPackVerify.java'), src('InstrumentSocketDiagnostics.java'), fixture], { encoding: 'utf8', timeout: 60_000 });
   if (compile.error) throw compile.error;
   assert.equal(compile.status, 0, compile.stderr);
   run(['-cp', classes, 'io.github.lswlc33.zeehowebnext.MeterPackPusherRouteContract', temp]);
+  // 单独编译仅接受 7 字节测试文件的校验桩，复用正式发送代码与时序，不建立真实连接。
+  const stub = path.join(temp, 'MeterPackVerify.java');
+  writeFileSync(stub, `package io.github.lswlc33.zeehowebnext;
+    class MeterPackVerify {
+      interface Progress { void onStage(String line); }
+      static class Result { boolean allOk() { return true; } }
+      static Result verifyPack(java.io.File f, Progress p) throws Exception {
+        if (!java.nio.file.Files.readString(f.toPath()).equals("fixture")) throw new AssertionError();
+        return new Result();
+      }
+    }`);
+  const stubClasses = path.join(temp, 'stub');
+  const check = spawnSync(javac, ['-encoding', 'UTF-8', '-d', stubClasses, stub], { encoding: 'utf8', timeout: 60_000 });
+  assert.equal(check.status, 0, check.stderr);
+  run(['-cp', [stubClasses, classes].join(path.delimiter), 'io.github.lswlc33.zeehowebnext.MeterPackPusherRouteContract', temp, 'flash']);
 } finally {
   assert.ok(path.resolve(temp).startsWith(path.resolve(tmpdir()) + path.sep));
   rmSync(temp, { recursive: true, force: true });

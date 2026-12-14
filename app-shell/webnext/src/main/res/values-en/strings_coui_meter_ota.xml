@@ -38,11 +38,12 @@
     <string name="cmota_no_hotspot">Instrument hotspot unavailable. Connect to the instrument Wi-Fi or scan for it on this page.</string>
     <string name="cmota_no_group_route">The instrument direct address is unavailable. Disconnect and reconnect the instrument.</string>
     <string name="cmota_phase_data">Pushing %1$d%%</string>
+    <string name="cmota_phase_drain">Firmware data sent. Keep this page open while the installation request is prepared.</string>
     <string name="cmota_phase_wait">Waiting for the meter…</string>
     <string name="cmota_done_push">✔ Pushed (no flash)</string>
-    <string name="cmota_done_flash">Installation requested. Check the version after the instrument restarts.</string>
+    <string name="cmota_done_flash">Installation requested but unconfirmed. Keep power on and verify the version after restart.</string>
     <string name="cmota_done_fail">✖ Failed (see log)</string>
-    <string name="cmota_confirm_flash">Confirm push &amp; flash? Flashing starts automatically when the transfer completes — irreversible.</string>
+    <string name="cmota_confirm_flash">Transfer and request installation? The app sends the request automatically after transfer. Installation is irreversible. Keep this page open and the instrument powered on.</string>
     <string name="cmota_start">Start</string>
     <string name="cmota_log">Run log</string>
     <string name="cmota_copy">Copy</string>

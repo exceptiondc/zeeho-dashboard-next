@@ -404,7 +404,7 @@ public class AndroidSystemHostPort(
                 "logs.detail" -> AppLog.setDetailEnabled(app, args.flag("enabled"))
                 "logs.clear" -> AppLog.clear(app)
                 "logs.export" -> {
-                    val text = safe(AppLog.exportText(app))
+                    val text = CouiLogReader.exportText(app, repository.state.value.accounts.map { it.token })
                     val uri = withContext(Dispatchers.Main.immediate) {
                         suspendCancellableCoroutine<Uri?> { continuation ->
                             check(exportResult == null)

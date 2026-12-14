@@ -141,3 +141,27 @@ test('manual Wi-Fi OTA uses a user-requested read and rechecks the same route be
     for (const [, key] of ota.matchAll(/Res\.string\.(device_wiring_wifi_\w+)/g)) assert.ok(resources.get(key), key);
   }
 });
+
+test('offline OTA sends the confirmed command and separates observations from install confirmation', async () => {
+  const ota = pages['AndroidDeviceOtaPages.kt'];
+  const host = await readFile(new URL('java/io/github/lswlc33/zeehowebnext/AndroidDeviceHostPort.kt', android), 'utf8');
+  assert.match(ota, /"flash" to "true"/);
+  assert.match(host, /DeviceHostAction.MeterFlash && !flash/);
+  assert.match(host, /keepScreenOn = true\s*try \{ pushPackage\(command\) } finally \{ host.view.keepScreenOn = previous }/);
+  assert.match(host, /return DeviceHostResult\(acknowledged = false\)/);
+  assert.ok(host.includes('override fun onProgressLog(line: String) = log(line)'));
+  assert.ok(ota.includes('scroll.scrollTo(scroll.maxValue)'));
+  for (const result of ['FLASH_NO_REPLY', 'FLASH_DISCONNECTED', 'FLASH_REPLY']) {
+    assert.ok(host.includes(`MeterPackPusher.Result.${result} -> "${result.toLowerCase()}"`), result);
+  }
+  for (const marker of ['package verify begin', 'package verify ok', 'inner pack ready', 'offline push begin',
+    'tcp attempt=', 'phase=$phase', 'offline push result=', 'interrupted at $offlinePhase', 'AppLog.event(journal, "network", "仪表固件推送"'])
+    assert.ok(host.includes(marker), marker);
+  for (const state of ['flash_not_sent', 'flash_unconfirmed', 'flash_no_reply', 'flash_disconnected', 'flash_reply']) {
+    assert.ok(ota.includes('"' + state + '" -> stringResource(Res.string.device_wiring_flash_'), state);
+  }
+  for (const folder of ['values', 'values-zh']) {
+    const resources = strings(await readFile(new URL(`composeResources/${folder}/strings_device_wiring.xml`, shared), 'utf8'));
+    for (const [, key] of ota.matchAll(/Res\.string\.(device_wiring_flash_\w+)/g)) assert.ok(resources.get(key), key);
+  }
+});

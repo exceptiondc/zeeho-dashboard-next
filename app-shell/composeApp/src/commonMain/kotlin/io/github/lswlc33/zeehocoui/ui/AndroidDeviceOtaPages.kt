@@ -306,11 +306,17 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
                             "verify" -> stringResource(Res.string.device_acceptance_cmota_phase_verify)
                             "port_wait" -> stringResource(Res.string.device_acceptance_cmota_phase_port_wait)
                             "data" -> stringResource(Res.string.device_acceptance_cmota_phase_data, "$percent%")
-                            "wait" -> stringResource(Res.string.device_acceptance_cmota_phase_wait)
+                            "drain", "trigger" -> stringResource(Res.string.device_wiring_flash_drain)
+                            "wait" -> stringResource(Res.string.device_wiring_flash_wait)
                             else -> stringResource(Res.string.device_acceptance_cmota_phase_connect)
                         }
+                        meter.text("result") == "flash_not_sent" -> stringResource(Res.string.device_wiring_flash_not_sent)
+                        meter.text("result") == "flash_unconfirmed" -> stringResource(Res.string.device_wiring_flash_unconfirmed)
                         meter.text("result") == "outcome_unknown" -> stringResource(Res.string.device_wiring_transfer_unknown)
                         meter.text("error").isNotBlank() -> stringResource(deviceNotice(meter.text("error")))
+                        meter.text("result") == "flash_no_reply" -> stringResource(Res.string.device_wiring_flash_no_reply)
+                        meter.text("result") == "flash_disconnected" -> stringResource(Res.string.device_wiring_flash_disconnected)
+                        meter.text("result") == "flash_reply" -> stringResource(Res.string.device_wiring_flash_reply)
                         meter.text("result") == "transferred" -> stringResource(Res.string.device_wiring_transfer_complete)
                         else -> stringResource(Res.string.device_parity_cmota_ready)
                     })
@@ -332,8 +338,13 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     BasicComponent(title = stringResource(Res.string.device_parity_cmota_copy), onClick = { feedback.host(DeviceHostAction.MeterCopyLog, emptyMap()) })
-                    Text((meter["log"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.joinToString("\n").ifBlank { "—" },
-                        Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()), style = COUITheme.textStyles.bodyS)
+                    val lines = (meter["log"] as? JsonArray).orEmpty()
+                    val scroll = rememberScrollState()
+                    LaunchedEffect(lines, scroll.maxValue) {
+                        if (scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue)
+                    }
+                    Text(lines.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.joinToString("\n").ifBlank { "—" },
+                        Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(scroll), style = COUITheme.textStyles.bodyS)
                     if (meter.text("error").isNotBlank()) Text(stringResource(deviceNotice(meter.text("error"))))
                 }
             }

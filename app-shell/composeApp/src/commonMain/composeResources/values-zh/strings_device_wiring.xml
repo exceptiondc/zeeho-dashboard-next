@@ -63,6 +63,13 @@
     <string name="device_wiring_package_ready">升级包校验通过</string>
     <string name="device_wiring_package_failed">升级包校验失败</string>
     <string name="device_wiring_transfer_started">传输已开始，尚未确认安装完成。</string>
+    <string name="device_wiring_flash_drain">固件数据已发送，正在准备刷写指令。请保持本页打开。</string>
+    <string name="device_wiring_flash_wait">已发送刷写指令，正在等待仪表响应…</string>
+    <string name="device_wiring_flash_not_sent">传输中断，未发送刷写指令。请查看推送日志。</string>
+    <string name="device_wiring_flash_unconfirmed">已发送刷写指令，等待响应时中断。请保持供电，核对仪表状态，勿重复推送。</string>
+    <string name="device_wiring_flash_no_reply">已发送刷写指令，15 秒内未收到响应。刷写状态未知，请保持供电，勿重复推送。</string>
+    <string name="device_wiring_flash_disconnected">已发送刷写指令，连接中断，未收到响应。请保持供电，核对仪表是否重启和版本是否更新。</string>
+    <string name="device_wiring_flash_reply">已发送刷写指令并收到数据，尚未确认安装。请保持供电，查看仪表提示，重启后核对版本。</string>
     <string name="device_wiring_transfer_complete">传输完成，请在仪表端确认安装结果。</string>
     <string name="device_wiring_audio_confirm">将此音频发送至所选槽位？</string>
     <string name="device_wiring_pair_confirm">为当前手机和车辆发起系统配对请求？</string>

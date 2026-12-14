@@ -112,6 +112,10 @@ internal object CouiLogReader {
         return AppLog.sanitize(SecretMask(context, secrets).applyTo(text))
     }
 
+    // exportText 已逐条规范化和脱敏，整份文件只需额外遮盖本机账号凭据，不能再套单条上限。
+    fun exportText(context: Context, secrets: List<String>): String =
+        SecretMask(context, secrets).applyTo(AppLog.exportText(context))
+
     private class SecretMask(context: Context, secrets: List<String>) {
         val hidden: String = context.getString(R.string.cu_token_hidden)
         private val ordered = secrets.filter { it.length >= 8 }.distinct().sortedByDescending { it.length }

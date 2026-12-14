@@ -213,7 +213,7 @@ internal fun CouiMeterOtaPage(repository: CouiRepository, onBack: () -> Unit, mo
         scope.launch {
             try {
                 diagnostic("start", "port=${MeterPackPusher.PORT};flashRequested=$flash")
-                val ok = runInterruptible(Dispatchers.IO) {
+                val outcome = runInterruptible(Dispatchers.IO) {
                     val route = meterRoute(context, owner, networkInterface) { diagnostic("route", it) }
                     val pack = MeterPackVerify.extractInnerPack(source)
                     diagnostic("pack-ready", "bytes=${pack.length()};target=${InstrumentSocketDiagnostics.localIpv4(route.address)}")
@@ -258,10 +258,13 @@ internal fun CouiMeterOtaPage(repository: CouiRepository, onBack: () -> Unit, mo
                         MeterPackPusher.push(route.address, route::socket, pack, flash, callback)
                     } finally { if (pack != source) pack.delete() }
                 }
-                resultKey = if (ok && flash) R.string.cmota_done_flash
-                else if (ok) R.string.cmota_done_push else R.string.cmota_done_fail
-                diagnostic(if (ok) if (flash) "flash-request-sent" else "pack-sent" else "failed", "", failed = !ok)
-                append(if (ok && flash) "✓ flash command sent" else if (ok) "✓ pushed" else "✖ failed")
+                resultKey = when (outcome) {
+                    MeterPackPusher.Result.FAILED -> R.string.cmota_done_fail
+                    MeterPackPusher.Result.PACK_SENT -> R.string.cmota_done_push
+                    else -> R.string.cmota_done_flash
+                }
+                diagnostic(outcome.name, "", failed = outcome == MeterPackPusher.Result.FAILED)
+                append(context.getString(resultKey!!))
             } catch (e: CancellationException) {
                 diagnostic("cancelled", "")
                 throw e
@@ -546,6 +549,7 @@ internal fun CouiMeterOtaPage(repository: CouiRepository, onBack: () -> Unit, mo
                                     busy && phase == "connect" -> stringResource(R.string.cmota_phase_connect)
                                     busy && phase == "port_wait" -> stringResource(R.string.cmota_phase_port_wait)
                                     busy && phase == "data" -> stringResource(R.string.cmota_phase_data, percent)
+                                    busy && (phase == "drain" || phase == "trigger") -> stringResource(R.string.cmota_phase_drain)
                                     busy && phase == "wait" -> stringResource(R.string.cmota_phase_wait)
                                     busy -> stringResource(R.string.cmota_phase_connect)
                                     resultKey != null -> stringResource(resultKey!!)
