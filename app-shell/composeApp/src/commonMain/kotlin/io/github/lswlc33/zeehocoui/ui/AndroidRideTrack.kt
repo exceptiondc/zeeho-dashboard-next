@@ -107,9 +107,9 @@ private fun AndroidRideTrackPlayer(track: RideTrack, state: AppState, active: Bo
                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(COUITheme.colorScheme.card)) {
                     if (displayValid && mapHost != null && identity != null) {
                         mapHost.MapSurface(HistoryMapRequest(identity, visible = true, rideVisible = true, interactive = true,
-                            track = points, playhead = playhead, viewportAction = viewportAction, viewportActionId = viewportActionId),
+                            track = points, playhead = playhead, viewportAction = viewportAction, viewportActionId = viewportActionId, followPlayhead = playing),
                             Modifier.fillMaxSize())
-                    } else if (displayValid) AndroidRideTrackOffline(track, playhead, viewportAction, viewportActionId, Modifier.fillMaxSize())
+                    } else if (displayValid) AndroidRideTrackOffline(track, playhead, playing, viewportAction, viewportActionId, Modifier.fillMaxSize())
                     Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         TrackMapButton("+", stringResource(Res.string.android_ride_track_zoom_in)) { command("zoom_in") }
                         TrackMapButton("⊙", stringResource(Res.string.android_ride_track_fit)) { command("fit") }
@@ -220,14 +220,37 @@ private fun trackCoordinate(value: Double): String {
     return (if (value < 0) "-" else "") + (scaled / 100000) + "." + (scaled % 100000).toString().padStart(5, '0')
 }
 
+/** Return only usable route endpoints and never render a coincident end marker twice. */
+internal fun rideTrackEndpoints(points: List<HistoryMapPoint>): List<HistoryMapPoint> {
+    val valid = points.filter {
+        it.latitude.isFinite() && it.latitude in -90.0..90.0 &&
+            it.longitude.isFinite() && it.longitude in -180.0..180.0
+    }
+    val start = valid.firstOrNull() ?: return emptyList()
+    val end = valid.lastOrNull() ?: return listOf(start)
+    return if (start.latitude == end.latitude && start.longitude == end.longitude) listOf(start) else listOf(start, end)
+}
+
 @Composable
-internal fun AndroidRideTrackOffline(track: RideTrack, playhead: HistoryMapPoint? = null, command: String = "", commandId: Int = 0, modifier: Modifier = Modifier) {
+internal fun AndroidRideTrackOffline(track: RideTrack, playhead: HistoryMapPoint? = null, followPlayhead: Boolean = false, command: String = "", commandId: Int = 0, modifier: Modifier = Modifier) {
     var size by remember(track) { mutableStateOf(IntSize.Zero) }
     var view by remember(track) { mutableStateOf<RideTrackViewport?>(null) }
     val primary = COUITheme.colorScheme.primary; val secondary = COUITheme.colorScheme.labelSecondary
     val dayOutline = COUITheme.colorScheme.labelPrimary.copy(alpha = 0.88f)
     val showOutline = !COUITheme.colorScheme.isDark
+    val endpoints = remember(track) {
+        rideTrackEndpoints(track.samples.map { HistoryMapPoint(it.latitude, it.longitude) })
+    }
     LaunchedEffect(track, size) { if (size.width > 0 && size.height > 0) view = RideTrackPolicy.fit(track, size.width, size.height) }
+    LaunchedEffect(playhead, followPlayhead, size) {
+        if (!followPlayhead) return@LaunchedEffect
+        val point = playhead ?: return@LaunchedEffect
+        val current = view ?: return@LaunchedEffect
+        if (point.latitude.isFinite() && point.longitude.isFinite()) {
+            // Follow only while playing. Updating the viewport directly keeps a paused map fully user-controlled.
+            view = current.copy(x = RideTrackPolicy.normX(point.longitude), y = RideTrackPolicy.normY(point.latitude))
+        }
+    }
     LaunchedEffect(commandId) { view?.let { current -> view = when(command) {
         "fit" -> RideTrackPolicy.fit(track, size.width, size.height)
         "zoom_in" -> current.copy(zoom = (current.zoom + 1).coerceAtMost(19.0))
@@ -249,9 +272,16 @@ internal fun AndroidRideTrackOffline(track: RideTrack, playhead: HistoryMapPoint
                 if (edge != null && start != end) drawLine(Brush.linearGradient(*RideTrackPolicy.speedColorStops(edge).map { (fraction, hue) -> fraction to Color.hsv(hue, 0.8f, 0.85f) }.toTypedArray(), start = start, end = end), start, end, 3.dp.toPx(), StrokeCap.Round)
                 else drawLine(primary, start, end, 3.dp.toPx(), StrokeCap.Round)
             } }
-            track.samples.firstOrNull()?.let { drawCircle(primary, 5.dp.toPx(), at(it.x, it.y)) }
-            track.samples.lastOrNull()?.let { drawCircle(secondary, 5.dp.toPx(), at(it.x, it.y)) }
-            playhead?.let { drawCircle(primary, 7.dp.toPx(), at(RideTrackPolicy.normX(it.longitude), RideTrackPolicy.normY(it.latitude))) }
+            fun marker(point: HistoryMapPoint, color: Color, dx: Dp, dy: Dp, radius: Dp = 5.dp) {
+                val center = at(RideTrackPolicy.normX(point.longitude), RideTrackPolicy.normY(point.latitude)) + Offset(dx.toPx(), dy.toPx())
+                drawCircle(Color.White, radius.toPx() + 2.dp.toPx(), center)
+                drawCircle(color, radius.toPx(), center)
+            }
+            endpoints.firstOrNull()?.let { marker(it, primary, (-8).dp, (-8).dp) }
+            endpoints.getOrNull(1)?.let { marker(it, secondary, 8.dp, (-8).dp) }
+            playhead?.takeIf { it.latitude.isFinite() && it.longitude.isFinite() }?.let {
+                marker(it, primary, 0.dp, 10.dp, radius = 6.dp)
+            }
         }
     }
 }

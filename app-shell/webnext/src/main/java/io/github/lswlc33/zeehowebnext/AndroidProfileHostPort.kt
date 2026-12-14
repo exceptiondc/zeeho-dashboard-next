@@ -42,13 +42,17 @@ private fun profileActivity(context: Context): Activity? {
 }
 
 private class AndroidProfileHostPort(private val activity: Activity?, override val repository: AppRepository) : ProfileHostPort, ProfileSocialAvatarHost {
-    override suspend fun loadProfileSocialAvatar(url: String): ImageBitmap? {
+    override suspend fun loadProfileSocialAvatar(url: String): ImageBitmap? = loadSocialImage(url, avatar = true)
+
+    override suspend fun loadProfileSocialImage(url: String): ImageBitmap? = loadSocialImage(url, avatar = false)
+
+    private suspend fun loadSocialImage(url: String, avatar: Boolean): ImageBitmap? {
         val host = activity ?: return null
         if (!updatesAvailable) return null
         val identity = repository.captureFeatureIdentity()
         return withContext(Dispatchers.IO) {
             if (!repository.featureIdentityCurrent(identity) || VehicleAssetUrls.parse(url) == null) return@withContext null
-            val bitmap = HomeVehicleImageCache.loadAvatar(host, url)?.asImageBitmap()
+            val bitmap = (if (avatar) HomeVehicleImageCache.loadAvatar(host, url) else HomeVehicleImageCache.load(host, url))?.asImageBitmap()
             bitmap.takeIf { repository.featureIdentityCurrent(identity) && updatesAvailable }
         }
     }

@@ -43,10 +43,10 @@
     <string name="profile_social_mutual_follow">互相关注</string>
     <string name="profile_social_followed">已关注</string>
     <string name="profile_social_official">官方</string>
-    <string name="profile_social_posts_unavailable">暂不支持删除动态、加载远程图片和预览图片。</string>
+    <string name="profile_social_posts_unavailable">此处暂不支持删除文章，点开文章可查看详情和图片。</string>
     <string name="profile_social_people_unavailable">暂不支持关注操作和加载远程头像。</string>
     <string name="profile_social_delete_unavailable">删除这条动态（只读展示不可用）</string>
-    <string name="profile_social_image_unavailable">动态图片 %1$d / %2$d：图片及预览不可用</string>
+    <string name="profile_social_image_unavailable">文章图片 %1$d / %2$d</string>
     <string name="profile_social_avatar_unavailable">只读展示的头像不可用</string>
     <string name="profile_social_profile">账号资料</string>
 </resources>

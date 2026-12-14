@@ -1,6 +1,8 @@
 package io.github.lswlc33.zeehocoui.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import io.github.lswlc33.zeehocoui.vehicle.settings.VehicleSettingsPage
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.navigation.CouiRoute as AppRoute
@@ -82,12 +84,10 @@ internal fun SharedAndroidRoutePage(
     preferences: CouiThemePreferences,
     onThemeChange: (CouiThemePreferences) -> Unit,
     surfaces: SystemSurfacesController?,
-    openCarPlay: ((Boolean, Map<String, String>) -> Unit)?,
     iosDiagnosticsEnabled: Boolean,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
     onUnsupported: (String) -> Unit,
-    carPlayAction: ((String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val currentOpen by rememberUpdatedState(onOpen)
@@ -109,9 +109,8 @@ internal fun SharedAndroidRoutePage(
         root == "custom_drive_mode" -> CustomDriveModePage(repository, state, onBack, onOpenMode = { onOpen("custom_drive_mode/" + it.wire) })
         root == "app_settings" ->
             AndroidSecondaryAppSettingsPage(repository, state, onBack, onOpen, onUnsupported = onUnsupported,
-                nativeEntries = { openAfterDismiss -> SharedNativeSettingsEntries(false, false, openAfterDismiss) })
-        root == "carplay" -> CarPlayEntryPage(onBack, openCarPlay, carPlayAction)
-        root == "carlife" && openCarPlay != null -> CarPlayEntryPage(onBack, openCarPlay, carPlayAction)
+                nativeEntries = { openAfterDismiss -> SharedNativeSettingsEntries(false, openAfterDismiss) })
+        root == "carlife" -> AndroidMediaCarLifePage(state, onBack, Modifier.fillMaxSize())
         root in setOf("appearance", "theme") -> AppearancePage(preferences, onThemeChange, onBack, onOpen = onOpen)
         root == "catalog" -> AndroidSecondaryCatalogPage(state, onBack, onOpen)
         root in setOf("history", "battery", "battery_history") -> HistoryPage(repository, state, onBack, onOpen = onOpen)

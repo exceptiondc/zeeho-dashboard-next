@@ -34,7 +34,6 @@ internal fun DashboardPage(
     surfaceError: String,
     onDismissPending: () -> Unit,
     onOpen: (AppRoute) -> Unit,
-    openCarPlay: ((Boolean, Map<String, String>) -> Unit)?,
     widgetsAvailable: Boolean,
     iosDiagnosticsEnabled: Boolean = false,
     androidFeaturesAvailable: Boolean = false,
@@ -142,7 +141,7 @@ internal fun DashboardPage(
                 }
                 val overlays: @Composable () -> Unit = {
                     SharedCommonTopBarSheets(repository, state, bar, preferences, onThemeChange, ::open,
-                        nativeEntries = { openAfterDismiss -> SharedNativeSettingsEntries(widgetsAvailable, openCarPlay != null, openAfterDismiss) })
+                        nativeEntries = { openAfterDismiss -> SharedNativeSettingsEntries(widgetsAvailable, openAfterDismiss) })
                 }
                 when {
                     page == 0 -> HomePage(repository, state, initialTask, pendingControl, surfaceError, onDismissPending,

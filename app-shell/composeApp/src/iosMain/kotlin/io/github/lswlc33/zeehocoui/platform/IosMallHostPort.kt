@@ -28,9 +28,11 @@ public class IosMallHostPort(
     private val client: HttpClient,
 ) : MallHostPort {
     private val defaults = NSUserDefaults.standardUserDefaults
+    // Keep a scroll-back window: lazy items dispose their local bitmap when they leave the viewport.
+    // Touch entries on every hit so revisiting a nearby item does not evict it as FIFO.
     private val cache = LinkedHashMap<String, ImageBitmap>()
     private val cacheMutex = Mutex()
-    private val maxCacheEntries = 12
+    private val maxCacheEntries = 24
     private val maxImageBytes = 8 * 1024 * 1024
 
     override val durableWrites: Boolean = true
@@ -61,7 +63,9 @@ public class IosMallHostPort(
     override suspend fun image(url: String): ImageBitmap? {
         val trimmed = url.trim()
         if (!trimmed.startsWith("https://", ignoreCase = true) || trimmed.length > 2048) return null
-        cacheMutex.withLock { cache[trimmed] }?.let { return it }
+        cacheMutex.withLock {
+            cache.remove(trimmed)?.also { cache[trimmed] = it }
+        }?.let { return it }
         val bytes = try {
             withContext(Dispatchers.Default) {
                 val response = client.get(trimmed)
@@ -73,8 +77,11 @@ public class IosMallHostPort(
             if (failure is kotlinx.coroutines.CancellationException) throw failure
             null
         } ?: return null
-        val bitmap = runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull() ?: return null
+        val bitmap = withContext(Dispatchers.Default) {
+            runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
+        } ?: return null
         cacheMutex.withLock {
+            cache.remove(trimmed)
             if (cache.size >= maxCacheEntries) cache.keys.firstOrNull()?.let(cache::remove)
             cache[trimmed] = bitmap
         }

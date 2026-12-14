@@ -1,7 +1,7 @@
 // Offline source checks only; not Swift execution or Apple compilation.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync,readdirSync} from 'node:fs';
+import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {resolve,dirname} from 'node:path';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
@@ -52,19 +52,34 @@ const bridge=read('ZeehoCouiApp/SystemSurfacesBridge.swift');
 for(const m of ['IosSystemSurfacesDelegate','envelope.readOnly == true','credentialApproved == true','requiresConfirmation','expiresAt','snapshot_written_activity_unavailable','snapshot_written_activity_disabled','snapshot_written_activity_queued','case requiresForeground = "requires_foreground"','case sourceStale = "source_stale"','case requestFailed = "request_failed"','case started','case updated','case ended','CouiLiveActivityStatusStore.shared.record','SystemActivityOperationGate.shared'])has(bridge,m);
 for(const m of ['catch { /* snapshot commit remains valid; ActivityKit acceptance is not claimed */ }','import WebKit','WebBridge','URLSession','executeCommand','sendCommand'])not(bridge,m);
 has(bridge,'errorType: String(describing: type(of: error))');
+// Background location ticks are unique one-shot events with anonymous owner/epoch and no coordinates.
+for(const m of ['fileprivate struct IosKeepAliveTick','pendingRefreshTicks','"id": pending.id','"epoch": pending.epoch','UUID().uuidString','expiresAt: createdAt + 60_000','pendingRefreshTicks.removeAll','startUpdatingLocation','allowsBackgroundLocationUpdates = true','runtimeStatusValue = "system_error"'])has(bridge,m);
+const controller=read('../app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/surfaces/SystemSurfacesController.kt');
+for(const m of ['json.text("ownerID") != ownerID(f)','epoch != expectedOwner.text("scopeID")','expires<=now','val result=refresh()','identity != f || !current(f)'])has(controller,m);
+// Synthetic race model: two valid ticks refresh twice; foreign, expired and duplicate IDs never refresh.
+const tick=(id,ownerID,epoch,createdAt,expiresAt)=>({id,ownerID,epoch,createdAt,expiresAt});
+const active={ownerID:'anon-owner',epoch:'epoch-a'};
+const accepted=new Set(); let refreshes=0;
+function consume(t,now){
+  if(t.ownerID!==active.ownerID||t.epoch!==active.epoch||t.createdAt>now+30_000||t.createdAt<now-120_000||t.expiresAt<=now||t.expiresAt>t.createdAt+120_000||accepted.has(t.id))return false;
+  accepted.add(t.id);refreshes++;return true;
+}
+assert.equal(consume(tick('keepalive-1','anon-owner','epoch-a',1000,61_000),2_000),true);
+assert.equal(consume(tick('keepalive-2','anon-owner','epoch-a',2_000,62_000),3_000),true);
+assert.equal(consume(tick('keepalive-foreign','other-owner','epoch-a',3_000,63_000),4_000),false);
+assert.equal(consume(tick('keepalive-expired','anon-owner','epoch-a',-200_000,-140_000),4_000),false);
+assert.equal(consume(tick('keepalive-1','anon-owner','epoch-a',1000,61_000),4_000),false);
+assert.equal(refreshes,2,'each valid tick must trigger exactly one refresh');
 has(read('ZeehoCouiApp/ComposeView.swift'),'MainViewController(delegate: IosSystemSurfaces.shared)');
-const connection=read('CarPlay/App/ZeehoConnection.swift');has(connection,'缺少可验证的 status=true');not(connection,'按已接受继续协商');
-const shortcuts=read('CarPlay/App/CarPlayShortcuts.swift');
-for(const m of ['AppAutoStartCoordinator.shared.requestStart(reason: "快捷指令自动化", bypassCooldown: true)','AppAutoStartCoordinator.shared.requestStop(reason: "快捷指令自动化")','请求启动已绑定车辆的 CarPlay 仪表会话。','请求停止当前 CarPlay 仪表会话。'])has(shortcuts,m);
-for(const m of ['自动连接已绑定的极核热点','结束导航'])not(shortcuts,m);
 // iOS rejects a second provider at packaging time ("Only 1 'AppIntents.AppShortcutsProvider'
 // conformance is allowed per app"), after the whole 40-minute build; keep that check instant here.
 const swiftUnder=dir=>readdirSync(resolve(root,dir),{recursive:true}).map(String).filter(x=>x.endsWith('.swift')).map(x=>dir+'/'+x);
-const appSources=[...swiftUnder('ZeehoCouiApp'),...swiftUnder('CarPlay')];
+const appSources=[...swiftUnder('ZeehoCouiApp'),...(existsSync(resolve(root,'CarPlay')) ? swiftUnder('CarPlay') : [])];
 const providerSites=appSources.flatMap(f=>[...read(f).matchAll(/:\s*AppShortcutsProvider\b/g)].map(()=>f));
 assert.deepEqual(providerSites.length,1,'exactly one AppShortcutsProvider per app bundle; found: '+providerSites.join(', '));assertions++;
 const provider=read(providerSites[0]);
-for(const m of ['RunDailyTasksIntent()','StartCarPlayIntent()','StopCarPlayIntent()','\\(.applicationName)'])has(provider,m);
+for(const m of ['RunDailyTasksIntent()','\\(.applicationName)'])has(provider,m);
+for(const m of ['StartCarPlayIntent()','StopCarPlayIntent()'])not(provider,m);
 // appShortcuts is an AppShortcutsBuilder body: one AppShortcut expression per line.
 // An array literal there fails with "cannot convert '[AppShortcut]' to 'AppShortcut'".
 assert.ok(!/static var appShortcuts: \[AppShortcut\]\s*\{\s*\[/.test(provider),'appShortcuts must not be an array literal');assertions++;

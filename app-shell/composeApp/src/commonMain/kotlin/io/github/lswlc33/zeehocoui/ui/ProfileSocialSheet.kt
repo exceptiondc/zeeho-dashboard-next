@@ -294,22 +294,43 @@ internal fun profileSocialFlag(row: JsonObject, vararg keys: String): Boolean = 
 internal fun profileSocialPostText(row: JsonObject): String =
     row.text("tcontent", "content", "postContent").replace(Regex("&&[A-Za-z]+&&"), "").trim()
 
-/** Retain only the original visible HTTP(S) image slots; the shared sheet never downloads them. */
+/** The list uses bpictures; article detail uses pictureUrls. Both may be JSON strings or arrays. */
 internal fun profileSocialPictures(row: JsonObject): List<String> {
-    val raw = row["pictureUrls"] ?: row["bpictures"]
-    val array = raw as? JsonArray ?: (raw as? JsonPrimitive)?.takeIf { it.isString }?.content?.let {
-        runCatching { Json.parseToJsonElement(it) as? JsonArray }.getOrNull()
+    fun array(value: JsonElement?): JsonArray? {
+        if (value == null || value is JsonNull) return null
+        return value as? JsonArray ?: (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { encoded ->
+            encoded.trim().takeIf { it.isNotEmpty() && !it.equals("null", true) }
+                ?.let { runCatching { Json.parseToJsonElement(it) as? JsonArray }.getOrNull() }
+        }
     }
-    val pictures = array.orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { picture ->
-        val show = picture["show"] as? JsonPrimitive
-        val hidden = show?.content?.equals("false", ignoreCase = true) == true ||
+    fun visibleImages(raw: JsonElement?): List<String> = array(raw).orEmpty().mapNotNull { item ->
+        val picture = item as? JsonObject
+        val type = (picture?.get("type") as? JsonPrimitive)?.content?.trim()?.lowercase().orEmpty()
+        if (type in setOf("video", "movie")) return@mapNotNull null
+        val show = picture?.get("show") as? JsonPrimitive
+        val hidden = show?.content?.equals("false", ignoreCase = true) == true || show?.content == "0" ||
             show?.takeUnless { it.isString }?.doubleOrNull?.toInt() == 0
-        picture.text("url").trim().takeIf { !hidden && it.profileSocialHttpUrl() }
+        val url = if (picture == null) (item as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            else picture.text("url", "imageUrl", "picUrl", "src")
+        url.trim().takeIf { !hidden && profileSocialAvatarUrlAllowed(it) }
     }
-    return pictures.ifEmpty { listOfNotNull(row.text("coverPictureUrl").trim().takeIf { it.profileSocialHttpUrl() }) }
+    val pictures = visibleImages(row["pictureUrls"]).ifEmpty { visibleImages(row["bpictures"]) }
+    return pictures.ifEmpty {
+        listOfNotNull(row.text("coverPictureUrl").trim().takeIf(::profileSocialAvatarUrlAllowed))
+    }
 }
 
-private fun String.profileSocialHttpUrl(): Boolean = startsWith("https://") || startsWith("http://")
+/** Merge a current-owner detail object over its list projection; unknown wrappers stay unknown. */
+internal fun profileSocialPostDetail(row: JsonObject, detail: JsonElement?, expectedUid: String): JsonObject {
+    val payload = profileSocialPayload(detail, expectedUid) as? JsonObject ?: return row
+    val article = listOf("article", "articleInfo", "post", "detail", "commonArticle")
+        .firstNotNullOfOrNull { payload[it] as? JsonObject } ?: payload
+    val articleOwner = listOf("uid", "userId", "userid").firstNotNullOfOrNull { key ->
+        (article[key] as? JsonPrimitive)?.content
+    }
+    if (articleOwner != null && articleOwner != expectedUid) return row
+    return JsonObject(row + article)
+}
 
 /** Same profile image fields as the read-only native social sheet; downloads stay in the Android host. */
 internal fun profileSocialAvatar(row: JsonObject): String {
@@ -697,7 +718,36 @@ private fun ProfileSocialPostRow(row: JsonObject, deletable: Boolean, state: App
     val text = profileSocialPostText(row)
     val title = row.text("ttitle", "title", "postTitle").takeUnless { it == "—" }.orEmpty()
     val time = row.text("showDate", "publishDate", "createDate", "date").takeUnless { it == "—" }.orEmpty()
-    BasicComponent(content = {
+    val postId = row.text("tuuid", "uuid", "postId", "articleId", "id").takeUnless { it == "—" }.orEmpty()
+    val identity = state.profileIdentity()
+    val port = LocalProfileHostPort.current
+    val repository = port.repository
+    var detailsShown by remember(identity, postId) { mutableStateOf(false) }
+    var detail by remember(identity, postId) { mutableStateOf<JsonObject?>(null) }
+    var loadingDetail by remember(identity, postId) { mutableStateOf(false) }
+    var detailFailed by remember(identity, postId) { mutableStateOf(false) }
+
+    LaunchedEffect(detailsShown, identity, postId, repository) {
+        if (!detailsShown || postId.isBlank() || repository == null || state.account == null || !active) return@LaunchedEffect
+        loadingDetail = true
+        detailFailed = false
+        try {
+            val reply = repository.callFeature(identity, "post_detail", mapOf("postId" to postId))
+            if (detailsShown && repository.featureIdentityCurrent(identity)) {
+                if (reply.ok && !reply.auth) {
+                    detail = profileSocialPostDetail(row, reply.data, state.account?.userid.orEmpty())
+                } else detailFailed = true
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (detailsShown && repository.featureIdentityCurrent(identity)) detailFailed = true
+        } finally {
+            if (repository.featureIdentityCurrent(identity)) loadingDetail = false
+        }
+    }
+
+    BasicComponent(onClick = { detailsShown = true }, content = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ProfileSocialAvatar(state, profileSocialAvatar(row), 40.dp, active, Modifier.align(Alignment.Top))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -707,11 +757,11 @@ private fun ProfileSocialPostRow(row: JsonObject, deletable: Boolean, state: App
                     color = COUITheme.colorScheme.labelSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (pictures.isNotEmpty()) {
                     LazyRow(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(pictures, key = { index, _ -> "image:" + index }) { index, _ ->
+                        itemsIndexed(pictures, key = { index, url -> "image:" + index + ":" + url }) { index, url ->
                             val description = stringResource(Res.string.profile_social_image_unavailable, index + 1, pictures.size)
                             Box(Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)).background(COUITheme.colorScheme.container8)
                                 .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
-                                Icon(COUIIcons.Contacts, null, Modifier.size(20.dp), tint = COUITheme.colorScheme.labelTertiary)
+                                ProfileSocialImage(state, url, active, Modifier.fillMaxSize(), ContentScale.Crop)
                             }
                         }
                     }
@@ -725,6 +775,79 @@ private fun ProfileSocialPostRow(row: JsonObject, deletable: Boolean, state: App
             }
         }
     })
+
+    val visibleDetail = detail ?: row
+    val detailTitle = visibleDetail.text("ttitle", "title", "postTitle").takeUnless { it == "—" }.orEmpty()
+    val detailText = profileSocialPostText(visibleDetail)
+    val detailPictures = profileSocialPictures(visibleDetail)
+    CouiBottomSheet(
+        show = detailsShown,
+        onDismiss = { detailsShown = false },
+        title = detailTitle.ifBlank { stringResource(Res.string.profile_social_posts) },
+        subtitle = when {
+            loadingDetail -> stringResource(Res.string.profile_social_loading)
+            detailFailed -> stringResource(Res.string.profile_social_error)
+            else -> visibleDetail.text("showDate", "publishDate", "createDate", "date").takeUnless { it == "—" }.orEmpty()
+        },
+        heightFraction = 0.75f,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (detailText.isNotBlank()) Text(detailText, style = COUITheme.textStyles.bodyM)
+            if (detailPictures.isEmpty()) {
+                Text(
+                    stringResource(if (detailFailed) Res.string.profile_social_error else Res.string.profile_social_no_data),
+                    style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary,
+                )
+            }
+            detailPictures.forEachIndexed { index, url ->
+                val description = stringResource(Res.string.profile_social_image_unavailable, index + 1, detailPictures.size)
+                Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(16.dp))
+                    .background(COUITheme.colorScheme.container8).semantics { contentDescription = description }) {
+                    ProfileSocialImage(state, url, active && detailsShown, Modifier.fillMaxSize(), ContentScale.Fit)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileSocialImage(
+    state: AppState,
+    url: String,
+    active: Boolean,
+    modifier: Modifier,
+    contentScale: ContentScale,
+) {
+    val port = LocalProfileHostPort.current
+    val imageHost = port as? ProfileSocialImageHost
+    val repository = port.repository
+    val identity = state.profileIdentity()
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val identityCurrent = rememberUpdatedState(repository?.featureIdentityCurrent(identity) == true)
+    val displayActive = rememberUpdatedState(active && identityCurrent.value && profileSocialAvatarUrlAllowed(url))
+    val requestActive = rememberUpdatedState(displayActive.value && focused)
+    var bitmap by remember(identity, url) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(identity, url, active, focused, imageHost, repository) {
+        if (!displayActive.value || imageHost == null) {
+            bitmap = null
+            return@LaunchedEffect
+        }
+        if (!requestActive.value || bitmap != null) return@LaunchedEffect
+        fun current() = requestActive.value && repository?.featureIdentityCurrent(identity) == true
+        try {
+            val loaded = imageHost.loadProfileSocialImage(url)
+            if (current()) bitmap = loaded
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (current()) bitmap = null
+        }
+    }
+    Box(modifier.clip(RoundedCornerShape(12.dp)).background(COUITheme.colorScheme.container8), contentAlignment = Alignment.Center) {
+        val visible = bitmap.takeIf { displayActive.value }
+        if (visible != null) Image(visible, null, Modifier.fillMaxSize(), contentScale = contentScale)
+        else Icon(COUIIcons.Contacts, null, Modifier.size(24.dp), tint = COUITheme.colorScheme.labelTertiary)
+    }
 }
 
 @Composable

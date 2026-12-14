@@ -93,7 +93,7 @@ class CouiMumuVisualActivity : ComponentActivity() {
             } }
             CompositionLocalProvider(LocalSystemHostPort provides host, LocalMediaHostPort provides offlineMedia) {
                 ZeehoCouiApp(repository, files,
-                    capabilities = AppHostCapabilities(androidSystem = !apple, widgets = !apple, diagnostics = apple, androidProjection = !apple),
+                    capabilities = AppHostCapabilities(androidSystem = !apple, widgets = !apple, diagnostics = apple, androidProjection = !apple, carWithin = apple),
                     iosDiagnosticsEnabled = apple,
                     hostRequest = pending, hostRequestCurrent = { true }, onDismissHostRequest = { pending = null },
                     onBackHandler = { enabled, action -> backEnabled = enabled; goBack = action },

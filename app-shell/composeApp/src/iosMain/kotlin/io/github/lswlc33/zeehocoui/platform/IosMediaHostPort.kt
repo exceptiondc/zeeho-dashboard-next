@@ -42,6 +42,8 @@ import platform.CoreGraphics.*
 import platform.CoreMedia.CMTimeMake
 import platform.CoreMedia.CMTimeRangeMake
 import platform.Foundation.*
+import platform.NetworkExtension.NEHotspotConfiguration
+import platform.NetworkExtension.NEHotspotConfigurationManager
 import platform.UIKit.*
 import platform.UniformTypeIdentifiers.UTTypeAudio
 import platform.UniformTypeIdentifiers.UTTypeData
@@ -72,6 +74,7 @@ public class IosMediaHostPort(
         MediaCapability.VehicleArtwork,
         MediaCapability.SoundTransfer,
         MediaCapability.WallpaperTransfer,
+        MediaCapability.CarLife,
     )
 
     private val bleSound = IosBleTransport()
@@ -80,6 +83,32 @@ public class IosMediaHostPort(
     private var previewFile: NSURL? = null
     private var audioOperationSerial = 0L
     private var homeOperationSerial = 0L
+    private var carWithinModel = "ZEEHO"
+    private var carWithinSerial = 0L
+    private var carWithinHost = "192.168.0.1"
+    private var carWithinConnected = false
+    private var carWithinConnecting = false
+    private var carWithinSource = false
+    private var carWithinOutput = false
+    private var carWithinError = ""
+
+    private data class CarWithinProfile(
+        val id: String,
+        val width: Int,
+        val height: Int,
+        val fps: Int,
+        val bitrate: Int,
+        val transport: String,
+    )
+
+    private fun carWithinProfile(): CarWithinProfile = when (carWithinModel) {
+        "ZEEHO_AE5I" -> CarWithinProfile(carWithinModel, 1024, 600, 25, 3_750_000, "ZEEHO_TCP")
+        "ZEEHO_AE4I", "ZEEHO_AE6" -> CarWithinProfile(carWithinModel, 2048, 968, 25, 8_000_000, "ZEEHO_TCP")
+        "ZEEHO_AE3" -> CarWithinProfile(carWithinModel, 1600, 770, 25, 6_000_000, "ZEEHO_TCP")
+        "ZEEHO_SEPLUS" -> CarWithinProfile(carWithinModel, 800, 480, 25, 2_500_000, "ZEEHO_SE_PLUS_TCP")
+        "ZEEHO_AE2" -> CarWithinProfile(carWithinModel, 1024, 480, 25, 2_500_000, "ZEEHO_AE2_TCP")
+        else -> CarWithinProfile("ZEEHO", 1024, 480, 25, 2_500_000, "ZEEHO_TCP")
+    }
 
     private companion object {
         const val AUDIO_PICK_LIMIT = 10 * 1024 * 1024
@@ -93,6 +122,12 @@ public class IosMediaHostPort(
         const val HOME_IMAGE_LIMIT = 24 * 1024 * 1024
         const val HOME_FILE = "home-wallpaper.img"
         const val HOME_PREF = "zeehocoui.ios.home_wallpaper.v1"
+        const val CARWITHIN_CONTROL_PORT = 10922
+        const val CARWITHIN_STATUS_PORT = 10930
+        const val CARWITHIN_HEARTBEAT_SECONDS = 1
+        const val CARWITHIN_MIRROR_CONTROL = 0x00020590
+        const val CARWITHIN_MIRROR_START = 1
+        const val CARWITHIN_MIRROR_STOP = 0
     }
 
     private val defaults = NSUserDefaults.standardUserDefaults
@@ -478,6 +513,127 @@ public class IosMediaHostPort(
         }
         bleSound.disconnect()
         return true
+    }
+
+    private data class CarWithinNetwork(val host: String, val ssid: String, val password: String, val port: Int)
+
+    private fun carWithinNetwork(): CarWithinNetwork {
+        val home = repository.state.value.responses["vehicle_home"]?.data as? JsonObject ?: JsonObject(emptyMap())
+        val raw = home.text("wifiAddress")
+        val values = raw.substringAfter('?', "").split('&', ';').mapNotNull { part ->
+            val at = part.indexOf('=')
+            if (at <= 0) null else part.substring(0, at).trim().lowercase() to part.substring(at + 1).trim()
+        }.toMap()
+        val host = home.text("wifiHost", "instrumentIp", "ipAddress", "localIp").ifBlank {
+            values["host"] ?: values["ip"] ?: "192.168.0.1"
+        }
+        val ssid = home.text("wifiSsid", "ssid").ifBlank { values["ssid"].orEmpty() }
+        val password = home.text("wifiPassword", "password", "wifiPwd").ifBlank {
+            values["password"] ?: values["pwd"].orEmpty()
+        }
+        val port = home.text("wifiPort", "port").toIntOrNull() ?: IosMeterNetworkClient.DEFAULT_PXC_PORT
+        return CarWithinNetwork(host, ssid, password, port)
+    }
+
+    private fun updateCarWithin(error: String = carWithinError) {
+        val network = carWithinNetwork()
+        val profile = carWithinProfile()
+        mutable.update { old -> old.copy(carLife = buildJsonObject {
+            put("model", profile.id)
+            put("modelTitle", profile.id)
+            put("profileModelId", profile.id)
+            put("width", profile.width)
+            put("height", profile.height)
+            put("fps", profile.fps)
+            put("bitrate", profile.bitrate)
+            put("transport", profile.transport)
+            put("controlPort", CARWITHIN_CONTROL_PORT)
+            put("statusPort", CARWITHIN_STATUS_PORT)
+            put("heartbeatSeconds", CARWITHIN_HEARTBEAT_SECONDS)
+            put("mirrorControlType", CARWITHIN_MIRROR_CONTROL)
+            put("mirrorStartControl", CARWITHIN_MIRROR_START)
+            put("mirrorStopControl", CARWITHIN_MIRROR_STOP)
+            put("connected", carWithinConnected)
+            put("connecting", carWithinConnecting)
+            put("carLifeRunning", carWithinSource)
+            put("outputRunning", carWithinOutput)
+            put("connection", when {
+                carWithinConnecting -> "正在检查车机网络"
+                carWithinConnected -> "已连接 " + network.host
+                error.isNotBlank() -> "连接失败：" + error
+                else -> "车机网络未连接"
+            })
+            put("source", if (carWithinSource) "已启动" else "未启动")
+            put("output", if (carWithinOutput) "投送中" else "未投送")
+            put("preview", "unavailable_ios_replaykit_decoder")
+            put("pagePreview", false)
+            put("fullscreen", false)
+            put("pip", false)
+            put("ssid", network.ssid)
+            put("credentialReady", network.ssid.isNotBlank() && network.password.isNotBlank())
+            put("error", error)
+            put("models", buildJsonArray {
+                listOf("ZEEHO", "ZEEHO_AE5I", "ZEEHO_AE4I", "ZEEHO_AE6", "ZEEHO_AE3", "ZEEHO_SEPLUS", "ZEEHO_AE2").forEach { id ->
+                    add(buildJsonObject { put("id", id); put("title", id) })
+                }
+            })
+            put("logs", buildJsonArray { if (error.isNotBlank()) add("CarWithin: " + error) })
+        }) }
+    }
+
+    private suspend fun joinCarWithinHotspot(ssid: String, password: String): Boolean =
+        suspendCancellableCoroutine { continuation ->
+            val configuration = NEHotspotConfiguration(ssid = ssid, passphrase = password, isWEP = false)
+            NEHotspotConfigurationManager.sharedManager.applyConfiguration(configuration) { error ->
+                if (continuation.isActive) continuation.resume(error == null)
+            }
+        }
+
+    override suspend fun carLife(identity: AppFeatureIdentity, action: String, args: JsonObject): Boolean {
+        if (!repository.featureIdentityCurrent(identity)) return false
+        val serial = ++carWithinSerial
+        val network = carWithinNetwork()
+        carWithinHost = network.host
+        carWithinError = ""
+        when (action) {
+            "status" -> { updateCarWithin(); return true }
+            "model" -> { carWithinModel = args.text("model").ifBlank { carWithinModel }; updateCarWithin(); return true }
+            "disconnect" -> {
+                carWithinConnected = false; carWithinConnecting = false; carWithinSource = false; carWithinOutput = false
+                updateCarWithin(); return true
+            }
+            "scan", "connect" -> {
+                carWithinConnecting = true; updateCarWithin()
+                // The shared page calls this action scan; with known vehicle credentials it is
+                // the explicit user request that starts NEHotspotConfiguration.
+                if (network.ssid.isNotBlank() && network.password.isNotBlank()) {
+                    if (!joinCarWithinHotspot(network.ssid, network.password)) {
+                        carWithinConnecting = false; carWithinError = "HOTSPOT_JOIN_REJECTED"; updateCarWithin(); return false
+                    }
+                }
+                val found = IosMeterNetworkClient.discoverMeters()
+                if (serial != carWithinSerial || !repository.featureIdentityCurrent(identity)) return false
+                carWithinConnected = found.any { it.host == network.host } || found.isNotEmpty()
+                carWithinConnecting = false
+                if (!carWithinConnected) carWithinError = "VEHICLE_STATUS_UNAVAILABLE"
+                updateCarWithin(); return carWithinConnected
+            }
+            "stop-source", "stop-output" -> {
+                if (action == "stop-source") carWithinSource = false else carWithinOutput = false
+                updateCarWithin(); return true
+            }
+            "source", "output", "test" -> {
+                carWithinError = "IOS_PREVIEW_UNAVAILABLE"
+                updateCarWithin(); return false
+            }
+            else -> return false
+        }
+    }
+
+    @Composable
+    override fun CarLifePreview(identity: AppFeatureIdentity?, modifier: Modifier) {
+        // iOS has no verified CarLife decoder or ReplayKit-to-CarLife encoder in this host.
+        Box(modifier)
     }
 
     override suspend fun wallpaper(

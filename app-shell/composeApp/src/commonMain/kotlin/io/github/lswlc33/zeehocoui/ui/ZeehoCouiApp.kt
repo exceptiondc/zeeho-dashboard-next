@@ -34,9 +34,6 @@ public fun ZeehoCouiApp(
     files: PlatformFileExchange,
     modifier: Modifier = Modifier,
     surfaces: SystemSurfacesController? = null,
-    openCarPlay: ((Boolean, Map<String, String>) -> Unit)? = null,
-    /** 车机互联页的交互动作（wifi / systemWifi / obd / market / stop），由原生接收端执行。 */
-    carPlayAction: ((String) -> Unit)? = null,
     onDarkChanged: ((Boolean) -> Unit)? = null,
     /** Diagnostics are an explicit destination; the Android dashboard remains the launch page. */
     iosDiagnosticsEnabled: Boolean = false,
@@ -183,15 +180,14 @@ public fun ZeehoCouiApp(
                         io.github.lswlc33.zeehocoui.platform.LocalMediaHostPort.current.HomeWallpaper(Modifier.fillMaxSize()) {
                             DashboardPage(repository, state, initialTask, surfaceTicket, surfaceError,
                                 onDismissPending = { surfaces?.dismissPendingControl() }, onOpen = ::open,
-                                openCarPlay = openCarPlay, widgetsAvailable = capabilities.widgets,
+                                widgetsAvailable = capabilities.widgets,
                                 iosDiagnosticsEnabled = capabilities.diagnostics, androidFeaturesAvailable = capabilities.androidSystem, tasksAvailable = capabilities.tasks, preferences = preferences, onThemeChange = themeStore::update)
                         }
                     }
                     for (route in sharedAndroidDestinations) {
                         appRouteEntry(route) { actual ->
                             SharedAndroidRoutePage(actual, repository, state, files, preferences, themeStore::update,
-                                surfaces, openCarPlay, capabilities.diagnostics, ::back, ::openPath, unsupported,
-                                carPlayAction = carPlayAction)
+                                surfaces, capabilities.diagnostics, ::back, ::openPath, unsupported)
                         }
                     }
                     }
@@ -203,7 +199,7 @@ public fun ZeehoCouiApp(
                         onDismissFinished = { appSettingsVisible = false },
                         onOpen = ::openPath,
                         nativeEntries = { openAfterDismiss ->
-                            SharedNativeSettingsEntries(capabilities.widgets, openCarPlay != null, openAfterDismiss)
+                            SharedNativeSettingsEntries(capabilities.widgets, openAfterDismiss)
                         },
                     )
                     val request = hostRequest
@@ -241,11 +237,10 @@ internal fun RowsCard(modifier: Modifier = Modifier, content: io.github.suqi8.co
 }
 
 @Composable
-internal fun accountLabel(accounts: List<AppAccount>, id: String): String {
-    val index = accounts.indexOfFirst { it.id == id }
-    val account = accounts.getOrNull(index)
-    return account?.name?.takeIf { it.isNotBlank() } ?: account?.confirmedName?.takeIf { it.isNotBlank() }
-        ?: stringResource(Res.string.ios_account_fallback, index + 1)
+internal fun accountLabel(state: AppState, id: String): String {
+    val account = state.accounts.firstOrNull { it.id == id }
+    return accountNameForLabel(state, id)
+        ?: stringResource(Res.string.ios_account_fallback, stableAccountFallbackNumber(account?.id ?: id))
 }
 
 @Composable

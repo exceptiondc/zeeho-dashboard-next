@@ -259,7 +259,7 @@ internal fun SharedCommonTopBarAppSettingsSheet(
                         MarkWithDividerPreference(
                             checked = account.id == state.currentAccountId,
                             onCheckedChange = { if (account.id != state.currentAccountId) task.run { repository.selectAccount(account.id) } },
-                            title = accountLabel(state.accounts, account.id),
+                            title = accountLabel(state, account.id),
                             summary = if (account.id in state.failedAccountIds) stringResource(Res.string.secondary_cvl_expired_count, count)
                                 else count.takeIf { it > 0 }?.let { stringResource(Res.string.secondary_home_settings_vehicle_count, it) },
                             onClick = { detailAccountId = account.id },
@@ -294,7 +294,7 @@ internal fun SharedCommonTopBarAppSettingsSheet(
             val isCurrent = shown.id == state.currentAccountId
             Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 CardListGroup {
-                    item { BasicComponent(title = stringResource(Res.string.secondary_home_settings_account_name), summary = accountLabel(state.accounts, shown.id)) }
+                    item { BasicComponent(title = stringResource(Res.string.secondary_home_settings_account_name), summary = accountLabel(state, shown.id)) }
                     item { BasicComponent(
                         title = stringResource(Res.string.secondary_coui_login_credential),
                         summary = stringResource(Res.string.secondary_token_masked),

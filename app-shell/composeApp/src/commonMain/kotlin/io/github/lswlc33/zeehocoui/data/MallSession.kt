@@ -4,6 +4,8 @@ import androidx.compose.runtime.*
 import io.github.lswlc33.zeehocoui.platform.MallHostPort
 import io.github.lswlc33.zeehocoui.platform.MallRegion
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -23,6 +25,14 @@ internal class MallSession(val repository: AppRepository, val host: MallHostPort
     private var reviewGeneration = 0L
     private var operationReviewGeneration = 0L
     private val images = mutableSetOf<String>()
+    // Lazy list items are disposed when they leave the viewport. Keep successful bitmaps
+    // with the identity-scoped session so returning to a row renders the existing image
+    // immediately instead of flashing an empty placeholder while the host is queried again.
+    private val imageCache = mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>()
+    private val imageCacheOrder = mutableListOf<String>()
+    private val imageMutex = Mutex()
+    private val imageLoads = mutableMapOf<String, Deferred<androidx.compose.ui.graphics.ImageBitmap?>>()
+    private val maxImageCacheEntries = 64
     var busy by mutableStateOf(false); private set
     var failure by mutableStateOf(""); private set
     var journalReady by mutableStateOf(false); private set
@@ -59,7 +69,16 @@ internal class MallSession(val repository: AppRepository, val host: MallHostPort
 
     fun current(): Boolean = open && repository.featureIdentityCurrent(identity)
     private fun guard() { if (!current()) throw CancellationException("mall_identity_changed") }
-    fun close() { open = false; dismissReview(); operation?.cancel(); images.clear() }
+    fun close() {
+        open = false
+        dismissReview()
+        operation?.cancel()
+        imageLoads.values.forEach { it.cancel() }
+        imageLoads.clear()
+        imageCache.clear()
+        imageCacheOrder.clear()
+        images.clear()
+    }
     fun dismissReview() { reviewGeneration++; review?.let { repository.cancelFeatureWrite(it.ticket.id) }; review = null }
     private fun launch(block: suspend () -> Unit) {
         if (busy || !current()) return
@@ -103,9 +122,57 @@ internal class MallSession(val repository: AppRepository, val host: MallHostPort
     }
     private fun authorize(product: MallProduct) { if (product.image.isNotBlank()) images += product.image }
     private fun authorize(detail: MallDetail) { authorize(detail.product); images += detail.images; detail.skus.forEach { if (it.image.isNotBlank()) images += it.image } }
+
+    /** Snapshot read used by composables so a lazy item can render a cached bitmap immediately. */
+    fun cachedImage(url: String): androidx.compose.ui.graphics.ImageBitmap? = imageCache[url]
+
+    private suspend fun loadImage(url: String): androidx.compose.ui.graphics.ImageBitmap? {
+        val bitmap = try {
+            host.image(url)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        guard()
+        if (bitmap != null) imageMutex.withLock {
+            imageCache.remove(url)
+            imageCache[url] = bitmap
+            imageCacheOrder.remove(url)
+            imageCacheOrder += url
+            while (imageCacheOrder.size > maxImageCacheEntries) {
+                imageCacheOrder.removeFirstOrNull()?.let(imageCache::remove)
+            }
+        }
+        return bitmap
+    }
+
     suspend fun image(url: String): androidx.compose.ui.graphics.ImageBitmap? {
-        guard(); if (url !in images) return null
-        val bitmap = host.image(url); guard(); return bitmap
+        guard()
+        if (url !in images) return null
+        val cached = imageMutex.withLock {
+            imageCache[url]?.also {
+                imageCacheOrder.remove(url)
+                imageCacheOrder += url
+            }
+        }
+        if (cached != null) return cached
+        val load = imageMutex.withLock {
+            imageLoads[url] ?: run {
+                lateinit var created: Deferred<androidx.compose.ui.graphics.ImageBitmap?>
+                created = scope.async(start = CoroutineStart.LAZY) {
+                    try {
+                        loadImage(url)
+                    } finally {
+                        imageMutex.withLock { if (imageLoads[url] === created) imageLoads.remove(url) }
+                    }
+                }
+                imageLoads[url] = created
+                created
+            }
+        }
+        load.start()
+        return load.await().also { guard() }
     }
     private suspend fun totals() {
         val total = MallContract.obj(read("integral_total").data)

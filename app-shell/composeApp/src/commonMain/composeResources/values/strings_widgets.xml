@@ -19,9 +19,6 @@
     <string name="widget_theme_system">Follow system</string>
     <string name="widget_theme_light">Light</string>
     <string name="widget_theme_dark">Dark</string>
-    <string name="carplay_entry_title">CarPlay projector</string>
-    <string name="carplay_entry_hint">After joining the instrument hotspot, open the CarPlay receiver to mirror the dash. Connection and projection run in the native module.</string>
-    <string name="carplay_entry_open">Open CarPlay dashboard</string>
     <string name="widget_compact_leading">Dynamic Island left value</string>
     <string name="widget_compact_trailing">Dynamic Island right value</string>
     <string name="widget_compact_hint">Compact mode shows two numbers only, without icons or units.</string>
@@ -105,27 +102,4 @@
     <string name="widget_slot_br">Bottom right</string>
     <string name="widget_stats_charging">Separate charging statistics</string>
     <string name="widget_stats_charging_hint">Off reuses the daily set; on lets the medium and large sizes each pick their own charging fields.</string>
-    <string name="carplay_link_status">Connection status</string>
-    <string name="carplay_link_ready">Native receiver and vehicle actions are wired up.</string>
-    <string name="carplay_link_missing">Vehicle link is not available on this platform.</string>
-    <string name="carplay_link_live">Live state</string>
-    <string name="carplay_link_live_hint">Connection progress and projection state are shown in the receiver; this page does not poll them.</string>
-    <string name="carplay_link_receiver">Receiver and projection</string>
-    <string name="carplay_link_open_hint">Open the receiver on this device</string>
-    <string name="carplay_link_start">Start projection</string>
-    <string name="carplay_link_stop">Stop projection</string>
-    <string name="carplay_link_network">Network</string>
-    <string name="carplay_link_wifi">Scan Wi-Fi QR code</string>
-    <string name="carplay_link_wifi_hint">Scan the dash QR code to bind the vehicle Wi-Fi.</string>
-    <string name="carplay_link_system_wifi">System Wi-Fi settings</string>
-    <string name="carplay_link_system_wifi_hint">Join the vehicle hotspot in system settings.</string>
-    <string name="carplay_link_tools">Vehicle tools</string>
-    <string name="carplay_link_obd">OBD settings</string>
-    <string name="carplay_link_obd_hint">Bluetooth OBD connection and vehicle data.</string>
-    <string name="carplay_link_market">App market</string>
-    <string name="carplay_link_market_hint">Open the in-vehicle app market.</string>
-    <string name="carplay_link_notes">Notes</string>
-    <string name="carplay_link_notes_body">Projection runs on this device: join the vehicle hotspot or scan its QR code, then start projection. Whether it keeps running in the background depends on the system; this page makes no promise.</string>
-    <string name="carplay_link_log">Runtime log</string>
-    <string name="carplay_link_log_placeholder">Runtime logs are kept by the native receiver; this page holds no log yet.</string>
 </resources>

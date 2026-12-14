@@ -29,7 +29,7 @@ public fun profileModelFromResponses(
     fun source(key: String): JsonObject = reply(key)
         ?.takeIf { it.ok && !it.auth }?.obj() ?: JsonObject(emptyMap())
     val profile = ownProfile(reply("user_info"), account.userid)
-    val statReply = reply("account_uid_like")?.takeIf { it.ok && !it.auth }
+    val statReply = reply("account_uid_like")?.takeIf { profileReplyIdentityMatches(it, account.userid) }
     fun stat(key: String) = ownProfile(statReply?.copy(data = statReply.obj()[key]), account.userid)
     val statProfile = stat("ps0004_01_004_VO")
     val social = profile.takeIf { it.isNotEmpty() }
@@ -52,7 +52,7 @@ public fun profileModelFromResponses(
     return ProfileModel(
         user = ProfileUserModel(
             nickname = social.text("nickName").ifBlank { statProfile.text("nickName") }
-                .ifBlank { account.name.ifBlank { fallbackAccountLabel } },
+                .ifBlank { account.confirmedName.ifBlank { account.name.ifBlank { fallbackAccountLabel } } },
             signature = social.text("signature").ifBlank { statProfile.text("signature") },
             avatarUrl = social.text("avatar").ifBlank { statProfile.text("avatar") },
             serviceEndDate = endDate,
@@ -111,6 +111,40 @@ private fun profileDuration(minutes: Double): String {
     val total = minutes.toInt()
     return if (total < 60) total.toString() + "m"
     else (total / 60).toString() + "h" + (total % 60).takeIf { it != 0 }?.let { it.toString() + "m" }.orEmpty()
+}
+
+/** The verified profile name available to account labels; never reads another account's response. */
+public fun profileNicknameFromResponses(state: AppState): String {
+    val account = state.account ?: return ""
+    fun reply(key: String): AppReply? = state.responses["profile:" + key] ?: state.responses[key]
+    val direct = ownProfile(reply("user_info"), account.userid).text("nickName")
+    if (direct.isNotBlank()) return direct
+    val statReply = reply("account_uid_like")?.takeIf { profileReplyIdentityMatches(it, account.userid) } ?: return ""
+    val statData = statReply.data as? JsonObject ?: return ""
+    return listOf("ps0004_01_002_VO", "ps0004_01_004_VO").firstNotNullOfOrNull { key ->
+        statData[key]?.let { profile -> ownProfile(statReply.copy(data = profile), account.userid) }
+            ?.text("nickName")?.takeIf(String::isNotBlank)
+    }.orEmpty()
+}
+
+/** Validate every known response wrapper before extracting a nested account profile. */
+private fun profileReplyIdentityMatches(reply: AppReply, expectedUid: String): Boolean {
+    if (!reply.ok || reply.auth || expectedUid.isBlank()) return false
+    val root = reply.data as? JsonObject ?: return false
+    val layers = mutableListOf<JsonObject>()
+    fun collect(value: JsonObject, depth: Int) {
+        if (depth < 4) listOf("userInfo", "data").forEach { key ->
+            (value[key] as? JsonObject)?.let { collect(it, depth + 1) }
+        }
+        layers += value
+    }
+    collect(root, 0)
+    return layers.all { value -> listOf("uid", "userId", "userid").all { key ->
+        val field = value[key] ?: return@all true
+        if (field is JsonNull) true else (field as? JsonPrimitive)?.let { scalar ->
+            (scalar.isString || scalar.doubleOrNull != null) && scalar.content == expectedUid
+        } == true
+    } }
 }
 
 /** Android CouiProfilePolicy's wrappers, identity aliases and scalar-only merge. */

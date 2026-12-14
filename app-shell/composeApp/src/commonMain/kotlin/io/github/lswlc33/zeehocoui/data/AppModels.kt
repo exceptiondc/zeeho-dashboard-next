@@ -119,8 +119,8 @@ public data class AppState(
         val candidates = if (aggregate) vehicles else vehicles.filter { it.ownerAccountId == currentAccountId }
         val ordered = candidates.sortedWith(compareBy<AppVehicle> { if (it.shared) 1 else 0 }
             .thenBy { it.ownerAccountId }.thenBy { it.vin })
-        // Aggregation hides only duplicate memberships; the owner remains part of identity.
-        return ordered.distinctBy { it.ownerAccountId to it.vin }
+        // Aggregate display collapses duplicate same-VIN memberships; selected state still keeps the owner.
+        return if (aggregate) ordered.distinctBy { it.vin } else ordered.distinctBy { it.ownerAccountId to it.vin }
     }
     override fun toString(): String = "AppState(busy=$busy,redacted)"
 }

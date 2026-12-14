@@ -43,10 +43,10 @@
     <string name="profile_social_mutual_follow">Mutual</string>
     <string name="profile_social_followed">Following</string>
     <string name="profile_social_official">Official</string>
-    <string name="profile_social_posts_unavailable">Post deletion, remote images and image preview are unavailable here.</string>
+    <string name="profile_social_posts_unavailable">Post deletion is unavailable here. Tap a post to open its details and images.</string>
     <string name="profile_social_people_unavailable">Following actions and remote avatars are unavailable here.</string>
     <string name="profile_social_delete_unavailable">Delete this post (unavailable in read-only view)</string>
-    <string name="profile_social_image_unavailable">Post image %1$d of %2$d: image and preview unavailable</string>
+    <string name="profile_social_image_unavailable">Post image %1$d of %2$d</string>
     <string name="profile_social_avatar_unavailable">Avatar unavailable in read-only view</string>
     <string name="profile_social_profile">Account profile</string>
 </resources>

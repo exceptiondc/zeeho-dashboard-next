@@ -178,32 +178,19 @@ assert.ok(info.NSLocationAlwaysAndWhenInUseUsageDescription,'声明 location 后
 const surfacesBridge=read(ios+'ZeehoCouiApp/SystemSurfacesBridge.swift');
 assert.match(surfacesBridge,/IosLocationKeepAliveManager[\s\S]*allowsBackgroundLocationUpdates = true/,'location 后台模式必须由保活实现实际使用');
 assert.match(surfacesBridge,/IosKeepAliveMode\(rawValue: saved\) \?\? \.off/,'后台定位默认关闭，须用户显式开启');
-for (const source of ['Integration.swift','ReceiverViewController.swift','DirectAccessoryTransport.m','TDSCarKitCrypto.c']) {
-  assert.ok(phaseFiles(target,'PBXSourcesBuildPhase').some(file=>file.split('/').at(-1)===source), 'CarPlay host source missing: '+source);
-}
-assert.ok(bundled.includes('THIRD_PARTY_NOTICES.txt'));
-assert.match(read(ios+'ZeehoCouiApp/ComposeView.swift'),/if #available\(iOS 16\.0, \*\) \{\s*return CarPlayHostController\(\)/);
-const carPlaySource = name => read(ios+'CarPlay/App/'+name+'.swift');
-const zeehoConnection = carPlaySource('ZeehoConnection');
-const zeehoControl = zeehoConnection.split('private func control(')[1].split('private func sendControl(')[0];
-assert.match(zeehoControl, /var payload = Data\(\)\s+switch request\.command/);
-assert.match(zeehoControl, /case 0x103b0 where profile == \.zeehoAE4i:\s+break\s+case 0x103b1 where profile == \.zeehoAE4i:\s+continue/);
-assert.match(zeehoControl, /try replyControl\(socket, request, payload: payload\)/);
-assert.match(zeehoControl, /ZeehoProtocol\.control\(request\.command &\+ 1, identifier: request\.identifier, payload: payload\)/);
-assert.match(carPlaySource('ReceiverConfiguration'), /var zeehoProfile: ZeehoDisplayProfile = \.zeeho62/);
-assert.match(carPlaySource('ReceiverViewController'), /if !LANSimulator\.isActive \{\s+config\.zeehoProfile = ZeehoDisplayProfile\(rawValue: zeehoProfileControl\.selectedSegmentIndex\)/);
-assert.match(carPlaySource('NativeReceiver'), /profile: configuration\.zeehoProfile/);
-const zeehoOutput = carPlaySource('ZeehoOutput');
-assert.match(zeehoOutput, /ZeehoConnection\(localIP:[^\n]*\n\s+profile: profile/);
-assert.match(zeehoConnection, /case \.zeehoAE4i:\s+guard \(1024\.\.\.2048\).*\n\s+width >= height, width\.isMultiple\(of: 2\), height\.isMultiple\(of: 2\) else \{ return nil \}\s+return \(width, height\)/);
-assert.match(zeehoConnection, /payload\.appendLE\(UInt16\(size\.width\)\)\s+payload\.appendLE\(UInt16\(size\.height\)\)/);
-assert.match(zeehoOutput, /let negotiated = try current\.start\(\)[\s\S]*?outputSize = negotiatedSize/);
-assert.match(zeehoConnection, /uint32LE\(4\) == 60 && request\.payload\.uint32LE\(8\) == 2\s*&& request\.payload\.uint32LE\(20\) == 6_291_456/);
-assert.match(zeehoOutput, /onHighRate\?\(negotiated\.enhancedVideo\)/);
-assert.match(zeehoOutput, /requestedFPS == 60 && !negotiated\.enhancedVideo \? ZeehoOutput\.defaultFPS : requestedFPS/);
-assert.match(zeehoOutput, /fps == 60 \? 6_291_456/);
-assert.match(carPlaySource('ReceiverViewController'), /let enabled = highRateAvailable\s+navigationItem\.rightBarButtonItem = enabled \? projectionSettingsItem : nil[\s\S]*?frameRateControl\.setEnabled\(enabled, forSegmentAt: highRateIndex\)/);
-assert.match(zeehoOutput, /H264Encoder\(width: outputSize\.width, height: outputSize\.height/);
+assert.ok(phaseFiles(target,'PBXSourcesBuildPhase').includes('SystemSurfacesBridge.swift'));
+const composeView = read(ios+'ZeehoCouiApp/ComposeView.swift');
+assert.match(composeView,/MainViewControllerKt\.MainViewController\(delegate: IosSystemSurfaces\.shared\)/);
+assert.doesNotMatch(composeView,/CarPlayHostController|IosCarPlayDelegate|CarPlayPresenter/);
+const mainController = read(source+'iosMain/kotlin/io/github/lswlc33/zeehocoui/MainViewController.kt');
+assert.match(mainController,/captureManual\s*=\s*true/);
+assert.match(mainController,/carWithin\s*=\s*true/);
+assert.doesNotMatch(mainController,/IosCarPlayDelegate|openCarPlay|carPlayAction/);
+assert.doesNotMatch(read(ios+'Configuration/Base.xcconfig'),/SWIFT_OBJC_BRIDGING_HEADER|CarPlay\/Bridging-Header/);
+const appEntitlementsForNetwork = plist(read(ios+'Entitlements/App.entitlements'));
+assert.equal(appEntitlementsForNetwork['com.apple.developer.networking.HotspotConfiguration'],true);
+assert.doesNotMatch(read(ios+'ZeehoCouiApp/TaskShortcuts.swift'),/StartCarPlayIntent|StopCarPlayIntent|CarPlay/);
+assert.doesNotMatch(read(ios+'ZeehoCouiApp/Info.plist'),/<key>(NSBonjourServices|NSLocalNetworkUsageDescription|NSCameraUsageDescription|NSMicrophoneUsageDescription|NSSpeechRecognitionUsageDescription)<\/key>/);
 const privacy=plist(read(ios+'ZeehoCouiApp/PrivacyInfo.xcprivacy'));
 assert.equal(privacy.NSPrivacyTracking,false); assert.deepEqual(privacy.NSPrivacyTrackingDomains,[]);
 assert.deepEqual(privacy.NSPrivacyAccessedAPITypes,[{NSPrivacyAccessedAPIType:'NSPrivacyAccessedAPICategoryUserDefaults',NSPrivacyAccessedAPITypeReasons:['1C8F.1','CA92.1']}]);
@@ -253,7 +240,7 @@ for(const name of ['Debug','Release']) {
   assert.equal(host.CODE_SIGN_ENTITLEMENTS,'Entitlements/App.entitlements'); assert.equal(ext.CODE_SIGN_ENTITLEMENTS,'Entitlements/Widgets.entitlements');
   assert.equal(ext.APPLICATION_EXTENSION_API_ONLY,'YES'); assert.equal(module.MACH_O_TYPE,'staticlib'); assert.equal(module.DEFINES_MODULE,'YES');
   assert.equal(ext.ENABLE_APP_INTENTS_METADATA_GENERATION,'YES'); assert.ok(ext.OTHER_LDFLAGS.includes('-weak_framework AppIntents')); assert.ok(ext.OTHER_LDFLAGS.includes('-weak_framework ActivityKit'));
-  assert.equal(host.SWIFT_OBJC_BRIDGING_HEADER,'CarPlay/Bridging-Header.h');
+  assert.equal(host.SWIFT_OBJC_BRIDGING_HEADER,undefined);
   assert.equal(host.ARCHS,'arm64'); assert.equal(ext.ARCHS,'arm64'); assert.equal(module.ARCHS,'arm64');
   assert.equal(host.MARKETING_VERSION,ext.MARKETING_VERSION); assert.equal(host.CURRENT_PROJECT_VERSION,ext.CURRENT_PROJECT_VERSION);
 }

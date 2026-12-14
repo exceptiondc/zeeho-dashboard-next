@@ -36,6 +36,8 @@ public data class SystemSurfacesState(
     val busy: Boolean = false, val errorCode: String = "", val statusCode: String = "",
     val keepAliveMode: String = "off",
     val keepAliveActive: Boolean = false,
+    val keepAliveStatus: String = "off",
+    val keepAliveError: String = "",
     val locationAuth: String = "notDetermined",
     val liveActivityAuthorized: Boolean = true,
     val liveActivityOutcome: String = "",
@@ -128,6 +130,8 @@ public class SystemSurfacesController(
         val runtime = reply["runtime"] as? JsonObject
         val keepAlive = (runtime?.text("keepAliveMode") ?: c.text("keepAliveMode")).takeIf { it in keepAliveModes } ?: state.value.keepAliveMode
         val keepAliveActive = runtime?.flag("keepAliveActive", state.value.keepAliveActive) ?: state.value.keepAliveActive
+        val keepAliveStatus = (runtime?.text("keepAliveStatus") ?: state.value.keepAliveStatus).takeIf { it in keepAliveStatuses } ?: state.value.keepAliveStatus
+        val keepAliveError = runtime?.text("keepAliveError") ?: state.value.keepAliveError
         val locationAuth = runtime?.text("locationAuth")?.takeIf { it.isNotBlank() } ?: state.value.locationAuth
         val liveAuthorized = runtime?.flag("liveActivityAuthorized", state.value.liveActivityAuthorized) ?: state.value.liveActivityAuthorized
         val liveOutcome = runtime?.text("liveActivityOutcome") ?: state.value.liveActivityOutcome
@@ -138,7 +142,8 @@ public class SystemSurfacesController(
             stats=stats,statsHidden=settings.flag("statsHidden"),mediumStats=mediumStats,chargingStats=chargingStats,
             mediumChargingStats=mediumChargingStats,
             compactLeading=compactLeading,compactTrailing=compactTrailing,
-            keepAliveMode=keepAlive,keepAliveActive=keepAliveActive,locationAuth=locationAuth,
+            keepAliveMode=keepAlive,keepAliveActive=keepAliveActive,keepAliveStatus=keepAliveStatus,
+            keepAliveError=keepAliveError,locationAuth=locationAuth,
             liveActivityAuthorized=liveAuthorized,liveActivityOutcome=liveOutcome,appGroupAvailable=appGroupOk)
     }
     private suspend fun bootstrap(f: Frame?) {
@@ -351,11 +356,19 @@ public class SystemSurfacesController(
             val id=json.text("id")
             val created=(json["createdAt"] as? JsonPrimitive)?.longOrNull ?: return null
             if (action=="background_refresh") {
-                if (id.isBlank() || consumed.contains(id)) return null
+                val f = frame() ?: return null
+                val expectedOwner = owner(f)
+                val epoch = json.text("epoch")
+                val expires=(json["expiresAt"] as? JsonPrimitive)?.longOrNull ?: return null
+                val now=appPlatform.nowMillis()
+                if (identity != f || json.text("ownerID") != ownerID(f) || epoch != expectedOwner.text("scopeID") ||
+                    id.isBlank() || id.length>128 || consumed.contains(id) || created>now+30_000 ||
+                    created<now-120_000 || expires<=now || expires>created+120_000) return null
                 if (consumed.size>=256) consumed.clear()
                 consumed+=id
-                if (frame()!=null) refresh()
-                return PendingSurfaceAction(id,action,"",created)
+                val result=refresh()
+                if (identity != f || !current(f) || !result.ok) return null
+                return PendingSurfaceAction(id,action,ownerID(f),created)
             }
             if (!state.value.enabled) return null
             val f=frame() ?: return null
@@ -378,6 +391,7 @@ public class SystemSurfacesController(
     public companion object {
         private val surfaceSources = listOf("vehicle_home", "battery_info", "ride_home", "vehicle_set_info", "integral_total", "user_info")
         public val keepAliveModes: Set<String> = setOf("off", "charging", "always")
+        public val keepAliveStatuses: Set<String> = setOf("off", "permission_required", "waiting_for_charge", "running", "system_error")
         public val statFields: Set<String> = setOf("today","last","duration","total","soc","range","voltage","current","power","chargeState","fullAt","charged","tireFront","tireRear","tirePair","tireTempFront","tireTempRear","integral","unread")
         /** 紧凑态只放纯数值指标（不带单位/状态文案）。 */
         public val compactFields: Set<String> = statFields - setOf("chargeState","fullAt","charged","tirePair")

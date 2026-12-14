@@ -23,6 +23,24 @@ class RideReplayParityTest {
     }
 
     @Test
+    fun routeEndpointSelectionKeepsValidStartAndEnd() {
+        val start = HistoryMapPoint(31.0, 121.0)
+        val middle = HistoryMapPoint(31.05, 121.05)
+        val end = HistoryMapPoint(31.1, 121.1)
+        val invalid = HistoryMapPoint(Double.NaN, 181.0)
+
+        assertEquals(listOf(start, end), rideTrackEndpoints(listOf(invalid, start, middle, end, invalid)))
+    }
+
+    @Test
+    fun coincidentRouteEndpointsAreReturnedOnce() {
+        val point = HistoryMapPoint(31.0, 121.0)
+
+        assertEquals(listOf(point), rideTrackEndpoints(listOf(point, point)))
+        assertEquals(listOf(point), rideTrackEndpoints(listOf(point)))
+    }
+
+    @Test
     fun elapsedLabelStaysWholeMinuteSecondClock() {
         assertEquals("00:00", trackElapsed(0L))
         assertEquals("01:05", trackElapsed(65_000L))

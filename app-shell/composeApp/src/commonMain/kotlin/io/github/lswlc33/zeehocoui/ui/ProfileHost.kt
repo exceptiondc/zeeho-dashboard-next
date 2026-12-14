@@ -17,8 +17,13 @@ import io.github.lswlc33.zeehocoui.ui.home.HomeDashboardPreviewNotice
 import androidx.compose.ui.graphics.ImageBitmap
 
 /** Optional native image acquisition; shared social UI owns identity and presentation. */
-public interface ProfileSocialAvatarHost {
+public interface ProfileSocialImageHost {
+    suspend fun loadProfileSocialImage(url: String): ImageBitmap?
+}
+
+public interface ProfileSocialAvatarHost : ProfileSocialImageHost {
     suspend fun loadProfileSocialAvatar(url: String): ImageBitmap?
+    override suspend fun loadProfileSocialImage(url: String): ImageBitmap? = loadProfileSocialAvatar(url)
 }
 
 /** Complete Android profile hierarchy for a host that only owns state and navigation. */

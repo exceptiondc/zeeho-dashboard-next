@@ -131,12 +131,15 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
         else -> stringResource(Res.string.widget_status_live_ready)
     }
 
-    val keepAliveStatusText = when {
-        state.keepAliveMode == "off" -> stringResource(Res.string.widget_keepalive_off)
-        state.locationAuth == "denied" -> stringResource(Res.string.widget_keepalive_need_perm)
-        state.keepAliveActive -> stringResource(Res.string.widget_keepalive_running)
-        state.keepAliveMode == "charging" -> stringResource(Res.string.widget_keepalive_waiting_charge)
-        else -> stringResource(Res.string.widget_keepalive_need_perm)
+    val keepAliveStatusText = when (state.keepAliveStatus) {
+        "off" -> stringResource(Res.string.widget_keepalive_off)
+        "permission_required" -> stringResource(Res.string.widget_keepalive_need_perm)
+        "waiting_for_charge" -> stringResource(Res.string.widget_keepalive_waiting_charge)
+        "running" -> if (state.keepAliveActive) stringResource(Res.string.widget_keepalive_running)
+            else stringResource(Res.string.widget_keepalive_need_perm)
+        "system_error" -> stringResource(Res.string.widget_error)
+        else -> if (state.keepAliveMode == "charging") stringResource(Res.string.widget_keepalive_waiting_charge)
+            else stringResource(Res.string.widget_keepalive_need_perm)
     }
 
     val locationAuthLabel = when (state.locationAuth) {

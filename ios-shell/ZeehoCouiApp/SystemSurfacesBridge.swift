@@ -199,14 +199,17 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
     /// Also delivers internal background keep-alive refresh ticks to keep charging records & Live Activities fresh.
     func pollAction() -> String? {
         lock.lock(); defer { lock.unlock() }
-        if IosLocationKeepAliveManager.shared.consumePendingRefreshTick() {
-            let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        if let pending = IosLocationKeepAliveManager.shared.consumePendingRefreshTick(),
+           let owner = try? SystemSnapshotStore.currentOwner(),
+           pending.ownerID == owner.ownerIdentifierString {
+            // Each queued timer tick receives UUID().uuidString before it reaches this poll boundary.
             let tick: [String: Any] = [
-                "id": "keepalive-(nowMs)",
+                "id": pending.id,
                 "action": "background_refresh",
-                "ownerID": "",
-                "createdAt": nowMs,
-                "expiresAt": nowMs + 60_000,
+                "ownerID": pending.ownerID,
+                "epoch": pending.epoch,
+                "createdAt": pending.createdAt,
+                "expiresAt": pending.expiresAt,
                 "requiresConfirmation": false,
             ]
             if let data = try? JSONSerialization.data(withJSONObject: tick) {
@@ -258,6 +261,8 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
             "liveActivityOutcome": CouiLiveActivityStatusStore.shared.latestOutcome,
             "keepAliveMode": IosLocationKeepAliveManager.shared.mode.rawValue,
             "keepAliveActive": IosLocationKeepAliveManager.shared.isActive,
+            "keepAliveStatus": IosLocationKeepAliveManager.shared.runtimeStatus,
+            "keepAliveError": IosLocationKeepAliveManager.shared.runtimeError,
             "locationAuth": IosLocationKeepAliveManager.shared.locationAuthString,
             "appGroupAvailable": SystemSnapshotStore.isAvailable(),
         ]
@@ -315,11 +320,20 @@ private enum IosKeepAliveMode: String {
     case always
 }
 
+/// A timer tick is an opaque, owner-bound one-shot event. It never carries a location.
+fileprivate struct IosKeepAliveTick {
+    let id: String
+    let ownerID: String
+    let epoch: String
+    let createdAt: Int64
+    let expiresAt: Int64
+}
+
 /// Low-power CoreLocation background keep-alive for iOS.
 /// Uses 3km coarse accuracy + CLLocationDistanceMax so GPS radio stays off while keeping
 /// the process eligible to poll charging state, record battery ledger samples, and update
 /// Live Activities & Widgets. Automatically stops when charging finishes in `.charging` mode.
-private final class IosLocationKeepAliveManager: NSObject, CLLocationManagerDelegate {
+fileprivate final class IosLocationKeepAliveManager: NSObject, CLLocationManagerDelegate {
     static let shared = IosLocationKeepAliveManager()
 
     private let modeKey = "zeehocoui.ios.keepalive.mode.v1"
@@ -329,7 +343,12 @@ private final class IosLocationKeepAliveManager: NSObject, CLLocationManagerDele
     private var currentMode: IosKeepAliveMode
     private var lastCharging = false
     private var activeFlag = false
-    private var pendingRefreshTick = false
+    private var pendingRefreshTicks: [IosKeepAliveTick] = []
+    private let maxPendingRefreshTicks = 8
+    private var refreshIntervalSeconds: Int?
+    private var permissionUpgradeRequested = false
+    private var runtimeStatusValue = "off"
+    private var runtimeErrorValue = ""
 
     private override init() {
         let saved = UserDefaults.standard.string(forKey: modeKey) ?? IosKeepAliveMode.off.rawValue
@@ -345,6 +364,16 @@ private final class IosLocationKeepAliveManager: NSObject, CLLocationManagerDele
     var isActive: Bool {
         lock.lock(); defer { lock.unlock() }
         return activeFlag
+    }
+
+    var runtimeStatus: String {
+        lock.lock(); defer { lock.unlock() }
+        return runtimeStatusValue
+    }
+
+    var runtimeError: String {
+        lock.lock(); defer { lock.unlock() }
+        return runtimeErrorValue
     }
 
     var locationAuthString: String {
@@ -366,11 +395,17 @@ private final class IosLocationKeepAliveManager: NSObject, CLLocationManagerDele
         lock.lock()
         currentMode = newMode
         if let charging { lastCharging = charging }
+        if requestPermission { permissionUpgradeRequested = true }
+        if newMode == .off {
+            permissionUpgradeRequested = false
+            pendingRefreshTicks.removeAll(keepingCapacity: true)
+            runtimeStatusValue = "off"
+            runtimeErrorValue = ""
+        }
         UserDefaults.standard.set(newMode.rawValue, forKey: modeKey)
         lock.unlock()
-        DispatchQueue.main.async { [weak self] in
-            self?.reconcileOnMain(requestPermission: requestPermission)
-        }
+        let reconcile = { [weak self] in self?.reconcileOnMain(requestPermission: requestPermission) }
+        if Thread.isMainThread { reconcile() } else { DispatchQueue.main.async(execute: reconcile) }
     }
 
     func updateChargingState(_ charging: Bool) {
@@ -385,11 +420,36 @@ private final class IosLocationKeepAliveManager: NSObject, CLLocationManagerDele
         }
     }
 
-    func consumePendingRefreshTick() -> Bool {
+    private func enqueueRefreshTick() {
+        lock.lock()
+        let eligible = activeFlag
+        lock.unlock()
+        guard eligible, let owner = try? SystemSnapshotStore.currentOwner() else { return }
+        let createdAt = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let tick = IosKeepAliveTick(
+            id: "keepalive-\(UUID().uuidString)",
+            ownerID: owner.ownerIdentifierString,
+            epoch: owner.scopeID,
+            createdAt: createdAt,
+            expiresAt: createdAt + 60_000
+        )
+        lock.lock()
+        defer { lock.unlock() }
+        guard activeFlag else { return }
+        if pendingRefreshTicks.count >= maxPendingRefreshTicks {
+            pendingRefreshTicks.removeFirst()
+        }
+        pendingRefreshTicks.append(tick)
+    }
+
+    fileprivate func consumePendingRefreshTick() -> IosKeepAliveTick? {
         lock.lock(); defer { lock.unlock() }
-        guard pendingRefreshTick else { return false }
-        pendingRefreshTick = false
-        return true
+        let now = Int64(Date().timeIntervalSince1970 * 1000.0)
+        while let first = pendingRefreshTicks.first, first.expiresAt <= now {
+            pendingRefreshTicks.removeFirst()
+        }
+        guard !pendingRefreshTicks.isEmpty else { return nil }
+        return pendingRefreshTicks.removeFirst()
     }
 
     private func ensureManagerOnMain() -> CLLocationManager {
@@ -422,30 +482,38 @@ private final class IosLocationKeepAliveManager: NSObject, CLLocationManagerDele
         }
 
         if mode == .off {
-            stopOnMain()
+            stopOnMain(status: "off")
             return
         }
 
         let mgr = ensureManagerOnMain()
         let status = mgr.authorizationStatus
-        if requestPermission {
+        if requestPermission { permissionUpgradeRequested = true }
+        let shouldRequestUpgrade: Bool = {
+            lock.lock(); defer { lock.unlock() }
+            return permissionUpgradeRequested
+        }()
+        if shouldRequestUpgrade {
             switch status {
             case .notDetermined:
                 mgr.requestWhenInUseAuthorization()
             case .authorizedWhenInUse:
                 mgr.requestAlwaysAuthorization()
-            default:
+            case .authorizedAlways, .denied, .restricted:
+                break
+            @unknown default:
                 break
             }
         }
 
         guard shouldRun else {
-            stopOnMain()
+            stopOnMain(status: "waiting_for_charge")
             return
         }
 
-        guard status == .authorizedAlways || status == .authorizedWhenInUse else {
-            stopOnMain()
+        // While-Using authorization cannot keep the app eligible in the background.
+        guard status == .authorizedAlways else {
+            stopOnMain(status: "permission_required")
             return
         }
 
@@ -455,48 +523,73 @@ private final class IosLocationKeepAliveManager: NSObject, CLLocationManagerDele
     private func startOnMain(mgr: CLLocationManager, intervalSeconds: Int) {
         mgr.allowsBackgroundLocationUpdates = true
         mgr.pausesLocationUpdatesAutomatically = false
-        mgr.startUpdatingLocation()
         lock.lock()
+        let alreadyActive = activeFlag
+        let timerNeedsRestart = !alreadyActive || refreshIntervalSeconds != intervalSeconds || refreshTimer == nil
+        if !timerNeedsRestart {
+            lock.unlock()
+            return
+        }
         activeFlag = true
+        runtimeStatusValue = "running"
+        runtimeErrorValue = ""
         refreshTimer?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
         timer.schedule(deadline: .now() + .seconds(intervalSeconds), repeating: .seconds(intervalSeconds))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            self.lock.lock()
-            let stillActive = self.activeFlag
-            if stillActive { self.pendingRefreshTick = true }
-            self.lock.unlock()
+            self.enqueueRefreshTick()
         }
         refreshTimer = timer
+        refreshIntervalSeconds = intervalSeconds
         lock.unlock()
+        if !alreadyActive { mgr.startUpdatingLocation() }
         timer.resume()
     }
 
-    private func stopOnMain() {
+    private func stopOnMain(status: String? = nil) {
         manager?.stopUpdatingLocation()
         lock.lock()
         activeFlag = false
-        pendingRefreshTick = false
+        pendingRefreshTicks.removeAll(keepingCapacity: true)
         refreshTimer?.cancel()
         refreshTimer = nil
+        refreshIntervalSeconds = nil
+        if let status {
+            runtimeStatusValue = status
+            if status != "system_error" { runtimeErrorValue = "" }
+        }
         lock.unlock()
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let mode = self.mode
-        if mode != .off && manager.authorizationStatus == .authorizedWhenInUse {
+        lock.lock()
+        let shouldUpgrade = permissionUpgradeRequested
+        let mode = currentMode
+        if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
+            permissionUpgradeRequested = false
+        }
+        lock.unlock()
+        if mode != .off && shouldUpgrade && manager.authorizationStatus == .authorizedWhenInUse {
             manager.requestAlwaysAuthorization()
         }
         reconcileOnMain(requestPermission: false)
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        // Location callback keeps the background runtime alive; we never store or transmit device coordinates.
+        // Location callback keeps the background runtime alive; coordinates are intentionally discarded.
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        // Ignore transient coarse location errors; keep-alive remains governed by authorization and mode.
+        manager.stopUpdatingLocation()
+        lock.lock()
+        activeFlag = false
+        pendingRefreshTicks.removeAll(keepingCapacity: true)
+        refreshTimer?.cancel()
+        refreshTimer = nil
+        runtimeStatusValue = "system_error"
+        runtimeErrorValue = String(describing: type(of: error))
+        lock.unlock()
     }
 }
 

@@ -38,7 +38,7 @@ struct RunDailyTasksIntent: AppIntent {
 /// 应用内唯一的 `AppShortcutsProvider`。
 /// iOS 每个 App 只允许一个 provider（多个会报
 /// "Only 1 'AppIntents.AppShortcutsProvider' conformance is allowed per app"），
-/// 因此今日任务与 CarPlay 启停的快捷指令都登记在这里，CarPlay 那一侧只保留 Intent 定义。
+/// 车机互联只能由应用内三阶段页面发起；快捷指令只保留今日任务。
 @available(iOS 16.0, *)
 struct CouiAppShortcuts: AppShortcutsProvider {
     // appShortcuts 使用 AppShortcutsBuilder 结果构建器：每行一个 AppShortcut 表达式，
@@ -54,7 +54,5 @@ struct CouiAppShortcuts: AppShortcutsProvider {
             shortTitle: "今日任务",
             systemImageName: "checkmark.circle"
         )
-        AppShortcut(intent: StartCarPlayIntent(), phrases: ["用 \(.applicationName) 启动 CarPlay"])
-        AppShortcut(intent: StopCarPlayIntent(), phrases: ["用 \(.applicationName) 停止 CarPlay"])
     }
 }

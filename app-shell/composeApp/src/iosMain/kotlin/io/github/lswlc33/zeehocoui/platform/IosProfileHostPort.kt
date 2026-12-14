@@ -116,6 +116,8 @@ public class IosProfileHostPort(
         }
     }
 
+    override suspend fun loadProfileSocialImage(url: String): ImageBitmap? = loadProfileSocialAvatar(url)
+
     private val currentVersion: String
         get() = metadata?.let { "${it.versionName} (${it.versionCode})" }.orEmpty()
 

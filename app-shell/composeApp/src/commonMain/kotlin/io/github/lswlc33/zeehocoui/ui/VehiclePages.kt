@@ -87,7 +87,6 @@ internal fun HistoryPage(repository: AppRepository, state: AppState, onBack: () 
 
 @Composable
 internal fun SettingsPage(repository: AppRepository, state: AppState, onBack: (() -> Unit)?, onCapabilities: () -> Unit, onWidgets: (() -> Unit)? = null,
-    openCarPlay: ((Boolean, Map<String, String>) -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {},
     onVehicles: (() -> Unit)? = null,
     onAppearance: (() -> Unit)? = null,

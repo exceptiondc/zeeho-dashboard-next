@@ -3,6 +3,7 @@ package io.github.lswlc33.zeehocoui.data
 import io.github.lswlc33.zeehocoui.vehicle.settings.*
 import io.github.lswlc33.zeehocoui.ui.home.homeRideMonthResponseKey
 import io.github.lswlc33.zeehocoui.ui.home.homeRideRequiredMonths
+import io.github.lswlc33.zeehocoui.profile.profileNicknameFromResponses
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -777,6 +778,22 @@ public class AppRepository(
                     mutableState.value = before.copy(responses = before.responses + (key to accepted))
                 }
             } }.joinAll()
+        }
+        // Publish a verified nickname only after every profile request has joined. Updating an
+        // AppAccount changes the value compared by currentLocked; doing it per reply would make
+        // sibling responses look stale. This final atomic commit still requires the captured
+        // account object, account epoch and profile sequence to be current.
+        mutex.withLock {
+            guard(); currentCoroutineContext().ensureActive()
+            val before = state.value
+            val captured = frame.account ?: return@withLock
+            val nickname = profileNicknameFromResponses(before)
+            if (nickname.isBlank()) return@withLock
+            val accounts = before.accounts.map { saved ->
+                if (saved.id == captured.id && saved.userid == captured.userid && saved.token == captured.token &&
+                    saved.confirmedName != nickname) saved.copy(confirmedName = nickname) else saved
+            }
+            if (accounts != before.accounts) commitLocked(before.copy(accounts = accounts))
         }
     }
 

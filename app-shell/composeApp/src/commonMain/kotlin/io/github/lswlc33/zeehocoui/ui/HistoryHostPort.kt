@@ -45,6 +45,7 @@ internal fun historyBatterySpec(voltage: String, ampHours: String, series: Strin
     return HistoryBatterySpec(v, a, cells, dual).takeIf { it.valid }
 }
 
+/** Shared map values use the service GCJ-02 basis; iOS converts them to WGS-84 only at the MapKit boundary. */
 data class HistoryMapPoint(val latitude: Double, val longitude: Double, val gapBefore: Boolean = false, val speedKmh: Double? = null)
 enum class HistoryMapMode { Vehicle, Me, Both }
 enum class HistoryMapLocationError { Permission, NoService, Timeout, Unsupported, Other }

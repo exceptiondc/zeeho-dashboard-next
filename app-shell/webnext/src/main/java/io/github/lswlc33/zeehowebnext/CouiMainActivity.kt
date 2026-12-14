@@ -103,7 +103,7 @@ class CouiMainActivity : ComponentActivity() {
                     repository = runtime.repository,
                     files = runtime.files,
                     iosDiagnosticsEnabled = false,
-                    capabilities = AppHostCapabilities(androidSystem = true, widgets = true, androidProjection = true),
+                    capabilities = AppHostCapabilities(androidSystem = true, widgets = true, androidProjection = true, carWithin = true),
                     onDarkChanged = ::systemBars,
                     onActiveRouteChanged = { foregroundRoute = it.substringBefore('/').substringBefore('?') },
                     hostRequest = pendingHost,

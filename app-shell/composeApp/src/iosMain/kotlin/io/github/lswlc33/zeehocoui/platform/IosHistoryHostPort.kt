@@ -446,6 +446,7 @@ public class IosHistoryHostPort(
 
 private class IosMapHolder {
     private var mapDelegate: IosMapViewDelegate? = null
+    private var attachedMapView: MKMapView? = null
     private var locationManager: CLLocationManager? = null
     private var locationDelegate: IosLocationDelegate? = null
     private var lastCarCoord: Pair<Double, Double>? = null
@@ -457,8 +458,13 @@ private class IosMapHolder {
     private var hasPositionedCamera: Boolean = false
     private var carAnnotation: MKPointAnnotation? = null
     private var playheadAnnotation: MKPointAnnotation? = null
+    private var startAnnotation: MKPointAnnotation? = null
+    private var endAnnotation: MKPointAnnotation? = null
     private var lastTrackBounds: CValue<MKMapRect>? = null
+    private var lastTrackRegion: CValue<MKCoordinateRegion>? = null
+    private var lastTrackUsesRegion: Boolean = false
     private var lastPlayheadWgs: Pair<Double, Double>? = null
+    private var lastFollowPlayhead: Boolean = false
     private var activeDirections: MKDirections? = null
     private var walkingRouteOverlay: MKPolyline? = null
     private var lastWalkingRouteKey: String = ""
@@ -471,12 +477,14 @@ private class IosMapHolder {
         // 透明底 + 非不透明：避免未及时加载瓦片时整块渲染成黑色。
         mapView.opaque = false
         mapView.backgroundColor = UIColor.clearColor
+        attachedMapView = mapView
         val delegate = IosMapViewDelegate()
         mapDelegate = delegate
         mapView.delegate = delegate
         mapView.showsCompass = request.interactive
         mapView.showsScale = request.interactive
         mapView.showsBuildings = true
+        mapView.showsPointsOfInterest = true
         mapView.pointOfInterestFilter = MKPointOfInterestFilter(
             includingCategories = listOf(
                 MKPointOfInterestCategoryParking,
@@ -491,9 +499,18 @@ private class IosMapHolder {
     }
 
     private fun reapplyPendingViewport(mapView: MKMapView) {
+        val region = lastTrackRegion
+        if (lastTrackUsesRegion && region != null) {
+            mapView.setRegion(region, animated = false)
+            return
+        }
         val bounds = lastTrackBounds
         if (bounds != null) {
             mapView.setVisibleMapRect(bounds, edgePadding = UIEdgeInsetsMake(32.0, 32.0, 32.0, 32.0), animated = false)
+            return
+        }
+        if (region != null) {
+            mapView.setRegion(region, animated = false)
             return
         }
         val car = lastCarCoord
@@ -522,15 +539,23 @@ private class IosMapHolder {
         val lon = request.longitude?.takeIf { it.isFinite() && it in -180.0..180.0 }
         val carWgs = if (lat != null && lon != null) gcj02ToWgs84(lat, lon) else null
         if (carWgs != lastCarCoord) {
-            carAnnotation?.let { mapView.removeAnnotation(it) }
-            carAnnotation = if (carWgs != null) {
-                MKPointAnnotation().apply {
-                    setCoordinate(CLLocationCoordinate2DMake(carWgs.first, carWgs.second))
-                    setTitle("车辆位置")
-                    mapView.addAnnotation(this)
-                }
-            } else null
             val positionChanged = lastCarCoord != null
+            if (carWgs == null) {
+                carAnnotation?.let { mapView.removeAnnotation(it) }
+                carAnnotation = null
+            } else {
+                val coordinate = CLLocationCoordinate2DMake(carWgs.first, carWgs.second)
+                val existing = carAnnotation
+                if (existing == null) {
+                    carAnnotation = MKPointAnnotation().apply {
+                        setCoordinate(coordinate)
+                        setTitle("车辆位置")
+                        mapView.addAnnotation(this)
+                    }
+                } else {
+                    existing.setCoordinate(coordinate)
+                }
+            }
             lastCarCoord = carWgs
             if (carWgs != null && (!hasPositionedCamera || !request.preserveViewportOnPositionUpdate || !positionChanged)) {
                 centerOn(mapView, carWgs.first, carWgs.second, request.zoom)
@@ -543,16 +568,72 @@ private class IosMapHolder {
         if (request.track !== lastTrack) {
             lastTrack = request.track
             mapView.removeOverlays(mapView.overlays)
+            activeDirections?.cancel()
+            activeDirections = null
             walkingRouteOverlay = null
             lastWalkingRouteKey = ""
             mapDelegate?.clearSpeedProfiles()
             lastTrackBounds = null
-            if (request.track.isNotEmpty()) {
+            lastTrackRegion = null
+            lastTrackUsesRegion = false
+            lastPlayhead = null
+            lastPlayheadWgs = null
+            lastFollowPlayhead = false
+            val validTrack = request.track.filter(::isValidTrackPoint)
+            val endpoints = rideTrackEndpoints(validTrack)
+            val wgsTrack = validTrack.map { gcj02ToWgs84(it.latitude, it.longitude) }
+            if (endpoints.isEmpty()) {
+                startAnnotation?.let { mapView.removeAnnotation(it) }
+                endAnnotation?.let { mapView.removeAnnotation(it) }
+                startAnnotation = null
+                endAnnotation = null
+            } else {
+                val (startLat, startLon) = gcj02ToWgs84(endpoints.first().latitude, endpoints.first().longitude)
+                startAnnotation = upsertTrackAnnotation(
+                    mapView = mapView,
+                    existing = startAnnotation,
+                    latitude = startLat,
+                    longitude = startLon,
+                    title = "轨迹起点",
+                )
+                val end = endpoints.getOrNull(1)
+                if (end != null) {
+                    val (endLat, endLon) = gcj02ToWgs84(end.latitude, end.longitude)
+                    endAnnotation = upsertTrackAnnotation(
+                        mapView = mapView,
+                        existing = endAnnotation,
+                        latitude = endLat,
+                        longitude = endLon,
+                        title = "轨迹终点",
+                    )
+                } else {
+                    endAnnotation?.let { mapView.removeAnnotation(it) }
+                    endAnnotation = null
+                }
+            }
+            if (validTrack.isNotEmpty()) {
+                val minLat = wgsTrack.minOf { it.first }
+                val maxLat = wgsTrack.maxOf { it.first }
+                val minLon = wgsTrack.minOf { it.second }
+                val maxLon = wgsTrack.maxOf { it.second }
+                lastTrackRegion = MKCoordinateRegionMake(
+                    CLLocationCoordinate2DMake((minLat + maxLat) / 2.0, (minLon + maxLon) / 2.0),
+                    MKCoordinateSpanMake(
+                        ((maxLat - minLat) * 1.6).coerceAtLeast(0.004),
+                        ((maxLon - minLon) * 1.6).coerceAtLeast(0.004),
+                    ),
+                )
                 val segments = mutableListOf<MutableList<Triple<Double, Double, Double?>>>()
+                var pendingGap = false
+                var validIndex = 0
                 for (pt in request.track) {
-                    if (!pt.latitude.isFinite() || !pt.longitude.isFinite()) continue
-                    if (segments.isEmpty() || pt.gapBefore) segments.add(mutableListOf())
-                    val (wLat, wLon) = gcj02ToWgs84(pt.latitude, pt.longitude)
+                    if (!isValidTrackPoint(pt)) {
+                        pendingGap = true
+                        continue
+                    }
+                    if (segments.isEmpty() || pendingGap || pt.gapBefore) segments.add(mutableListOf())
+                    pendingGap = false
+                    val (wLat, wLon) = wgsTrack[validIndex++]
                     segments.last().add(Triple(wLat, wLon, pt.speedKmh))
                 }
                 var boundingRect: CValue<MKMapRect>? = null
@@ -572,34 +653,40 @@ private class IosMapHolder {
                     }
                 }
                 lastTrackBounds = boundingRect
-                boundingRect?.let { rect ->
-                    mapView.setVisibleMapRect(rect, edgePadding = UIEdgeInsetsMake(32.0, 32.0, 32.0, 32.0), animated = false)
-                    hasPositionedCamera = true
+                lastTrackUsesRegion = segments.any { it.size < 2 } || minLat == maxLat || minLon == maxLon
+                if (lastTrackUsesRegion) {
+                    lastTrackRegion?.let { region ->
+                        mapView.setRegion(region, animated = false)
+                        hasPositionedCamera = true
+                    }
+                } else {
+                    boundingRect?.let { rect ->
+                        mapView.setVisibleMapRect(rect, edgePadding = UIEdgeInsetsMake(32.0, 32.0, 32.0, 32.0), animated = false)
+                        hasPositionedCamera = true
+                    } ?: lastTrackRegion?.let { region ->
+                        mapView.setRegion(region, animated = false)
+                        hasPositionedCamera = true
+                    }
                 }
             }
         }
 
         // 3. Playhead marker + 3D heading-follow camera
-        if (request.playhead != lastPlayhead) {
+        if (request.playhead != lastPlayhead || request.followPlayhead != lastFollowPlayhead) {
             lastPlayhead = request.playhead
             val ph = request.playhead
-            if (ph != null && ph.latitude.isFinite() && ph.longitude.isFinite()) {
+            if (ph != null && isValidTrackPoint(ph)) {
                 val (pLat, pLon) = gcj02ToWgs84(ph.latitude, ph.longitude)
                 val prev = lastPlayheadWgs
+                val moved = prev == null || prev.first != pLat || prev.second != pLon
                 lastPlayheadWgs = pLat to pLon
-                if (request.followPlayhead) {
-                    val heading = if (prev != null && (prev.first != pLat || prev.second != pLon)) {
-                        bearingDegrees(prev.first, prev.second, pLat, pLon)
-                    } else 0.0
-                    val distance = (900.0 * 2.0.pow(16.0 - request.zoom)).coerceIn(220.0, 12_000.0)
-                    val camera = MKMapCamera.cameraLookingAtCenterCoordinate(
-                        centerCoordinate = CLLocationCoordinate2DMake(pLat, pLon),
-                        fromDistance = distance,
-                        pitch = 45.0,
-                        heading = heading,
-                    )
-                    mapView.setCamera(camera, animated = true)
+                val shouldFollow = request.followPlayhead && (!lastFollowPlayhead || moved)
+                if (shouldFollow && shouldMoveFollowCenter(mapView, pLat, pLon)) {
+                    // Keep the user's fitted/zoomed span and recenter only after the playhead leaves
+                    // the inner viewport. This avoids restarting MapKit camera animation on every tick.
+                    followCenterKeepingZoom(mapView, pLat, pLon)
                 }
+                lastFollowPlayhead = request.followPlayhead
                 // One reusable pin: removing and re-adding it on every tick made MapKit rebuild the
                 // annotation view per frame, which is what turned replay into a stutter.
                 val existing = playheadAnnotation
@@ -609,13 +696,14 @@ private class IosMapHolder {
                         setTitle("回放位置")
                         mapView.addAnnotation(this)
                     }
-                } else {
+                } else if (moved) {
                     existing.setCoordinate(CLLocationCoordinate2DMake(pLat, pLon))
                 }
             } else {
                 playheadAnnotation?.let { mapView.removeAnnotation(it) }
                 playheadAnnotation = null
                 lastPlayheadWgs = null
+                lastFollowPlayhead = false
             }
         }
 
@@ -634,12 +722,50 @@ private class IosMapHolder {
             when (request.viewportAction) {
                 "recenter_vehicle" -> carWgs?.let { centerOn(mapView, it.first, it.second, request.zoom) }
                 "recenter_me" -> lastUserCoord?.let { centerOn(mapView, it.first, it.second, request.zoom) }
-                "fit" -> lastTrackBounds?.let { rect ->
-                    mapView.setVisibleMapRect(rect, edgePadding = UIEdgeInsetsMake(32.0, 32.0, 32.0, 32.0), animated = true)
+                "fit" -> {
+                    val region = lastTrackRegion
+                    if (lastTrackUsesRegion && region != null) mapView.setRegion(region, animated = true)
+                    else lastTrackBounds?.let { rect ->
+                        mapView.setVisibleMapRect(rect, edgePadding = UIEdgeInsetsMake(32.0, 32.0, 32.0, 32.0), animated = true)
+                    } ?: region?.let { mapView.setRegion(it, animated = true) }
                 }
                 "zoom_in" -> zoomBy(mapView, 0.5)
                 "zoom_out" -> zoomBy(mapView, 2.0)
             }
+        }
+    }
+
+    private fun isValidTrackPoint(point: HistoryMapPoint): Boolean =
+        point.latitude.isFinite() && point.latitude in -90.0..90.0 &&
+            point.longitude.isFinite() && point.longitude in -180.0..180.0
+
+    private fun upsertTrackAnnotation(
+        mapView: MKMapView,
+        existing: MKPointAnnotation?,
+        latitude: Double,
+        longitude: Double,
+        title: String,
+    ): MKPointAnnotation {
+        val annotation = existing ?: MKPointAnnotation()
+        annotation.setTitle(title)
+        annotation.setCoordinate(CLLocationCoordinate2DMake(latitude, longitude))
+        if (existing == null) mapView.addAnnotation(annotation)
+        return annotation
+    }
+
+    private fun shouldMoveFollowCenter(mapView: MKMapView, lat: Double, lon: Double): Boolean =
+        mapView.region.useContents {
+            var lonDelta = abs(center.longitude - lon)
+            if (lonDelta > 180.0) lonDelta = 360.0 - lonDelta
+            abs(center.latitude - lat) > max(span.latitudeDelta * 0.30, 1e-5) ||
+                lonDelta > max(span.longitudeDelta * 0.30, 1e-5)
+        }
+
+    private fun followCenterKeepingZoom(mapView: MKMapView, lat: Double, lon: Double) {
+        mapView.region.useContents {
+            val center = CLLocationCoordinate2DMake(lat, lon)
+            val currentSpan = MKCoordinateSpanMake(span.latitudeDelta, span.longitudeDelta)
+            mapView.setRegion(MKCoordinateRegionMake(center, currentSpan), animated = false)
         }
     }
 
@@ -692,6 +818,9 @@ private class IosMapHolder {
     }
 
     fun requestLocation(callback: (HistoryMapLocationState) -> Unit) {
+        // A new request invalidates the previous fix and route until CoreLocation confirms a fresh one.
+        attachedMapView?.let { clearWalkingDirections(it) }
+        lastUserCoord = null
         if (!CLLocationManager.locationServicesEnabled()) {
             callback(HistoryMapLocationState(error = HistoryMapLocationError.NoService))
             return
@@ -707,6 +836,8 @@ private class IosMapHolder {
                 callback(HistoryMapLocationState(point = HistoryMapPoint(gcjLat, gcjLon), locating = false, error = null))
             },
             onError = { err ->
+                attachedMapView?.let { clearWalkingDirections(it) }
+                lastUserCoord = null
                 callback(HistoryMapLocationState(locating = false, error = err))
             },
         )
@@ -728,6 +859,14 @@ private class IosMapHolder {
         }
     }
 
+    private fun clearWalkingDirections(mapView: MKMapView) {
+        activeDirections?.cancel()
+        activeDirections = null
+        walkingRouteOverlay?.let { mapView.removeOverlay(it) }
+        walkingRouteOverlay = null
+        lastWalkingRouteKey = ""
+    }
+
     private fun updateWalkingDirections(
         mapView: MKMapView,
         mode: HistoryMapMode?,
@@ -735,18 +874,15 @@ private class IosMapHolder {
         userWgs: Pair<Double, Double>?,
     ) {
         if (mode != HistoryMapMode.Both || carWgs == null || userWgs == null) {
-            activeDirections?.cancel()
-            activeDirections = null
-            walkingRouteOverlay?.let { mapView.removeOverlay(it) }
-            walkingRouteOverlay = null
-            lastWalkingRouteKey = ""
+            clearWalkingDirections(mapView)
             return
         }
-        val key = (userWgs.first * 1e4).toInt().toString() + "," + (userWgs.second * 1e4).toInt() + "->" + (carWgs.first * 1e4).toInt() + "," + (carWgs.second * 1e4).toInt()
+        val key = userWgs.first.toString() + "," + userWgs.second + "->" + carWgs.first + "," + carWgs.second
         if (key == lastWalkingRouteKey) return
+        clearWalkingDirections(mapView)
         lastWalkingRouteKey = key
-        activeDirections?.cancel()
         val req = MKDirectionsRequest().apply {
+            // MapKit consumes WGS-84: CoreLocation user is the source, GCJ-02 car is converted first.
             source = MKMapItem(placemark = MKPlacemark(coordinate = CLLocationCoordinate2DMake(userWgs.first, userWgs.second), addressDictionary = null))
             destination = MKMapItem(placemark = MKPlacemark(coordinate = CLLocationCoordinate2DMake(carWgs.first, carWgs.second), addressDictionary = null))
             transportType = MKDirectionsTransportTypeWalking
@@ -755,8 +891,13 @@ private class IosMapHolder {
         activeDirections = directions
         directions.calculateDirectionsWithCompletionHandler { response, _ ->
             if (activeDirections !== directions) return@calculateDirectionsWithCompletionHandler
-            val route = response?.routes?.firstOrNull() as? MKRoute ?: return@calculateDirectionsWithCompletionHandler
-            walkingRouteOverlay?.let { mapView.removeOverlay(it) }
+            activeDirections = null
+            val route = response?.routes?.firstOrNull() as? MKRoute
+            if (route == null) {
+                // A failed request must be retryable for the same coordinates.
+                clearWalkingDirections(mapView)
+                return@calculateDirectionsWithCompletionHandler
+            }
             val poly = route.polyline
             poly.setTitle("walking_route")
             walkingRouteOverlay = poly
@@ -776,6 +917,7 @@ private class IosMapHolder {
     fun dispose() {
         activeDirections?.cancel()
         activeDirections = null
+        attachedMapView = null
         locationManager?.stopUpdatingLocation()
         locationManager?.delegate = null
         locationManager = null
@@ -810,7 +952,10 @@ private object IosMapSnapshotRenderer {
         heightPt: Double,
         isDark: Boolean,
     ): ImageBitmap? {
-        val validTrack = request.track.filter { it.latitude.isFinite() && it.longitude.isFinite() }
+        val validTrack = request.track.filter {
+            it.latitude.isFinite() && it.latitude in -90.0..90.0 &&
+                it.longitude.isFinite() && it.longitude in -180.0..180.0
+        }
         val region: CValue<MKCoordinateRegion>
         val cacheKey: String
         if (validTrack.isNotEmpty()) {
@@ -916,6 +1061,41 @@ private class IosMapViewDelegate : NSObject(), MKMapViewDelegateProtocol {
         speedProfiles[polyline] = speeds
     }
 
+    override fun mapView(mapView: MKMapView, viewForAnnotation: MKAnnotationProtocol): MKAnnotationView? {
+        // Keep the user location annotation enabled while replacing every map pin
+        // with a small explicit image instead of MapKit's oversized default pin.
+        val style = if (viewForAnnotation is MKUserLocation) {
+            AnnotationStyle("user", "location.fill", UIColor.systemPurpleColor, 14.0, 14.0)
+        } else {
+            val title = viewForAnnotation.title ?: return null
+            when (title) {
+                "轨迹起点" -> AnnotationStyle("start", "flag.fill", UIColor.systemGreenColor, -14.0, -14.0)
+                "轨迹终点" -> AnnotationStyle("end", "flag.checkered", UIColor.systemRedColor, 14.0, -14.0)
+                "回放位置" -> AnnotationStyle("playhead", "play.fill", UIColor.systemBlueColor, 0.0, 16.0)
+                "车辆位置" -> AnnotationStyle("vehicle", "car.fill", UIColor.systemOrangeColor, -14.0, -14.0)
+                else -> return null
+            }
+        }
+        val reuseIdentifier = "zeeho-map-" + style.key
+        val view = mapView.dequeueReusableAnnotationViewWithIdentifier(reuseIdentifier)
+            ?: MKAnnotationView(annotation = viewForAnnotation, reuseIdentifier = reuseIdentifier)
+        view.annotation = viewForAnnotation
+        view.frame = CGRectMake(0.0, 0.0, 24.0, 24.0)
+        view.image = UIImage.systemImageNamed(style.symbol)
+        view.tintColor = style.tint
+        view.canShowCallout = false
+        view.centerOffset = CGPointMake(style.offsetX, style.offsetY)
+        return view
+    }
+
+    private data class AnnotationStyle(
+        val key: String,
+        val symbol: String,
+        val tint: UIColor,
+        val offsetX: Double,
+        val offsetY: Double,
+    )
+
     override fun mapView(mapView: MKMapView, rendererForOverlay: MKOverlayProtocol): MKOverlayRenderer {
         val polyline = rendererForOverlay as? MKPolyline
         if (polyline != null) {
@@ -968,10 +1148,16 @@ private class IosLocationDelegate(
     private val onError: (HistoryMapLocationError) -> Unit,
 ) : NSObject(), CLLocationManagerDelegateProtocol {
     override fun locationManager(manager: CLLocationManager, didUpdateLocations: List<*>) {
-        val loc = didUpdateLocations.lastOrNull() as? CLLocation ?: return
+        val loc = didUpdateLocations.lastOrNull() as? CLLocation
+        if (loc == null) {
+            onError(HistoryMapLocationError.Other)
+            return
+        }
         loc.coordinate.useContents {
-            if (latitude.isFinite() && longitude.isFinite()) {
+            if (latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0) {
                 onResult(latitude, longitude)
+            } else {
+                onError(HistoryMapLocationError.Other)
             }
         }
     }
@@ -979,6 +1165,7 @@ private class IosLocationDelegate(
     override fun locationManager(manager: CLLocationManager, didFailWithError: NSError) {
         val err = when (didFailWithError.code.toInt()) {
             kCLErrorDenied.toInt() -> HistoryMapLocationError.Permission
+            kCLErrorLocationUnknown.toInt() -> HistoryMapLocationError.Timeout
             else -> HistoryMapLocationError.Other
         }
         onError(err)
@@ -1017,21 +1204,31 @@ private fun transformLon(x: Double, y: Double): Double {
     return ret
 }
 
-private fun wgs84ToGcj02(lat: Double, lon: Double): Pair<Double, Double> {
-    if (outOfChina(lat, lon)) return lat to lon
-    var dLat = transformLat(lon - 105.0, lat - 35.0)
-    var dLon = transformLon(lon - 105.0, lat - 35.0)
-    val radLat = lat / 180.0 * PI
+private fun wgs84ToGcj02(wgsLat: Double, wgsLon: Double): Pair<Double, Double> {
+    if (outOfChina(wgsLat, wgsLon)) return wgsLat to wgsLon
+    var dLat = transformLat(wgsLon - 105.0, wgsLat - 35.0)
+    var dLon = transformLon(wgsLon - 105.0, wgsLat - 35.0)
+    val radLat = wgsLat / 180.0 * PI
     var magic = sin(radLat)
     magic = 1.0 - GCJ_EE * magic * magic
     val sqrtMagic = sqrt(magic)
     dLat = (dLat * 180.0) / ((GCJ_A * (1.0 - GCJ_EE)) / (magic * sqrtMagic) * PI)
     dLon = (dLon * 180.0) / (GCJ_A / sqrtMagic * cos(radLat) * PI)
-    return (lat + dLat) to (lon + dLon)
+    return (wgsLat + dLat) to (wgsLon + dLon)
 }
 
-private fun gcj02ToWgs84(lat: Double, lon: Double): Pair<Double, Double> {
-    if (outOfChina(lat, lon)) return lat to lon
-    val (gLat, gLon) = wgs84ToGcj02(lat, lon)
-    return (lat * 2.0 - gLat) to (lon * 2.0 - gLon)
+/** Service and history coordinates are GCJ-02; invert [wgs84ToGcj02] before passing them to MapKit. */
+private fun gcj02ToWgs84(gcjLat: Double, gcjLon: Double): Pair<Double, Double> {
+    if (outOfChina(gcjLat, gcjLon)) return gcjLat to gcjLon
+    var wgsLat = gcjLat
+    var wgsLon = gcjLon
+    repeat(5) {
+        val (mappedLat, mappedLon) = wgs84ToGcj02(wgsLat, wgsLon)
+        val latError = mappedLat - gcjLat
+        val lonError = mappedLon - gcjLon
+        wgsLat -= latError
+        wgsLon -= lonError
+        if (abs(latError) < 1e-7 && abs(lonError) < 1e-7) return wgsLat to wgsLon
+    }
+    return wgsLat to wgsLon
 }

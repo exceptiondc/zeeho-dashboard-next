@@ -215,14 +215,14 @@ private fun MallContent(route: String, session: MallSession, onBack: () -> Unit,
                                 item { BasicComponent(title = stringResource(Res.string.media_cmall_balance), summary = session.totalPoints ?: stringResource(Res.string.media_cmall_unknown), onClick = { push(MallScreen.Ledger) }) }
                                 item { ArrowPreference(title = stringResource(Res.string.media_cmall_cart), summary = session.cartCount?.let { stringResource(Res.string.media_cmall_cart_count, it) }, onClick = { push(MallScreen.Cart) }) }
                             } }
-                            if (session.products?.isEmpty() == true) item { MallEmpty(Res.string.media_cmall_no_products) }
+                            if (session.products?.isEmpty() == true) item("products_empty") { MallEmpty(Res.string.media_cmall_no_products) }
                             items(session.products.orEmpty().chunked(2), key = { "products_" + it.first().id }) { row ->
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     row.forEach { product -> MallProductTile(product, session, Modifier.weight(1f), !session.busy) { push(MallScreen.Detail, product.id) } }
                                     if (row.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
-                            if (session.products.orEmpty().size < session.productTotal) item { MallAction(Res.string.media_cmall_more, !session.busy, session::moreProducts) }
+                            if (session.products.orEmpty().size < session.productTotal) item("products_more") { MallAction(Res.string.media_cmall_more, !session.busy, session::moreProducts) }
                         }
                         MallScreen.Detail -> if (detail != null) {
                             item("product") { Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
@@ -236,7 +236,7 @@ private fun MallContent(route: String, session: MallSession, onBack: () -> Unit,
                         }
                         MallScreen.Cart -> {
                             val rows = session.cart
-                            if (rows?.isEmpty() == true) item { MallEmpty(Res.string.media_cmall_cart_empty) }
+                            if (rows?.isEmpty() == true) item("cart_empty") { MallEmpty(Res.string.media_cmall_cart_empty) }
                             if (!rows.isNullOrEmpty()) item("selection") { MallCard {
                                 item { CheckboxPreference(title = stringResource(Res.string.media_cmall_select_all), checked = rows.all { it.id in selectedCart },
                                     onCheckedChange = { selectedCart = if (it) rows.map { row -> row.id }.toSet() else emptySet() }, enabled = !session.busy) }
@@ -251,16 +251,16 @@ private fun MallContent(route: String, session: MallSession, onBack: () -> Unit,
                             } } }
                         }
                         MallScreen.Addresses -> {
-                            if (session.addresses?.isEmpty() == true) item { MallCard { item { BasicComponent(title = stringResource(Res.string.media_cmall_address_empty), summary = stringResource(Res.string.media_cmall_address_empty_hint)) } } }
+                            if (session.addresses?.isEmpty() == true) item("addresses_empty") { MallCard { item { BasicComponent(title = stringResource(Res.string.media_cmall_address_empty), summary = stringResource(Res.string.media_cmall_address_empty_hint)) } } }
                             items(session.addresses.orEmpty(), key = { "address_" + it.id }) { address -> MallCard { item {
                                 RadioButtonPreference(title = address.name + " · " + address.phone, summary = address.formatted + if (address.default) " · " + stringResource(Res.string.media_cmall_default) else "",
                                     selected = session.selectedAddress?.id == address.id, onClick = { session.selectAddress(address) }, radioButtonLocation = RadioButtonLocation.End, enabled = !session.busy)
                             } } }
                         }
                         MallScreen.MyOrders -> {
-                            if (session.orderList?.isEmpty() == true) item { MallEmpty(Res.string.media_cmall_order_empty) }
+                            if (session.orderList?.isEmpty() == true) item("orders_empty") { MallEmpty(Res.string.media_cmall_order_empty) }
                             items(session.orderList.orEmpty(), key = { "order_" + it.id }) { order -> MallOrderCard(order, session) { push(MallScreen.OrderDetail, order.id) } }
-                            if (session.orderMore) item { MallAction(Res.string.media_cmall_more, !session.busy) { session.orders(session.orderFilter, true) } }
+                            if (session.orderMore) item("orders_more") { MallAction(Res.string.media_cmall_more, !session.busy) { session.orders(session.orderFilter, true) } }
                         }
                         MallScreen.OrderDetail -> session.orderDetail?.takeIf { it.order.id == current.id }?.let { orderDetail -> mallOrderDetails(orderDetail, session) }
                         MallScreen.Checkout -> {
@@ -283,7 +283,7 @@ private fun MallContent(route: String, session: MallSession, onBack: () -> Unit,
                             item("balance") { MallCard { item { BasicComponent(title = stringResource(Res.string.media_cmall_balance), endActions = {
                                 Text(session.totalPoints ?: stringResource(Res.string.media_cmall_unknown), style = COUITheme.textStyles.headlineM)
                             }) } } }
-                            if (session.ledger?.isEmpty() == true) item { MallEmpty(Res.string.media_cmall_ledger_empty) }
+                            if (session.ledger?.isEmpty() == true) item("ledger_empty") { MallEmpty(Res.string.media_cmall_ledger_empty) }
                             items(session.ledger.orEmpty().size, key = { "ledger_" + it }) { index ->
                                 val row = session.ledger.orEmpty()[index]
                                 MallCard { item { BasicComponent(title = row.name, summary = row.date, endActions = {
@@ -292,7 +292,7 @@ private fun MallContent(route: String, session: MallSession, onBack: () -> Unit,
                                         color = if (positive) COUITheme.colorScheme.primary else COUITheme.colorScheme.labelPrimary)
                                 }) } }
                             }
-                            if (session.ledger != null) item { AndroidMediaNote(stringResource(Res.string.media_cmall_ledger_recent)) }
+                            if (session.ledger != null) item("ledger_recent") { AndroidMediaNote(stringResource(Res.string.media_cmall_ledger_recent)) }
                         }
                         MallScreen.Order -> item("created") { MallCard {
                             item { BasicComponent(title = stringResource(Res.string.media_cmall_order_created), summary = session.orderId) }
@@ -352,9 +352,11 @@ private fun mallFailure(reason: String): StringResource = when (reason) {
 @Composable
 private fun MallImage(url: String, name: String, session: MallSession, modifier: Modifier = Modifier,
     height: Dp? = 148.dp, thumbnail: Boolean = false) {
-    var bitmap by remember(session, url) { mutableStateOf<ImageBitmap?>(null) }
+    var bitmap by remember(session, url) { mutableStateOf<ImageBitmap?>(session.cachedImage(url)) }
     LaunchedEffect(session, url) {
-        bitmap = try { if (url.isBlank()) null else session.image(url) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+        bitmap = try {
+            if (url.isBlank()) null else session.image(url)
+        } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
     }
     val picture = bitmap
     val ratio = picture?.let { it.width.toFloat() / it.height.coerceAtLeast(1) }?.takeIf { it > 0.02f }

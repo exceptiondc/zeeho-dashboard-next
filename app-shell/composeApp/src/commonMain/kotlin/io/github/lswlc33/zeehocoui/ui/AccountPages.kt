@@ -75,7 +75,7 @@ internal fun AccountsPage(repository: AppRepository, state: AppState, files: Pla
                 RowsCard {
                     item {
                         BasicComponent(
-                            title = accountLabel(state.accounts, account.id),
+                            title = accountLabel(state, account.id),
                             summary = if (account.id == state.currentAccountId) stringResource(Res.string.ios_selected) else "",
                             enabled = !task.busy,
                             onClick = { task.run { repository.selectAccount(account.id) } },

@@ -43,22 +43,12 @@ import io.github.lswlc33.zeehocoui.ui.ZeehoCouiApp
 import platform.UIKit.UIViewController
 
 /** Native SwiftUI host entry point. No network, accounts or permissions are activated here. */
-public interface IosCarPlayDelegate {
-    public fun openCarPlay(dark: Boolean, colors: Map<String, String>)
-    /** 车机互联页的交互动作：wifi / systemWifi / obd / market / stop。 */
-    public fun openCarPlayAction(kind: String)
-}
-
 public fun MainViewController(): UIViewController = createMainViewController(null)
 
 public fun MainViewController(delegate: IosSystemSurfacesDelegate): UIViewController = createMainViewController(delegate)
 
-public fun MainViewController(delegate: IosSystemSurfacesDelegate, carPlay: IosCarPlayDelegate): UIViewController =
-    createMainViewController(delegate, carPlay)
-
 private fun createMainViewController(
     delegate: IosSystemSurfacesDelegate?,
-    carPlay: IosCarPlayDelegate? = null,
 ): UIViewController {
     var controller: UIViewController? = null
     val compose = ComposeUIViewController {
@@ -114,11 +104,10 @@ private fun createMainViewController(
             LocalHistoryHostPort provides historyPort,
             LocalPhoneLoginHostPort provides phoneLoginPort,
         ) {
-            ZeehoCouiApp(repository, files, surfaces = surfaces, openCarPlay = carPlay?.let { it::openCarPlay },
-                carPlayAction = carPlay?.let { delegate -> { kind: String -> delegate.openCarPlayAction(kind) } },
+            ZeehoCouiApp(repository, files, surfaces = surfaces,
                 iosDiagnosticsEnabled = true,
                 capabilities = io.github.lswlc33.zeehocoui.platform.AppHostCapabilities(
-                    diagnostics = true, widgets = surfaces != null, carPlay = carPlay != null, tasks = true))
+                    diagnostics = true, widgets = surfaces != null, carWithin = true, tasks = true, captureManual = true))
         }
     }
     controller = compose

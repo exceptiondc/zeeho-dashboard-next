@@ -35,7 +35,7 @@ internal fun VehiclePickerContent(state: AppState, busy: Boolean, onSelect: (App
                                 title = vehicle.name.ifBlank { stringResource(Res.string.ios_vehicle_fallback) },
                                 summary = stringResource(Res.string.parity_vehicle_summary,
                                     stringResource(Res.string.ios_vehicle_id, vehicle.vin),
-                                    stringResource(Res.string.ios_owner, accountLabel(state.accounts, vehicle.ownerAccountId))),
+                                    stringResource(Res.string.ios_owner, accountLabel(state, vehicle.ownerAccountId))),
                                 checked = vehicle.ownerAccountId == state.selectedVehicleAccountId && vehicle.vin == state.selectedVin,
                                 enabled = !busy && !vehicle.retained && !vehicle.stale,
                                 onClick = { onSelect(vehicle) },
@@ -60,7 +60,7 @@ internal fun VehiclePickerContent(state: AppState, busy: Boolean, onSelect: (App
                 // One row: "model · code". Identical values collapse so the line never repeats itself.
                 val typeLine = listOf(model, code).map(String::trim).filter(String::isNotEmpty).distinct().joinToString(" · ")
                 item { BasicComponent(title = stringResource(Res.string.parity_vehicle_model), summary = typeLine.ifBlank { "—" }) }
-                item { BasicComponent(title = stringResource(Res.string.ios_accounts), summary = accountLabel(state.accounts, vehicle.ownerAccountId)) }
+                item { BasicComponent(title = stringResource(Res.string.ios_accounts), summary = accountLabel(state, vehicle.ownerAccountId)) }
                 item { BasicComponent(title = stringResource(Res.string.parity_total_mileage), summary = reading(state.status?.mileageKm, " km")) }
             }
         }
