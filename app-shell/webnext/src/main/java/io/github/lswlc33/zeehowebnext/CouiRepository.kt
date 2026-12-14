@@ -984,7 +984,7 @@ class CouiRepository internal constructor(context: Context, private val api: Cou
                 result.copy(ok = false, message = result.message.ifBlank { "服务端未接受本次操作" }) else result
         }
         return try {
-        val stored = if (canonical == "msg_list") withContext(Dispatchers.Default) { normalizeMessages(reply) } else reply
+        val stored = if (canonical == "msg_list" || canonical == "msg_channel_list") withContext(Dispatchers.Default) { normalizeMessages(reply) } else reply
         mutex.withLock {
             if (!currentLocked(frame, vehicleRequest) || run != null && run != refreshEpoch || isMessageCurrent?.invoke() == false ||
                 canonical == "user_info" && vehicleEpoch != frame.vehicleEpoch) {
@@ -1386,7 +1386,7 @@ class CouiRepository internal constructor(context: Context, private val api: Cou
         private val PUBLIC_ENDPOINTS = setOf("auth_captcha", "auth_sms", "auth_login")
         // GET mutations are explicitly classified too; no background refresh invokes these endpoints.
         internal val SIDE_EFFECT_ENDPOINTS = setOf("auth_captcha", "auth_sms", "auth_login", "adjust_by_share", "post_publish", "post_like", "post_share", "post_delete",
-            "msg_read_all", "msg_del_all", "car_share_save", "car_share_cancel", "nfc_rename", "wallpaper_bt_report", "wallpaper_use", "wallpaper_delete", "wallpaper_save", "custom_audio_add", "custom_audio_delete",
+            "msg_read_all", "msg_del_all", "msg_channel_read_all", "msg_channel_read", "msg_channel_delete", "msg_channel_del_all", "car_share_save", "car_share_cancel", "nfc_rename", "wallpaper_bt_report", "wallpaper_use", "wallpaper_delete", "wallpaper_save", "custom_audio_add", "custom_audio_delete",
             "set_motoPlay", "set_property", "set_property2", "set_sound_size", "set_lowpower", "set_low_power_phone_remind", "set_charge_power", "set_tire_sensor_setting", "set_custom_driving_mode_enable", "set_custom_driving_mode_setting", "car_horn", "car_ctrl_v2", "car_cmd", "net_unlock") + CouiMallEndpoints.writes
         private val VEHICLE_ENDPOINTS = setOf("car_share_list", "car_share_save", "car_share_cancel", "nfc_list", "nfc_rename", "nfc_write_status", "wallpaper_bt_report", "vehicle_home", "battery_info", "tire_monitor", "tire_stats_24h", "tire_stats_7d", "tire_sensor_setting", "set_tire_sensor_setting",
             "vehicle_set_items", "vehicle_set_info", "custom_driving_mode", "set_custom_driving_mode_enable", "set_custom_driving_mode_setting", "vcu_lock_status", "ride_home", "ride_month", "ride_track", "analyse", "service_recharge", "ota_records",

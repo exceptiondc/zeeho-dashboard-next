@@ -109,5 +109,7 @@ internal fun couiVisibleMessageUnread(
             list.optJSONArray("list")?.couiObjects().orEmpty(), read, complete = false,
         )
     }
-    return messageUnreadTotal(vehicle)
+    // 消息中心升级后：优先使用 allUnRead 的全部服务端分类总数；未确认时回退到车辆收件箱确认值。
+    val allChannels = LocalCouiMessageChannels.current?.takeIf { it.available }?.totalUnread
+    return allChannels ?: messageUnreadTotal(vehicle)
 }

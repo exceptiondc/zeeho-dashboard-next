@@ -143,6 +143,7 @@ fun CouiDashboard(
     val snackbar = remember { SnackbarHostState() }
     // 账号级收件箱由 Dashboard 持有一次，首页、我的页和壁纸市场共用同一份快照。
     val messageInbox = rememberCouiMessageInbox(repository, state)
+    val messageChannels = rememberCouiMessageChannels(repository, state, messageInbox)
     val scope = rememberCoroutineScope()
     BackHandler(route.isNotEmpty()) { popRoute() }
     CouiForegroundRefresh(repository, state)
@@ -161,6 +162,7 @@ fun CouiDashboard(
             io.github.suqi8.coui.kmp.squircle.LocalSquircleEnabled provides true,
             LocalHomeVehicleViewerSession provides homeViewerSession,
             LocalCouiMessageInbox provides messageInbox,
+            LocalCouiMessageChannels provides messageChannels,
         ) {
         val isDark = COUITheme.colorScheme.isDark
         val wallpaperRevision = rememberUiPrefsRevision()
