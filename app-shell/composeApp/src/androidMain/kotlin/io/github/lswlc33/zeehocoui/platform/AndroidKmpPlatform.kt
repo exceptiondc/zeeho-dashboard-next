@@ -108,6 +108,20 @@ public class AndroidSecureAppStore(
     override fun writeVehicleSettingsCache(key: String, value: String) {
         runCatching { vsCachePrefs.edit().putString(key, value).apply() }
     }
+
+    /** Keys are "vs_<owner>_<vin>_<model>"; an unbind must not leave another vehicle's cached structure behind. */
+    override fun removeVehicleSettingsCache(ownerAccountId: String, vin: String) {
+        if (!Regex("[A-Za-z0-9_-]{1,80}").matches(ownerAccountId)) return
+        if (!Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}").matches(vin)) return
+        runCatching {
+            val prefix = "vs_" + ownerAccountId + "_" + vin + "_"
+            val keys = vsCachePrefs.all.keys.filter { it.startsWith(prefix) }
+            if (keys.isEmpty()) return
+            val edit = vsCachePrefs.edit()
+            keys.forEach(edit::remove)
+            edit.apply()
+        }
+    }
     private val lock = locks.computeIfAbsent(file.absolutePath) { Any() }
     private val atomic = AtomicFile(file)
     private val legacy = AtomicFile(File(app.filesDir, "coui_accounts_v1.json"))

@@ -70,6 +70,7 @@ internal val sharedAndroidDestinations: List<AppRoute> = listOf(
     AppRoute.Inductive,
     AppRoute.Gauge,
     AppRoute.Catalog,
+    AppRoute.VehicleBind, AppRoute.VehicleDetail("synthetic_owner", "SYNTHETIC_VIN"),
     AppRoute.RideDay("2000-01-01"), AppRoute.RideTrip("2000-01-01", "entry"),
     AppRoute.CustomDriveModeDetail("CUSTOM_M1"),
     AppRoute.SoundApply("1"), AppRoute.Feature("unregistered"),
@@ -103,7 +104,9 @@ internal fun SharedAndroidRoutePage(
         root in setOf("accounts", "add_token", "login", "token", "manual_token") ->
             AddTokenPage(repository, onBack, onCapture = { onOpen("capture") }, onUnsupported = onUnsupported)
         root == "account_management" -> AccountsPage(repository, state, files, onBack, { onOpen("accounts") })
-        root == "vehicles" -> VehiclesPage(repository, state, onBack)
+        route is AppRoute.VehicleDetail -> VehicleDetailPage(repository, state, route.ownerAccountId, route.vin, onBack)
+        root == "vehicle_bind" -> BindVehiclePage(repository, state, onBack)
+        root == "vehicles" -> VehiclesPage(repository, state, onBack, onOpen)
         root == "settings" -> VehicleSettingsPage(settingsPort, onBack = onBack, onOpen = onOpen)
         route is AppRoute.CustomDriveModeDetail -> CustomDriveModeDetailRoutePage(route.mode, repository, state, onBack)
         root == "custom_drive_mode" -> CustomDriveModePage(repository, state, onBack, onOpenMode = { onOpen("custom_drive_mode/" + it.wire) })

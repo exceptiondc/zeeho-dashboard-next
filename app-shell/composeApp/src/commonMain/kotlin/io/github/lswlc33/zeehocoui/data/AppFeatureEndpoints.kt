@@ -19,6 +19,8 @@ public object AppFeatureEndpoints {
         "ota_list", "ota_redpoint", "ota_upstatus", "car_horn", "car_ctrl_v2", "car_cmd", "net_unlock", "set_motoPlay",
         "set_property", "set_property2", "set_sound_size", "set_lowpower", "set_low_power_phone_remind", "charge_power_options",
         "set_charge_power", "custom_audio_list", "custom_audio_add", "custom_audio_delete",
+        // Binding/unbinding a membership: the DELETE and the alias update address one VIN of the owner.
+        "car_unbind", "car_set_save",
     )
     private val getWrites = setOf("adjust_by_share", "msg_read_all", "msg_del_all", "signin_prize", "signin_lottery")
     private fun e(id: String, path: String, method: String = "GET", h5: Boolean = false, query: Map<String, String> = emptyMap()) =
@@ -123,6 +125,14 @@ public object AppFeatureEndpoints {
         e("ota_list", "/v1.0/app/cfmotoserverapp/ota/list", query = mapOf("vinNo" to "{vin}")),
         e("ota_redpoint", "/v1.0/app/cfmotoserverapp/redPoint", query = mapOf("vinNo" to "{vin}")),
         e("ota_upstatus", "/v1.0/app/cfmotoserverapp/upstatus", query = mapOf("vinNo" to "{vin}")),
+        // Official ZEEHO 3.1.0: binding is account-scoped (no vehicle is selected yet), and the
+        // normal unbind is one DELETE of the membership (IHmService.unBindCar, carSet/{vinNo}).
+        // The reviewed 线上解绑申请 (app/vehicle/unbind/apply/add) is a different, applicant flow that
+        // this app deliberately does not offer.
+        e("bind_vehicle", "/v1.0/app/cfmotoserverapp/bindCar_v3", "POST"),
+        e("bind_car_user", "/v1.0/app/cfmotoserverapp/bindCarUser"),
+        e("car_unbind", "/v1.0/app/cfmotoserverapp/carSet/{vin}", "DELETE"),
+        e("car_set_save", "/v1.0/app/cfmotoserverapp/carSet", "POST"),
         e("car_share_list", "/v1.0/app/cfmotoserverapp/carShare/{vin}"),
         e("car_share_save", "/v1.0/app/cfmotoserverapp/carShare/notRegistered", "POST"),
         e("car_share_cancel", "/v1.0/app/cfmotoserverapp/carShare/{vin}", "DELETE",

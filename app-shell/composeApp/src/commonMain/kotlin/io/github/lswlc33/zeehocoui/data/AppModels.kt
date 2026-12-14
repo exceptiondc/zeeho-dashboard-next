@@ -24,6 +24,9 @@ public interface RetainedAccountSecureAppStore : SecureAppStore {
 public interface VehicleSettingsDiskCache {
     public fun readVehicleSettingsCache(key: String): String?
     public fun writeVehicleSettingsCache(key: String, value: String)
+
+    /** Drop every cached structure of one membership (owner + VIN, unbind). Default keeps hosts source-compatible. */
+    public fun removeVehicleSettingsCache(ownerAccountId: String, vin: String) {}
 }
 
 public interface AppPlatform {
@@ -87,6 +90,14 @@ public data class AppHistorySample(
 ) { override fun toString(): String = "AppHistorySample(redacted)" }
 
 public data class AppImportPreview(val ticketId: String, val accountCount: Int, val expiresAt: Long)
+
+/** [accepted] is the cloud's own result flag for bindCar_v3; [listed] means a re-read garage contains the VIN.
+ * A missing or unreadable flag is never treated as success. */
+public data class AppVehicleBindResult(
+    val reply: AppReply, val accepted: Boolean = false, val listed: Boolean = false,
+) {
+    override fun toString(): String = "AppVehicleBindResult(redacted)"
+}
 
 public data class AppControlTicket(
     val id: String, val action: String, val ownerAccountId: String, val vin: String,
