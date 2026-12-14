@@ -385,6 +385,7 @@ assert.ok(macBuild.includes('CODE_SIGNING_ALLOWED=NO')); assert.ok(macBuild.incl
 assert.ok(embed.includes('find "$resources" -type f -print -quit')&&macBuild.includes('find "$app/compose-resources" -type f -print -quit'),'Resource packaging checks must reject empty directories');
 const verifyProducts=read(ios+'scripts/verify-products.py');
 for(const required of ['Mach-O','lipo','extract.actionsdata','ZeehoSystemShared.swiftmodule','codesign','com.apple.security.application-groups','keychain-access-groups','CODE_SIGN_ENTITLEMENTS','APPLICATION_EXTENSION_API_ONLY']) assert.ok(verifyProducts.includes(required),'Missing native product check: '+required);
+assert.doesNotMatch(verifyProducts,/Missing CarPlay license resource/,'Removed CarPlay receiver must not require stale bundle license files');
 assert.ok(macBuild.includes('-showBuildSettings -json') && macBuild.includes('verify-products.py'));
 assert.doesNotMatch(macBuild+embed,/appintentsmetadataprocessor|touch .*appex|mkdir .*appex/,'Xcode must own AppIntents extraction and real extension products');
 if(process.platform!=='darwin') {

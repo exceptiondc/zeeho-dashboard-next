@@ -3,7 +3,7 @@
 面向 ZEEHO / 极核车主的第三方原生客户端，基于 Kotlin、Compose Multiplatform 与 [COUI](https://github.com/suqi8/coui) 构建。
 
 - **Android**：包名 `io.github.lswlc33.zeehocoui`，支持 Android 8.0+（`minSdk 26` / `targetSdk 35` / `compileSdk 37`），可与旧版面板并装。
-- **iOS**：包名 `io.github.lswlc33.zeehocoui.ios`，支持 iOS 15.0+（arm64），复用 Compose Multiplatform 共享界面并接入原生小组件、灵动岛与 CarPlay 仪表投屏；CI 产出未签名 IPA，需自签安装。
+- **iOS**：包名 `io.github.lswlc33.zeehocoui.ios`，支持 iOS 15.0+（arm64），复用 Compose Multiplatform 共享界面并接入原生小组件与灵动岛；CI 产出未签名 IPA，需自签安装。
 
 ## 主要功能
 
@@ -12,7 +12,7 @@
 - **骑行与电池**：行程统计、充电与胎压记录；Android 支持基于历史记录估算电池健康/容量，查看周期历史与 OCV。
 - **车辆与车机工具**：车辆设置、自定义驾驶模式、音效、壁纸、NFC、车辆分享、仪表投屏与孪生仪表（功率圆环、全屏 Boost、自动重连与融合测速；具体入口按车型与固件支持显示）。
 - **蓝牙外设（Android）**：只读连接第三方电量计 / BMS（ANT、彦阳 B 协议、嘉佰达、极空 JK02/JK04、蓝宝、陆行），查看电压、电流、功率、单体压差与温度。
-- **iOS 系统扩展**：桌面小组件（iOS 15.4+）、锁屏实时活动 / 灵动岛（iOS 16.1+）、仪表 CarPlay 投屏（iOS 16+）。
+- **iOS 系统扩展**：桌面小组件（iOS 15.4+）与锁屏实时活动 / 灵动岛（iOS 16.1+）。
 - **账号与后台同步**：多账号管理、消息与任务；后台同步、通知及 Android root 保活增强均为可选，按需开启。
 
 ## 安装与使用
@@ -31,7 +31,7 @@
 ```text
 .
 ├── app-shell/       # Android 应用（webnext）与 KMP 共享界面（composeApp）
-├── ios-shell/       # iOS SwiftUI 宿主、小组件与 CarPlay 模块
+├── ios-shell/       # iOS SwiftUI 宿主、小组件与系统扩展
 ├── native-shared/   # Kotlin Multiplatform 共享协议与算法
 ├── docs/            # 构建配置与验证 / 架构与维护 / 官方APP实现
 └── tools/           # 构建、校验与发布脚本
