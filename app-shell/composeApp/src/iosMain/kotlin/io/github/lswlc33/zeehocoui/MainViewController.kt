@@ -18,6 +18,7 @@ import io.github.lswlc33.zeehocoui.platform.IosAppPlatform
 import io.github.lswlc33.zeehocoui.platform.IosHistoryHostPort
 import io.github.lswlc33.zeehocoui.platform.IosMediaHostPort
 import io.github.lswlc33.zeehocoui.platform.IosDeviceHostPort
+import io.github.lswlc33.zeehocoui.platform.IosPhoneLoginHostPort
 import io.github.lswlc33.zeehocoui.platform.IosProfileHostPort
 import io.github.lswlc33.zeehocoui.platform.IosSystemHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalDeviceHostPort
@@ -32,6 +33,7 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationState
 import io.github.lswlc33.zeehocoui.platform.IosPlatformFileExchange
 import io.github.lswlc33.zeehocoui.platform.IosVehicleSettingsPlatformPort
+import io.github.lswlc33.zeehocoui.platform.LocalPhoneLoginHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalProfileHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalVehicleSettingsPlatformPort
 import io.github.lswlc33.zeehocoui.platform.KeychainAppStore
@@ -72,6 +74,7 @@ private fun createMainViewController(
         val mallPort = remember(repository, client) { IosMallHostPort(repository, client) }
         val vehicleSettingsPort = remember { IosVehicleSettingsPlatformPort() }
         val historyPort = remember(repository) { IosHistoryHostPort(repository) }
+        val phoneLoginPort = remember(repository, client) { IosPhoneLoginHostPort(repository, client) }
         val scope = rememberCoroutineScope()
         val surfaces = remember(repository, delegate) { delegate?.let {
             SystemSurfacesController(repository, IosPlatformSystemSurfaces(it), platform, generatedProtocolCredentials())
@@ -109,6 +112,7 @@ private fun createMainViewController(
             LocalMallHostPort provides mallPort,
             LocalVehicleSettingsPlatformPort provides vehicleSettingsPort,
             LocalHistoryHostPort provides historyPort,
+            LocalPhoneLoginHostPort provides phoneLoginPort,
         ) {
             ZeehoCouiApp(repository, files, surfaces = surfaces, openCarPlay = carPlay?.let { it::openCarPlay },
                 carPlayAction = carPlay?.let { delegate -> { kind: String -> delegate.openCarPlayAction(kind) } },
