@@ -8,27 +8,34 @@ import {spawnSync} from 'node:child_process';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const source=path.join(root,'app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext');
 const text=readFileSync(path.join(source,'CouiCommonTopBar.kt'),'utf8');
+const center=readFileSync(path.join(source,'CouiMessageCenterSheet.kt'),'utf8');
+const channelSrc=readFileSync(path.join(source,'CouiMessageChannel.kt'),'utf8');
 const home=readFileSync(path.join(source,'CouiHomePage.kt'),'utf8');
 const reads=readFileSync(path.join(source,'CouiMessageRead.kt'),'utf8');
 const inbox=readFileSync(path.join(source,'CouiMessageInbox.kt'),'utf8');
-const sheet=text.slice(text.indexOf('internal fun CouiTopBarMessageSheet('),text.indexOf('private fun VehicleMessageDialog('));
-assert.match(sheet,/startAction = \{[\s\S]*?IconButton\([\s\S]*?contentDescription = label[\s\S]*?COUIIcons.Basic.Check/);
+const sheet=center.slice(center.indexOf('internal fun CouiMessageCenterSheet('),center.indexOf('private fun ChatGapPanel('));
+assert.match(sheet,/startAction = if \(active == null\) null else \{\{[\s\S]*?IconButton\([\s\S]*?contentDescription = label[\s\S]*?COUIIcons.Basic.Check/);
 assert.match(sheet,/show = show && confirmReadAll/);
-assert.match(sheet,/inbox.markAllRead\(\)/);
+assert.match(sheet,/target.markAllRead\(\)/);
 assert.doesNotMatch(sheet,/LocalCouiMarketInbox|market\?\.|CouiWallpaperRepliesSection/);
 assert.match(sheet,/scrollState = scroll/);
-assert.match(sheet,/snapshotFlow[\s\S]*?scroll.value >= scroll.maxValue[\s\S]*?inbox.loadMore\(\)/);
+assert.match(sheet,/snapshotFlow[\s\S]*?scroll.value >= scroll.maxValue[\s\S]*?active.loadMore\(\)/);
 assert.match(sheet,/onDispose \{ session.close/);
+assert.match(sheet,/ChipTabRow\(/);
+assert.match(sheet,/CouiMessageChannel.ordered.map/);
+assert.match(channelSrc,/VEHICLE\(3, R.string.cmc_channel_vehicle\)/);
+assert.match(channelSrc,/SYSTEM\(1, R.string.cmc_channel_system\)/);
+assert.match(sheet,/if \(selected.chat\)[\s\S]*?ChatGapPanel\(\)/);
 assert.match(home,/val unreadCount = couiVisibleMessageUnread\(state\)/);
 assert.match(home,/homeAnomalies\(home, state, seatVisibility.hidesStatus, batteryRemoved\)/);
 assert.match(home,/if \(batteryRemoved\) out \+= stringResource\(R.string.chf_anomaly_battery_removed\)/);
-assert.match(home,/if \(anomalyItems.isNotEmpty\(\) && preview == null\) \{\s*HomeStatusTag\([\s\S]*?R.string.chf_anomaly_status[\s\S]*?tone = HomeTagTone.Warn[\s\S]*?clickable\(role = Role.Button\) \{ alertSheet = true \}/);
+assert.match(home,/anomalyLabel = if \(anomalyItems.isNotEmpty\(\) && preview == null\) stringResource\(R.string.chf_anomaly_status\)[\s\S]*?onAnomaly = \{ alertSheet = true \}/,'home anomaly tag must open its explicit alert sheet');
 assert.match(home,/val items = anomalyItems/);
 assert.doesNotMatch(home,/couiVisibleMessageUnread\(state\) \+/);
 assert.match(text,/val unread = couiVisibleMessageUnread\(state\)/);
-assert.match(sheet,/val unread = couiVisibleMessageUnread\(state, inbox\)/);
+assert.match(sheet,/val totalUnread = channels.totalUnread/);
 assert.match(sheet,/if \(show\) session.acceptRows/,'hidden prefetched rows must not enter close-to-read ledger');
-assert.match(sheet,/cmi_unread_pending[\s\S]*?cmi_unread_total, unread/);
+assert.match(sheet,/cmc_total_unread, totalUnread[\s\S]*?cmc_total_pending/);
 assert.match(home,/count != null && count > 0/);
 assert.match(text,/unread != null && unread > 0/);
 assert.match(home,/colors.primary[\s\S]*?colors.onPrimary/);
@@ -94,10 +101,17 @@ try {
   'internal class CouiMarketInboxController(var available:Boolean=true,var loaded:Boolean=false,var unreadCount:Int=0)',
   'internal val LocalCouiMarketInbox=staticCompositionLocalOf<CouiMarketInboxController?> { null }',
  ].join('\n'));
- const [java,compile,runJvm]=prepared.commands;
+ const channel=put('MessageChannelBoundary.kt',[
+ 'package io.github.lswlc33.zeehowebnext',
+ 'internal enum class CouiMessageWriteResult { NONE, VERIFIED, FAILED, UNCONFIRMED }',
+ 'internal enum class CouiMessageChannel(val kind:Int?,val labelRes:Int){ VEHICLE(3,0), SYSTEM(1,0), INTERACT(2,0), DEAL(4,0), CHAT(null,0); val chat:Boolean get()=this==CHAT; val serverBacked:Boolean get()=kind!=null; companion object { val ordered:List<CouiMessageChannel> = values().toList(); val default=CouiMessageChannel.VEHICLE } }',
+ 'internal class CouiMessageChannelsController(val available:Boolean=false,val totalUnread:Int?=null)',
+ 'internal val LocalCouiMessageChannels=androidx.compose.runtime.staticCompositionLocalOf<CouiMessageChannelsController?>{null}',
+].join('\n'));
+const [java,compile,runJvm]=prepared.commands;
  run(java.command,java.args);
  const compileArgs=compile.args.filter(v=>!v.endsWith('CouiAccountNameContract.kt'));
- run(compile.command,[...compileArgs,...['CouiMessageRead.kt','CouiMessagePaging.kt','CouiMessageInbox.kt'].map(f=>path.join(source,f)),compose,local,market,path.join(root,'test/CouiMessageInboxContract.kt')]);
+ run(compile.command,[...compileArgs,...['CouiMessageRead.kt','CouiMessagePaging.kt','CouiMessageInbox.kt'].map(f=>path.join(source,f)),compose,local,market,channel,path.join(root,'app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/vehicle/settings/CouiCustomDriveModePolicy.kt'),path.join(root,'test/CouiMessageInboxContract.kt')]);
  const entry=runJvm.args.indexOf('io.github.lswlc33.zeehowebnext.CouiAccountNameContractKt');
  run(runJvm.command,[...runJvm.args.slice(0,entry),'io.github.lswlc33.zeehowebnext.CouiMessageInboxContractKt']);
  console.log('PASS message sheet contract: confirmed vehicle-only total, primary/onPrimary badges, hidden-prefetch ledger guard, pending and bilingual feedback, explicit sheet open, confirm/readback and bottom append');
