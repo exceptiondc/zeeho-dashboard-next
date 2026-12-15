@@ -19,6 +19,42 @@ class BatteryParityPolicyTest {
         assertNull(batteryChargeEnergy(null).kwh)
     }
 
+    @Test fun chargeReadoutsPreserveThousandthsAndRoundOnlyForDisplay() {
+        val summary = buildJsonObject {
+            put("kwh", 1.1)
+            put("energy", buildJsonObject { put("totalKwh", 1.2344); put("complete", true) })
+        }
+        val energy = batteryChargeEnergy(summary)
+        assertEquals(1.2344, energy.kwh)
+        assertEquals("1.234", batteryChargeKwhText(energy.kwh))
+        assertEquals("0.043", batteryChargeKwhText(0.0432))
+        assertEquals("1.200", batteryChargeKwhText(1.2))
+        assertEquals("2.000", batteryChargeKwhText(1.9999))
+        assertEquals("0.000", batteryChargeKwhText(0.0))
+        assertEquals("—", batteryChargeKwhText(null))
+        assertEquals("—", batteryChargeKwhText(Double.NaN))
+        assertFalse(energy.partial)
+    }
+
+    @Test fun incompleteChargeCannotMasqueradeAsWholeSessionEnergy() {
+        val legacy = buildJsonObject { put("kwh", 0.42) }
+        assertEquals(0.42, batteryChargeEnergy(legacy).kwh)
+        assertNull(batteryChargeEnergy(legacy, truncated = true).kwh)
+        for (invalid in listOf(JsonNull, JsonPrimitive(-0.5), JsonPrimitive("NaN"))) {
+            val bad = buildJsonObject { put("kwh", 0.42); put("energy", buildJsonObject { put("totalKwh", invalid) }) }
+            assertNull(batteryChargeEnergy(bad).kwh)
+        }
+        assertNull(batteryChargeEnergy(buildJsonObject { put("kwh", 0.42); put("energy", JsonNull) }).kwh)
+        val partial = buildJsonObject { put("energy", buildJsonObject {
+            put("totalKwh", 0.23); put("complete", false); put("missingMin", 8.0)
+        }) }
+        assertTrue(batteryChargeEnergy(partial).partial)
+        assertEquals(0.23, batteryChargeEnergy(partial).kwh)
+        val clipped = JsonObject(partial + ("truncated" to JsonPrimitive(true)))
+        assertNull(batteryChargeEnergy(clipped).kwh)
+        assertTrue(batteryChargeEnergy(clipped).partial)
+    }
+
     @Test fun chargeAdapterMakesUnknownStateAndInvalidTimeHardBreaks() {
         val base = 1_900_000_000_000L
         val row = buildJsonObject { put("pts", buildJsonArray {

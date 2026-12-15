@@ -294,7 +294,9 @@ internal fun SharedCommonTopBarAppSettingsSheet(
                         summary = stringResource(Res.string.secondary_token_masked),
                         endActions = {
                             Button(onClick = { if (repository.state.value.accounts.any { it.id == shown.id && it.token == shown.token }) { if (onCopyToken != null) onCopyToken(shown.token) else clipboard.setText(AnnotatedString(shown.token)) } },
-                                colors = ButtonDefaults.buttonColorsPrimary()) {
+                                colors = ButtonDefaults.buttonColors(color = androidx.compose.ui.graphics.Color.Transparent,
+                                    contentColor = COUITheme.colorScheme.primary), materialBackdrop = false,
+                                minWidth = 0.dp, minHeight = 32.dp) {
                                 Text(stringResource(Res.string.secondary_coui_copy_token), style = COUITheme.textStyles.bodyS)
                             }
                         },

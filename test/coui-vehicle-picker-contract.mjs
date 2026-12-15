@@ -26,7 +26,19 @@ test('the vehicle picker keeps the full VIN and full model details are available
     'The divided vehicle row shows the full VIN once; duplicate current-vehicle details are removed');
   assert.ok(!zh.includes('车辆尾号') && !en.includes('Vehicle ending'), 'The VIN label no longer promises a suffix');
 
-  assert.ok(!picker.includes('parity_vehicle_model'), 'The picker does not duplicate vehicle details below the list');
+  const info = picker.slice(picker.indexOf('private fun SelectedVehicleInfo'));
+  const labels = ['vman_vehicle_alias', 'vman_vehicle_model', 'vman_activation_time', 'parity_total_mileage', 'vman_vehicle_owner'];
+  for (const name of labels) assert.ok(info.includes('Res.string.' + name), name);
+  assert.ok(picker.includes('it.ownerAccountId == state.selectedVehicleAccountId && it.vin == state.selectedVin'));
+  assert.ok(info.includes('vin.isBlank() || vin == vehicle.vin'));
+  assert.ok(info.includes('field("vehicleType", "type"), field("vehicleTypeName", "typeName")'));
+  assert.ok(info.includes('joinToString("/")') && info.includes('field("activationDate")'));
+  assert.ok(info.includes('accountLabel(state, vehicle.ownerAccountId)'));
+  assert.ok((await read(res + 'values-zh/strings_parity.xml')).includes('name="parity_own_vehicles">我的车辆<'));
+  for (const locale of ['values', 'values-zh']) {
+    const xml = await read(res + locale + '/strings_vehicle_manage.xml');
+    for (const name of labels.filter(key => key.startsWith('vman_'))) assert.ok(xml.includes('name="' + name + '"'));
+  }
   assert.ok(detail.includes('pick("vehicleTypeName", "vehicleType")'),
     'The full official model field is displayed on the detail page');
 });

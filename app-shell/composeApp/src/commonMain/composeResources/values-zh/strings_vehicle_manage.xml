@@ -6,6 +6,10 @@
     <string name="vman_detail">车辆详情</string>
     <string name="vman_detail_open">查看车辆详情</string>
     <string name="vman_info_card">车辆信息</string>
+    <string name="vman_vehicle_alias">车辆别称</string>
+    <string name="vman_vehicle_model">车辆型号/车型</string>
+    <string name="vman_activation_time">激活时间</string>
+    <string name="vman_vehicle_owner">车辆所有者</string>
     <string name="vman_manage_card">车辆管理</string>
     <string name="vman_alias">别名</string>
     <string name="vman_alias_edit">修改别名</string>

@@ -187,8 +187,9 @@ private object CouiBatteryCalculator {
                         val literal = raw.toString()
                         // 每场单独构造/传输，避免整月脚本同时驻留或占用主线程做 JSON。
                         val task = "(function(s){let r=CHG.summarize(s.pts,s.pts.at(-1)?.t);if(!r)return true;" +
-                            "r.id=s.id;r.ended=s.ended;if(!s.ended||s.truncated)r.health=null;" +
-                            "let en=CHG.energyOf({...r,pts:s.pts});r.energy=en;" +
+                            "r.id=s.id;r.ended=s.ended;r.truncated=s.truncated;if(!s.ended||s.truncated)r.health=null;" +
+                            "r.energy=CHG.energyOf({pts:s.pts,n:r.n,truncated:s.truncated});" +
+                            "if(!r.energy)r.kwh=r.totalKwh=r.energyRepair=r.estimatedKwh=null;" +
                             "delete r.curveRepair;__batterySummaries[s.id]=r;return true;})($literal)"
                         task
                     }

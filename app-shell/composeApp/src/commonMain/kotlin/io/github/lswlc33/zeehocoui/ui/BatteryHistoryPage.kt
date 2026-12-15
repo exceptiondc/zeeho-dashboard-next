@@ -9,6 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.resources.*
+import io.github.lswlc33.zeehocoui.ui.batteryChargeEnergy
+import io.github.lswlc33.zeehocoui.ui.batteryChargeEnergySummary
 import io.github.lswlc33.zeehocoui.ui.CouiPage
 import io.github.lswlc33.zeehocoui.ui.LoadingPlaceholder
 import io.github.lswlc33.zeehocoui.ui.rememberCouiPullRefresh
@@ -196,7 +198,7 @@ fun BatteryChargeRecordsSection(state: BatteryHistoryState, onOpen: (String) -> 
                     else if (state.loading) Res.string.bsh_loading else if (state.error) Res.string.bsh_read_error else Res.string.bsh_no_records)) }
                 visible.forEach { session -> item(key = session.id) {
                     val summary = state.analysis.displaySummaries[session.id]
-                    val energy = (summary?.get("energy") as? JsonObject)?.batteryNumber("totalKwh") ?: summary?.batteryNumber("kwh")
+                    val energy = batteryChargeEnergy(summary, truncated = session.truncated)
                     val duration = summary?.batteryNumber("durMin") ?: session.minutes
                     val soc = if (session.socStart != null && session.socEnd != null)
                         batteryNumberText(session.socStart, 0) + "–" + batteryNumberText(session.socEnd, 0) + "%" else ""
@@ -204,7 +206,7 @@ fun BatteryChargeRecordsSection(state: BatteryHistoryState, onOpen: (String) -> 
                         Column(Modifier.weight(1f)) {
                             Text(formatTime(session.fromMs), style = COUITheme.textStyles.bodyM)
                             Text(listOfNotNull(if (!session.ended) stringResource(Res.string.bsh_active) else null,
-                                soc.takeIf { it.isNotBlank() }, energy?.let { batteryNumberText(it, 2) + " kWh" }).joinToString(" · "),
+                                soc.takeIf { it.isNotBlank() }, batteryChargeEnergySummary(energy)).joinToString(" · "),
                                 style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
                         }
                         if (duration != null) Text(batteryDuration(duration), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)

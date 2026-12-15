@@ -33,12 +33,17 @@ internal fun AndroidRideChargePage(source: AppState, onBack: () -> Unit, modifie
         }
     }) {
         item("charge_summary") {
-            val energies = ended?.map(::batteryChargeEnergy)
-            val total = energies?.let { androidRideSum(it.map { row -> row.kwh }) }
-            val estimated = energies?.any { it.estimated } == true
+            val energies = ended?.map { batteryChargeEnergy(it) }
+            val total = energies?.takeIf { it.isNotEmpty() && it.none { row -> row.partial } }
+                ?.let { androidRideSum(it.map { row -> row.kwh }) }
+            val totalLabel = when {
+                total == null -> Res.string.battery_parity_total_energy
+                energies.orEmpty().any { it.estimated } -> Res.string.battery_parity_estimated_energy
+                else -> Res.string.battery_parity_total_energy
+            }
             AndroidRideMetrics(listOf(
                 Triple(stringResource(Res.string.ride_parity_charge_sessions), ended?.size?.toString() ?: "—", ""),
-                Triple(stringResource(if (estimated) Res.string.battery_parity_estimated_energy else Res.string.battery_parity_total_energy), androidRideNumber(total, 2), "kWh"),
+                Triple(stringResource(totalLabel), batteryChargeKwhText(total), if (total == null) "" else "kWh"),
                 Triple(stringResource(Res.string.ride_parity_duration), androidRideMinutes(ended?.let { androidRideSum(it.map(::androidRideSessionMinutes)) }), ""),
                 Triple(stringResource(Res.string.ride_parity_last_charge), androidRideTime(ended?.firstOrNull()?.let { androidRideMillis(it.text("to")) }), "")))
         }
@@ -124,7 +129,7 @@ private fun BatteryChargeRecords(sessions: List<JsonObject>?, loading: Boolean, 
             val soc = if (soc0 != null && soc1 != null) androidRideNumber(soc0, 0) + "–" + androidRideNumber(soc1, 0) + "%" else null
             ArrowPreference(title = androidRideTime(androidRideMillis(session.text("from"))), summary = listOfNotNull(
                 if (session.text("ended") == "false") stringResource(Res.string.bsh_active) else null, soc,
-                energy.kwh?.let { androidRideNumber(it, 2) + " kWh" },
+                batteryChargeEnergySummary(energy),
                 androidRideSessionMinutes(session)?.let { androidRideMinutes(it) }).joinToString(" · "), onClick = { onOpen(session) })
         } }
     } }
@@ -176,6 +181,21 @@ private fun BatteryChargeCurrent(current: JsonObject?, live: JsonObject?, onOpen
     }
 }
 
+internal fun BatteryChargeEnergy.labelResource() = when {
+    kwh == null -> Res.string.battery_parity_energy_unavailable
+    partial -> Res.string.battery_parity_partial_energy
+    estimated -> Res.string.battery_parity_estimated_energy
+    else -> Res.string.ride_parity_measured_energy
+}
+
+@Composable
+internal fun batteryChargeEnergySummary(energy: BatteryChargeEnergy): String {
+    val label = stringResource(energy.labelResource())
+    val kwh = energy.kwh ?: return label
+    val value = batteryChargeKwhText(kwh) + " kWh"
+    return if (energy.partial || energy.estimated) "$value ($label)" else value
+}
+
 @Composable
 private fun BatteryChargeSessionContent(session: JsonObject) {
     val energy = batteryChargeEnergy(session)
@@ -185,14 +205,16 @@ private fun BatteryChargeSessionContent(session: JsonObject) {
         BatteryHeading(androidRideTime(androidRideMillis(session.text("from"))), androidRideTime(androidRideMillis(session.text("to"))))
         if (session.text("ended") == "false") Text(stringResource(Res.string.bsh_active), style = COUITheme.textStyles.bodyS)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            BatteryStat(stringResource(if (energy.estimated) Res.string.battery_parity_estimated_energy else Res.string.ride_parity_measured_energy),
-                androidRideNumber(energy.kwh, 3), if (energy.kwh != null) "kWh" else "", Modifier.weight(1f))
+            BatteryStat(stringResource(energy.labelResource()), batteryChargeKwhText(energy.kwh),
+                if (energy.kwh != null) "kWh" else "", Modifier.weight(1f))
             BatteryStat(stringResource(Res.string.ride_parity_duration), androidRideMinutes(androidRideSessionMinutes(session)), modifier = Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             BatteryStat(stringResource(Res.string.ride_parity_start), androidRideNumber(first?.number("soc")?.takeIf { it in 0.0..100.0 }, 0), "%", Modifier.weight(1f))
             BatteryStat(stringResource(Res.string.ride_parity_end), androidRideNumber(last?.number("soc")?.takeIf { it in 0.0..100.0 }, 0), "%", Modifier.weight(1f))
         }
+        if (session.text("truncated") == "true") Text(stringResource(Res.string.battery_parity_truncated_energy),
+            style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
         if (energy.estimated) Text(stringResource(Res.string.battery_parity_repaired), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
         if (energy.observedMinutes != null) Text(stringResource(Res.string.battery_parity_coverage,
             androidRideMinutes(energy.observedMinutes), androidRideMinutes(energy.missingMinutes)), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)

@@ -171,11 +171,13 @@ internal fun androidRideSum(values: List<Double?>): Double? =
 
 internal fun androidRideNumber(value: Double?, decimals: Int = 1): String {
     if (value == null || !value.isFinite()) return "—"
-    val factor = if (decimals == 2) 100.0 else if (decimals == 0) 1.0 else 10.0
+    val places = decimals.coerceIn(0, 6)
+    var factor = 1.0
+    repeat(places) { factor *= 10.0 }
     val rounded = round(value * factor) / factor
-    return if (decimals == 0) rounded.toLong().toString() else {
+    return if (places == 0) rounded.toLong().toString() else {
         val whole = rounded.toLong()
-        val fraction = round(kotlin.math.abs(rounded - whole) * factor).toInt().toString().padStart(decimals, '0')
+        val fraction = round(kotlin.math.abs(rounded - whole) * factor).toLong().toString().padStart(places, '0')
         (if (rounded < 0 && whole == 0L) "-" else "") + whole + "." + fraction
     }
 }

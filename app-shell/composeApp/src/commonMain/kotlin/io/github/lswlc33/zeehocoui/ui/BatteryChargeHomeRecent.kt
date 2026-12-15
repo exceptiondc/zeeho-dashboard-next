@@ -117,7 +117,7 @@ internal fun HomeRecentChargeCard(repository: AppRepository, state: AppState, on
                                 remaining != null -> stringResource(Res.string.battery_recent_approx, batteryNumberText(remaining, 1))
                                 else -> "—"
                             }, if (remaining != null && !depleted && !reserve) "km" else ""))
-                            energy.kwh?.let { add(Triple(stringResource(if (energy.estimated) Res.string.battery_parity_estimated_energy else Res.string.ride_parity_measured_energy), batteryNumberText(it, 3), "kWh")) }
+                            energy.kwh?.let { add(Triple(stringResource(energy.labelResource()), batteryChargeKwhText(it), "kWh")) }
                             androidRideSessionMinutes(last)?.takeIf { it > 0 }?.let { add(Triple(stringResource(Res.string.bsh_duration), androidRideMinutes(it), "")) }
                             dayText?.let { add(Triple(stringResource(Res.string.battery_recent_since), it, "")) }
                             snapshot?.drivenKm?.let { add(Triple(stringResource(Res.string.battery_recent_driven), batteryNumberText(it, 1), "km")) }

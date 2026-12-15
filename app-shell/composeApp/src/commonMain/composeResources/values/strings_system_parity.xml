@@ -343,10 +343,6 @@
     <string name="asp_cms_refresh">Refresh vehicle messages</string>
     <string name="asp_cmi_read_all_confirm">Mark all %1$s for this account as read, then verify the unread count.</string>
     <string name="asp_cmi_channel_unread_total">%1$s · %2$d unread</string>
-    <string name="asp_cmi_delete">Delete message</string>
-    <string name="asp_cmi_delete_confirm">Delete this message? The server result will be checked after refresh.</string>
-    <string name="asp_cmi_clear_all">Clear this category</string>
-    <string name="asp_cmi_clear_all_confirm">Clear all messages in this category?</string>
     <string name="asp_cmi_mutation_read_ok">The server confirmed the read state.</string>
     <string name="asp_cmi_mutation_delete_ok">The server confirmed the deletion.</string>
     <string name="asp_cmi_mutation_failed">The server operation failed. Refresh and try again later.</string>

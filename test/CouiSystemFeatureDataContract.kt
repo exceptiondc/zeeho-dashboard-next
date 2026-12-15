@@ -19,6 +19,24 @@ fun main() {
     check(native.loaded && native.unreadCount == 2 && native.rows.size == 2)
     check(native.rows[0].let { it.id == "m1" && it.title == "Native title" && it.time == "Original time" && it.body == "Native body" && it.unread && it.imageUrl == null })
     check(!native.rows[1].unread)
+    val notifications = state("msg_list" to reply("""{"messageVOList":[
+        {"content":"Only body","extra":"broken JSON"},
+        {"title":"Subject","content":"Long text"},
+        {"content":"Summary","extra":{"description":"Full content"}},
+        {"content":"Preview","msgContent":"Full message"}
+    ]}"""))
+    for (kind in listOf(1, 2, 4)) {
+        val rows = androidSystemMessages(notifications, kind).rows
+        check(rows.first().id.isEmpty() && rows.first().body == "Only body")
+        check(rows[1].title == "Subject" && rows[1].body == "Long text")
+        check(rows[2].title == "Summary" && rows[2].body == "Full content")
+        check(rows[3].body == "Full message")
+    }
+    val alerts = androidSystemMessages(notifications, 3).rows
+    check(alerts[0].title == "Only body" && alerts[0].body.isEmpty())
+    check(alerts[1].body == "Long text")
+    val nested = state("msg_list" to reply("""{"list":[{"title":"Order","extra":{"content":"Payment complete"}}]}"""))
+    check(androidSystemMessages(nested, 4).rows.single().body == "Payment complete")
     val visibleImage = state("msg_list" to reply("""{"list":[{"id":"image","thumb":"https://example.invalid/image"}]}""")).copy(mapVisible = true)
     check(androidSystemMessages(visibleImage).rows.single().imageUrl == "https://example.invalid/image")
     check(androidSystemMessages(visibleImage.copy(mapVisible = false)).rows.single().imageUrl == null)

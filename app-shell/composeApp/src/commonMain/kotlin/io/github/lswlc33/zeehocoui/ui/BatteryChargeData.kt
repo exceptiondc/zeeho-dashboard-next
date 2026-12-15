@@ -15,15 +15,27 @@ data class BatteryRangeReadout(val identity: AppFeatureIdentity, val preferences
     val daysSinceCharge: Int? = null, val drivenKm: Double? = null, val usedPercent: Double? = null,
     val kmPerTenPercent: Double? = null, val lowReserve: Boolean = false, val depleted: Boolean = false)
 
-internal data class BatteryChargeEnergy(val kwh: Double?, val estimatedMinutes: Double?, val observedMinutes: Double?, val missingMinutes: Double?) {
-    val estimated: Boolean get() = estimatedMinutes?.let { it > 0 } == true
+internal data class BatteryChargeEnergy(
+    val kwh: Double?, val estimatedMinutes: Double?, val observedMinutes: Double?, val missingMinutes: Double?,
+    val partial: Boolean = false,
+) {
+    val estimated: Boolean get() = (estimatedMinutes ?: 0.0) > 0.0
 }
-internal fun batteryChargeEnergy(session: JsonObject?): BatteryChargeEnergy {
+
+/** Use the projected session energy, not a second integral over the displayed curve. */
+internal fun batteryChargeEnergy(session: JsonObject?, truncated: Boolean = false): BatteryChargeEnergy {
+    if (truncated || session?.text("truncated") == "true") return BatteryChargeEnergy(null, null, null, null, partial = true)
     val energy = session?.get("energy") as? JsonObject
-    return BatteryChargeEnergy((energy?.number("totalKwh") ?: session?.number("kwh"))?.takeIf { it >= 0 },
-        energy?.number("estimatedMin")?.takeIf { it >= 0 }, energy?.number("observedMin")?.takeIf { it >= 0 },
-        energy?.number("missingMin")?.takeIf { it >= 0 })
+    val missing = energy?.number("missingMin")?.takeIf { it >= 0 }
+    // An explicit null analysis is unknown; only legacy rows without an energy field can use kwh.
+    val kwh = if (session?.containsKey("energy") == true) energy?.number("totalKwh") else session?.number("kwh")
+    return BatteryChargeEnergy(kwh?.takeIf { it >= 0 }, energy?.number("estimatedMin")?.takeIf { it >= 0 },
+        energy?.number("observedMin")?.takeIf { it >= 0 }, missing,
+        partial = energy?.text("complete") == "false" || (missing ?: 0.0) > 1e-6)
 }
+
+internal fun batteryChargeKwhText(value: Double?): String = androidRideNumber(value, 3)
+
 internal fun batteryChargeVisibleSessions(sessions: List<JsonObject>?): List<JsonObject> =
     sessions.orEmpty().filterNot { it.text("hidden") == "true" }
 internal fun batteryChargeSelected(sessions: List<JsonObject>?, id: String?): JsonObject? =

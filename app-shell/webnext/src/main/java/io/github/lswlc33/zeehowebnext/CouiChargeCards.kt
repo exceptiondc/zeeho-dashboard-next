@@ -119,6 +119,9 @@ private fun chargeSessionOf(row: JSONObject): ChargeSession? {
     val from = row.optLong("from", 0).takeIf { it > 0 } ?: times.minOrNull() ?: return null
     val to = row.optLong("to", 0).takeIf { it > 0 } ?: times.maxOrNull() ?: from
     fun socOf(p: JSONObject?) = p?.optInt("soc", -1)?.takeIf { it in 0..100 }
+    val truncated = row.optBoolean("truncated") || row.optBoolean("curveOnly") ||
+        row.optInt("rawCount", points.size) > points.size || row.optInt("n", points.size) > points.size ||
+        pts.length() != points.size || points.any { it.optBoolean("curveOnly") }
     return ChargeSession(
         id = row.optString("id"),
         fromMs = from,
@@ -128,8 +131,8 @@ private fun chargeSessionOf(row: JSONObject): ChargeSession? {
         socEnd = socOf(points.lastOrNull()),
         minutes = chargeDurationMinutes(row),
         points = points,
-        truncated = row.optBoolean("truncated") || pts.length() > 2000,
-        rangeCycle = couiRangeCycle(row, points, row.optBoolean("truncated") || pts.length() > 2000),
+        truncated = truncated,
+        rangeCycle = couiRangeCycle(row, points, truncated),
     )
 }
 

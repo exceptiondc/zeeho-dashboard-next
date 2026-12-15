@@ -98,6 +98,22 @@ check('actual WebView bridge keeps raw summaries and compares projected Ah to un
     assert.equal(two.displaySummaries[id].durMin, one.displaySummaries[id].durMin);
   }
 });
+check('a clipped sample window never becomes the full-session total', () => {
+  const pts = Array.from({ length: 600 }, (_, i) => ({ t: now + i * 60000, w: 432, v: 72, a: 6, soc: 40, state: 1 }));
+  for (const truncated of [false, true]) {
+    sandbox.__batterySummaries = {};
+    const raw = { id: 'window', ended: true, truncated, pts };
+    vm.runInContext(bridgeScript('task', { literal: JSON.stringify(raw) }), sandbox);
+    const row = sandbox.__batterySummaries.window;
+    assert.equal(row.truncated, truncated);
+    if (truncated) {
+      for (const key of ['energy', 'kwh', 'energyRepair', 'totalKwh', 'health']) assert.equal(row[key], null, key);
+      assert.equal(C.projectDisplay(row, 2).energy, null);
+    } else {
+      near(row.energy.totalKwh, 432 * 599 / 60000);
+    }
+  }
+});
 check('actual WebView bridge leaves empty and SOC-only capacity unknown in single and dual modes', () => {
   for (const scale of [1, 2]) for (const onlySoc of [false, true]) {
     sandbox.__batterySummaries = {};

@@ -30,7 +30,7 @@ internal fun androidSystemAllUnread(reply: AppReply?): Int? {
     return count?.takeIf { it >= 0 }
 }
 
-internal fun androidSystemMessages(state: AppState): AndroidSystemMessages {
+internal fun androidSystemMessages(state: AppState, messageKind: Int? = null): AndroidSystemMessages {
     if (state.account == null) return AndroidSystemMessages()
     val reply = state.responses["msg_list"]?.takeIf { it.ok }
     val data = reply?.data as? JsonObject
@@ -42,30 +42,30 @@ internal fun androidSystemMessages(state: AppState): AndroidSystemMessages {
     return AndroidSystemMessages(
         loaded = rows != null,
         rows = rows.orEmpty().mapNotNull { it as? JsonObject }.map { raw ->
-            val row = if (nativeRows == null) raw else {
-                val extra = when (val value = raw["extra"]) {
-                    is JsonObject -> value
-                    is JsonPrimitive -> runCatching { Json.parseToJsonElement(value.content) as? JsonObject }.getOrNull()
-                    else -> null
-                }
-                buildJsonObject {
-                    raw.forEach { (key, value) -> put(key, value) }
-                    put("id", raw.text("id", "messageId"))
-                    put("title", raw.text("content"))
-                    put("time", raw.text("messageTime", "messageTimeStr"))
-                    put("detail", extra?.text("detail").orEmpty())
-                    put("thumb", extra?.text("addressThumbnail", "imageUrl").orEmpty()
-                        .ifBlank { raw.text("imageUrl", "addressThumbnail") })
-                }
+            val extra = when (val value = raw["extra"]) {
+                is JsonObject -> value
+                is JsonPrimitive -> runCatching { Json.parseToJsonElement(value.content) as? JsonObject }.getOrNull()
+                else -> null
             }
-            val title = row.text("title", "msgTitle")
-            val unread = row["unread"] as? JsonPrimitive
+            val content = raw.text("content")
+            val explicitTitle = raw.text("title", "msgTitle").ifBlank { extra?.text("title", "msgTitle").orEmpty() }
+            val body = extra?.text("detail", "description", "body", "msgContent").orEmpty()
+                .ifBlank { raw.text("detail", "description", "body", "msgContent") }
+                .ifBlank { extra?.text("content").orEmpty() }
+                .ifBlank {
+                    // Vehicle alerts without a separate title reuse the list text in the detail dialog.
+                    content.takeUnless { it == explicitTitle || messageKind == 3 && explicitTitle.isBlank() }.orEmpty()
+                }
+            val title = explicitTitle.ifBlank { content.ifBlank { body } }
+            val image = extra?.text("addressThumbnail", "imageUrl").orEmpty()
+                .ifBlank { raw.text("thumb", "imageUrl", "addressThumbnail") }
+            val unread = raw["unread"] as? JsonPrimitive
             AndroidSystemMessage(
-                id = row.text("id", "messageId"),
+                id = raw.text("id", "messageId"),
                 title = title,
-                time = row.text("time", "createDate"),
-                body = row.text("detail", "content", "msgContent", "body").takeUnless { it == title }.orEmpty(),
-                imageUrl = row.text("thumb", "imageUrl", "addressThumbnail").takeIf { state.mapVisible && it.startsWith("https://", ignoreCase = true) },
+                time = raw.text("messageTime", "messageTimeStr", "time", "createDate"),
+                body = body,
+                imageUrl = image.takeIf { state.mapVisible && it.startsWith("https://", ignoreCase = true) },
                 // The native protocol uses 0 for unread, but normalized replies use JSON booleans.
                 unread = if (unread != null && !unread.isString && unread.booleanOrNull != null)
                     unread.booleanOrNull == true else unread?.contentOrNull == "0",

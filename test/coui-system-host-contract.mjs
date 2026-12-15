@@ -56,7 +56,10 @@ assert.match(host,/previewDelegate\.isInitialized/);
 assert.match(host,/"widget_preview" -> readWidgetPreview/);
 for(const [name,source] of pages) assert.doesNotMatch(source,/feedback\.draft\(|feedback\.unavailable\(\)/,name+' still contains a draft action');
   assert.match(pages.find(([n])=>n==='AndroidSystemFeaturePages.kt')[1],/mutateSystemMessages\(repo, captured, kind, endpoint, messageId/);
-  assert.match(pages.find(([n])=>n==='AndroidSystemFeaturePages.kt')[1],/msg_read_one|msg_del_one|msg_read_all|msg_del_all/);
+const inbox = pages.find(([n]) => n === 'AndroidSystemFeaturePages.kt')[1];
+assert.match(inbox, /msg_read_one/);
+assert.match(inbox, /msg_read_all/);
+assert.doesNotMatch(inbox, /msg_del_one|msg_del_all/);
 assert.match(pages.find(([n])=>n==='AndroidSystemFeaturePages.kt')[1],/repository.confirmFeatureWrite\(ticket.id\)/);
 assert.match(pages.find(([n])=>n==='AndroidSystemFeatureData.kt')[1],/state\.mapVisible/);
 

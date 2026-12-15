@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.data.AppState
 import io.github.lswlc33.zeehocoui.data.AppVehicle
+import io.github.lswlc33.zeehocoui.data.number
 import io.github.lswlc33.zeehocoui.data.text
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
@@ -50,5 +51,32 @@ internal fun VehiclePickerContent(state: AppState, busy: Boolean, onSelect: (App
                 }
             }
         }
+        vehicles.firstOrNull { it.ownerAccountId == state.selectedVehicleAccountId && it.vin == state.selectedVin }
+            ?.let { SelectedVehicleInfo(state, it) }
+    }
+}
+
+@Composable
+private fun SelectedVehicleInfo(state: AppState, vehicle: AppVehicle) {
+    val home = state.responses["vehicle_home"]?.takeIf { it.live }?.obj()?.takeIf {
+        val vin = it.text("vinNo", "vin")
+        vin.isBlank() || vin == vehicle.vin
+    }
+    fun field(vararg keys: String) = home?.text(*keys).orEmpty().ifBlank { vehicle.raw.text(*keys) }.trim()
+    val model = listOf(field("vehicleType", "type"), field("vehicleTypeName", "typeName"))
+        .filter(String::isNotBlank).distinctBy { it.lowercase() }.joinToString("/")
+    val mileage = home?.number("totalRideMile", "totalMileage", "mileage")?.takeIf { it >= 0 }
+        ?: state.status?.takeUnless { it.stale }?.mileageKm?.takeIf { it >= 0 }
+        ?: vehicle.raw.number("totalRideMile", "totalMileage", "mileage")?.takeIf { it >= 0 }
+    val unknown = stringResource(Res.string.ios_unknown)
+    val owner = if (vehicle.shared) field("shareNickName", "shareName").ifBlank { unknown }
+        else accountLabel(state, vehicle.ownerAccountId)
+    PreferenceCategory(title = stringResource(Res.string.vman_info_card))
+    RowsCard {
+        item { BasicComponent(title = stringResource(Res.string.vman_vehicle_alias), summary = vehicle.name.ifBlank { unknown }) }
+        item { BasicComponent(title = stringResource(Res.string.vman_vehicle_model), summary = model.ifBlank { unknown }) }
+        item { BasicComponent(title = stringResource(Res.string.vman_activation_time), summary = field("activationDate").ifBlank { unknown }) }
+        item { BasicComponent(title = stringResource(Res.string.parity_total_mileage), summary = reading(mileage, " km")) }
+        item { BasicComponent(title = stringResource(Res.string.vman_vehicle_owner), summary = owner) }
     }
 }

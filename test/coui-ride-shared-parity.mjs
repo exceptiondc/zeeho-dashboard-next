@@ -89,7 +89,11 @@ assert.match(charge, /CouiBottomSheet\(show = selectedKey != null/);
 assert.match(charge, /batteryChargeSelected\(sessions, selectedKey\)/);
 for (const metric of ['soc', 'w', 'v', 'a']) assert.ok(charge.includes('"' + metric + '"'));
 assert.match(charge, /batteryChargeEnergy\(session\)/);
-assert.match(chargeData, /energy\?\.number\("totalKwh"\) \?: session\?\.number\("kwh"\)/);
+assert.ok(chargeData.includes('energy?.number("totalKwh") else session?.number("kwh")'));
+assert.ok(chargeData.includes('androidRideNumber(value, 3)'));
+for (const source of [charge, read('BatteryHistoryPage.kt')]) assert.ok(source.includes('batteryChargeEnergySummary(energy)'));
+assert.ok(charge.includes('batteryChargeKwhText(energy.kwh)'));
+assert.ok(read('BatteryChargeHomeRecent.kt').includes('batteryChargeKwhText(it)'));
 assert.doesNotMatch(charge, /soc\s*[*/]\s*2|kwh\s*\?:\s*0/);
 ordered(telemetry, ['item("hint")', 'item("chart")', 'item("stats")', 'item("samples")']);
 assert.match(telemetry, /listOf\(1L, 3L, 7L\)\[range\]/);
@@ -133,6 +137,8 @@ const helpers = [
   '  check(androidRideYearMonths("2026-12-05").size == 13)',
   '  check(androidRideSum(listOf(0.0, 2.5)) == 2.5 && androidRideSum(listOf(2.5, null)) == null)',
   '  check(androidRideNumber(null) == "—" && androidRideNumber(Double.NaN) == "—")',
+  '  check(androidRideNumber(1.234, 3) == "1.234" && androidRideNumber(0.0432, 3) == "0.043")',
+  '  check(androidRideNumber(1.2, 3) == "1.200" && androidRideNumber(1.9999, 3) == "2.000")',
   '  check(androidRideMinutes(null) == "—" && androidRideMinutes(-1.0) == "—")',
   '  val t = 1_700_000_000_000L',
   '  check(androidRideMillis("1700000000") == t && androidRideMillis("NaN") == null)',

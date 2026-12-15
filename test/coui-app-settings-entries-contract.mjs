@@ -10,6 +10,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = relative => readFile(path.join(root, relative), 'utf8').then(text => text.replaceAll('\r\n', '\n'));
 const ui = 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/';
 
+test('the account detail copy action uses a transparent button and keeps its account check', async () => {
+  const sheet = await read(ui + 'ui/SharedCommonTopBar.kt');
+  const from = sheet.indexOf('Res.string.secondary_coui_login_credential');
+  const to = sheet.indexOf('Res.string.secondary_coui_copy_token', from);
+  assert.ok(from >= 0 && to > from);
+  const copy = sheet.slice(from, to);
+  assert.ok(copy.includes('Color.Transparent') && copy.includes('materialBackdrop = false'));
+  assert.ok(copy.includes('it.id == shown.id && it.token == shown.token'));
+});
+
 test('the app settings sheet no longer offers backup and migration', async () => {
   const [sheet, systemPage, route, routes] = await Promise.all([
     read(ui + 'ui/SharedCommonTopBar.kt'),

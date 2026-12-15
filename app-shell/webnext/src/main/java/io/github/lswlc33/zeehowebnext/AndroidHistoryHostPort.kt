@@ -200,9 +200,9 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
                         put("id", session.id); put("from", session.fromMs); put("to", session.toMs)
                         put("ended", session.ended); put("truncated", session.truncated); put("hidden", session.hidden)
                         session.minutes?.let { put("durMin", it) }
-                        val energy = (summary?.get("energy") as? JsonObject)?.historyNumber("totalKwh") ?: summary?.historyNumber("kwh")
-                        energy?.let { put("kwh", it) }
-                        (summary?.get("energy") as? JsonObject)?.let { put("energy", it) }
+                        val energy = (summary?.get("energy") as? JsonObject)?.takeUnless { session.truncated }
+                        put("energy", energy ?: JsonNull)
+                        put("kwh", energy?.get("totalKwh") ?: JsonNull)
                         chargeEta(session.points)?.let { eta -> put("eta", buildJsonObject {
                             eta.etaMinutes?.let { put("minutes", it) }; eta.atMs?.let { put("at", it) }
                             put("ratePerHour", eta.ratePerHour); put("stalled", eta.stalled)

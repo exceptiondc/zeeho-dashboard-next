@@ -14,7 +14,7 @@
     <string name="parity_seat_unknown">座桶状态未知</string>
     <string name="parity_horn_long_press">长按大声鸣笛</string>
     <string name="parity_current_vehicle">当前车辆</string>
-    <string name="parity_own_vehicles">自有车辆</string>
+    <string name="parity_own_vehicles">我的车辆</string>
     <string name="parity_shared_vehicles">共享车辆</string>
     <string name="parity_vehicle_summary">%1$s · %2$s</string>
     <string name="parity_vehicle_model">车辆型号</string>

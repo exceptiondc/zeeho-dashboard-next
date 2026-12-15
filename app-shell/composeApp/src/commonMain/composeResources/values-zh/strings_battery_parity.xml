@@ -16,6 +16,9 @@
     <string name="battery_parity_tomorrow">明天 %1$s</string>
     <string name="battery_parity_estimated_energy">估算电量</string>
     <string name="battery_parity_total_energy">充电量合计</string>
+    <string name="battery_parity_partial_energy">部分覆盖电量</string>
+    <string name="battery_parity_energy_unavailable">充电量未知</string>
+    <string name="battery_parity_truncated_energy">此记录的采样已截断，无法计算整场充电量。</string>
     <string name="battery_parity_repaired">含缺测补算，合计为估算值。</string>
     <string name="battery_parity_coverage">实际覆盖 %1$s · 缺测 %2$s</string>
     <string name="battery_parity_average">平均值</string>

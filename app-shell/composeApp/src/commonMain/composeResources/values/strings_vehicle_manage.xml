@@ -6,6 +6,10 @@
     <string name="vman_detail">Vehicle details</string>
     <string name="vman_detail_open">Open vehicle details</string>
     <string name="vman_info_card">Vehicle information</string>
+    <string name="vman_vehicle_alias">Vehicle alias</string>
+    <string name="vman_vehicle_model">Model / type</string>
+    <string name="vman_activation_time">Activation time</string>
+    <string name="vman_vehicle_owner">Vehicle owner</string>
     <string name="vman_manage_card">Vehicle management</string>
     <string name="vman_alias">Name</string>
     <string name="vman_alias_edit">Change name</string>

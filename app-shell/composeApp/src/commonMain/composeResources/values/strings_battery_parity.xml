@@ -16,6 +16,9 @@
     <string name="battery_parity_tomorrow">Tomorrow at %1$s</string>
     <string name="battery_parity_estimated_energy">Estimated energy</string>
     <string name="battery_parity_total_energy">Total energy</string>
+    <string name="battery_parity_partial_energy">Energy from partial coverage</string>
+    <string name="battery_parity_energy_unavailable">Energy unavailable</string>
+    <string name="battery_parity_truncated_energy">This record has truncated samples, so its full-session energy is unknown.</string>
     <string name="battery_parity_repaired">Includes estimates for missing samples; the total is an estimate.</string>
     <string name="battery_parity_coverage">Observed %1$s · Missing %2$s</string>
     <string name="battery_parity_average">Average</string>
