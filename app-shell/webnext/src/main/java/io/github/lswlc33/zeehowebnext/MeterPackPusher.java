@@ -1,6 +1,7 @@
 package io.github.lswlc33.zeehowebnext;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
@@ -17,13 +18,28 @@ public final class MeterPackPusher {
 
     public static final String REMOTE_NAME = "GEMINI_PACK.BIN";
 
-    private static final int STEP_GAP_MS = 200;
+    /** 对齐参考实现（ZEEWHO KeyOTA）：发完大小与文件名后各等待 1 秒。 */
+    private static final int SIZE_GAP_MS = 1000;
 
-    private static final int FILE_DRAIN_WAIT_MS = 3000;
+    private static final int FILENAME_GAP_MS = 1000;
 
-    private static final int FILENAME_GAP_MS = 2000;
+    /**
+     * 排空落盘：至少等待 3.5 秒，并且连续 2 秒未再收到仪表回包（ACK / 任何数据）才允许触发；
+     * 超过 25 秒仍有回包则放弃触发，避免在仪表尚未落盘完成时误发 OTA。
+     */
+    private static final int DRAIN_MIN_MS = 3500;
+
+    private static final int DRAIN_QUIET_MS = 2000;
+
+    private static final int DRAIN_MAX_MS = 25000;
+
+    private static final int DRAIN_POLL_MS = 50;
 
     private static final int OBSERVE_WAIT_MS = 15000;
+
+    private static final int OBSERVE_POLL_MS = 50;
+
+    private static final int READ_TIMEOUT_MS = 500;
 
     private static final int PORT_WAIT_MS = 30000;
 
@@ -31,7 +47,15 @@ public final class MeterPackPusher {
 
     private static final int PORT_CONNECT_TIMEOUT_MS = 1000;
 
-    private static final int CHUNK = 1024 * 1024;
+    /** 与参考实现一致，正文按 128 KiB 分块发送。 */
+    private static final int CHUNK = 128 * 1024;
+
+    /** 仪表回执 ACK 的固定三字节序列。 */
+    private static final byte ACK_1 = (byte) 0x82;
+
+    private static final byte ACK_2 = (byte) 0x86;
+
+    private static final byte ACK_3 = (byte) 0x96;
 
     private MeterPackPusher() {
     }
@@ -65,8 +89,16 @@ public final class MeterPackPusher {
         Socket create() throws IOException;
     }
 
+    /** 大小帧：参考实现对恰好 6 位的大小追加换行符（旧固件兼容）。 */
+    static String sizeFrame(long total) {
+        String size = Long.toString(total);
+        return size.length() == 6 ? size + "\n" : size;
+    }
+
     public static Result push(InetAddress host, BoundSocket bound, File pack, boolean triggerFlash, Callback cb) {
         Socket s = null;
+        Receiver receiver = null;
+        Thread reader = null;
         String stage = "verify";
         long sent = 0;
         try {
@@ -111,19 +143,25 @@ public final class MeterPackPusher {
             cb.onLog("tcp connected; attempts=" + attemptNumber);
             cb.onPhase("connect");
             s.setTcpNoDelay(true);
-            s.setSoTimeout(15000);
+            s.setSoTimeout(READ_TIMEOUT_MS);
             OutputStream os = s.getOutputStream();
+
+            // 对齐参考实现：连接建立后立即持续读取仪表回包，发送正文不再停止读取。
+            receiver = new Receiver(s.getInputStream());
+            reader = new Thread(receiver, "meter-ota-rx");
+            reader.setDaemon(true);
+            reader.start();
 
             stage = "size";
             checkCurrent(cb);
-            os.write(String.valueOf(total).getBytes(StandardCharsets.ISO_8859_1));
+            os.write(sizeFrame(total).getBytes(StandardCharsets.US_ASCII));
             os.flush();
-            cb.onLog("size sent; bytes=" + total + "; waitMs=" + STEP_GAP_MS);
-            Thread.sleep(STEP_GAP_MS);
+            cb.onLog("size sent; bytes=" + total + "; waitMs=" + SIZE_GAP_MS);
+            Thread.sleep(SIZE_GAP_MS);
 
             stage = "filename";
             checkCurrent(cb);
-            os.write(REMOTE_NAME.getBytes(StandardCharsets.ISO_8859_1));
+            os.write(REMOTE_NAME.getBytes(StandardCharsets.US_ASCII));
             os.flush();
             cb.onLog("filename sent; name=" + REMOTE_NAME + "; waitMs=" + FILENAME_GAP_MS);
             Thread.sleep(FILENAME_GAP_MS);
@@ -131,12 +169,13 @@ public final class MeterPackPusher {
             stage = "data";
             cb.onPhase("data");
             byte[] buf = new byte[CHUNK];
-            try (InputStream in = new java.io.FileInputStream(pack)) {
+            try (InputStream in = new FileInputStream(pack)) {
                 int n;
                 long lastLog = 0;
                 while ((n = in.read(buf)) > 0) {
                     checkCurrent(cb);
                     os.write(buf, 0, n);
+                    os.flush();
                     sent += n;
                     if (sent < total || !triggerFlash) cb.onProgress(sent, total);
                     long now = System.currentTimeMillis();
@@ -154,10 +193,8 @@ public final class MeterPackPusher {
             }
 
             stage = "drain";
-            if (triggerFlash) cb.onPhase("drain");
-            cb.onLog("drain begin; waitMs=" + FILE_DRAIN_WAIT_MS);
-            Thread.sleep(FILE_DRAIN_WAIT_MS);
-            cb.onLog("drain complete");
+            cb.onPhase("drain");
+            awaitDrain(receiver, cb);
 
             if (!triggerFlash) {
                 cb.onLog("→ done (no flash trigger)");
@@ -165,6 +202,7 @@ public final class MeterPackPusher {
             }
             stage = "pre_trigger_check";
             checkCurrent(cb);
+            receiver.throwIfBroken();
             stage = "trigger";
             cb.onPhase("trigger");
             cb.onLog("trigger write begin");
@@ -174,15 +212,23 @@ public final class MeterPackPusher {
             stage = "wait";
             cb.onPhase("wait");
             cb.onProgress(sent, total);
-            return observeFlash(s, cb);
+            return observeFlash(receiver, cb);
         } catch (Exception e) {
             cb.onFailure(e);
             cb.onLog("push failed; stage=" + stage + "; sent=" + sent + "; error=" + InstrumentSocketDiagnostics.errorCode(e));
             return Result.FAILED;
         } finally {
+            if (receiver != null) receiver.stop();
             try {
                 if (s != null) s.close();
             } catch (Exception ignored) {
+            }
+            if (reader != null) {
+                try {
+                    reader.join(1000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
     }
@@ -192,34 +238,66 @@ public final class MeterPackPusher {
         cb.checkCurrent();
     }
 
-    private static Result observeFlash(Socket s, Callback cb) {
-        long deadline = System.nanoTime() + OBSERVE_WAIT_MS * 1_000_000L;
-        byte[] buf = new byte[4096];
-        long received = 0;
-        cb.onLog("trigger write complete; responseWaitMs=" + OBSERVE_WAIT_MS);
+    private static void pause(long ms) throws InterruptedIOException {
         try {
-            s.setSoTimeout(500);
-            InputStream in = s.getInputStream();
-            while (System.nanoTime() < deadline) {
-                int n;
-                try {
-                    n = in.read(buf);
-                } catch (SocketTimeoutException e) {
-                    continue;
-                }
-                if (n < 0) {
-                    cb.onLog("closed by meter; received=" + received);
-                    return received > 0 ? Result.FLASH_REPLY : Result.FLASH_DISCONNECTED;
-                }
-                if (n == 0) continue;
-                // 只记录字节数，响应内容可能是文件接收回执或错误，不能证明刷写已开始。
-                if (received == 0) cb.onLog("first reply; bytes=" + n);
-                received += n;
-            }
-        } catch (IOException e) {
-            cb.onLog("read error=" + InstrumentSocketDiagnostics.errorCode(e) + "; received=" + received);
-            return received > 0 ? Result.FLASH_REPLY : Result.FLASH_DISCONNECTED;
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            InterruptedIOException failure = new InterruptedIOException();
+            failure.initCause(e);
+            throw failure;
         }
+    }
+
+    /**
+     * 参考实现 _awaitDrain：轮询会话状态，直到已等待至少 3.5 秒且连续 2 秒无回包；
+     * 期间连接断开 / 出错 / 持续回包超过 25 秒都抛异常，让调用方放弃发送 OTA。
+     */
+    private static void awaitDrain(Receiver receiver, Callback cb) throws IOException {
+        long startedAt = System.nanoTime();
+        cb.onLog("drain begin; minMs=" + DRAIN_MIN_MS + "; quietMs=" + DRAIN_QUIET_MS + "; maxMs=" + DRAIN_MAX_MS);
+        while (true) {
+            checkCurrent(cb);
+            receiver.throwIfBroken();
+            long now = System.nanoTime();
+            long elapsedMs = (now - startedAt) / 1_000_000L;
+            if (elapsedMs >= DRAIN_MAX_MS) {
+                throw new IOException("meter kept replying during drain; abort before OTA");
+            }
+            long last = receiver.lastReceiveNanos();
+            long quietMs = last == 0 ? elapsedMs : (now - last) / 1_000_000L;
+            if (elapsedMs >= DRAIN_MIN_MS && quietMs >= DRAIN_QUIET_MS) {
+                cb.onLog("drain complete; acks=" + receiver.ackCount() + "; received=" + receiver.receivedBytes()
+                        + "; waitedMs=" + elapsedMs);
+                return;
+            }
+            pause(DRAIN_POLL_MS);
+        }
+    }
+
+    private static Result observeFlash(Receiver receiver, Callback cb) throws IOException {
+        long deadline = System.nanoTime() + OBSERVE_WAIT_MS * 1_000_000L;
+        long base = receiver.receivedBytes();
+        boolean first = true;
+        cb.onLog("trigger write complete; responseWaitMs=" + OBSERVE_WAIT_MS);
+        while (System.nanoTime() < deadline) {
+            long received = receiver.receivedBytes() - base;
+            if (first && received > 0) {
+                first = false;
+                cb.onLog("first reply; bytes=" + received);
+            }
+            IOException error = receiver.error();
+            if (error != null) {
+                cb.onLog("read error=" + InstrumentSocketDiagnostics.errorCode(error) + "; received=" + received);
+                return received > 0 ? Result.FLASH_REPLY : Result.FLASH_DISCONNECTED;
+            }
+            if (receiver.disconnected()) {
+                cb.onLog("closed by meter; received=" + received);
+                return received > 0 ? Result.FLASH_REPLY : Result.FLASH_DISCONNECTED;
+            }
+            pause(OBSERVE_POLL_MS);
+        }
+        long received = receiver.receivedBytes() - base;
         cb.onLog("observation ended; received=" + received);
         return received > 0 ? Result.FLASH_REPLY : Result.FLASH_NO_REPLY;
     }
@@ -241,6 +319,130 @@ public final class MeterPackPusher {
         } catch (Throwable t) {
             cb.onLog("verify error=" + t.getClass().getSimpleName());
             return false;
+        }
+    }
+
+    /**
+     * 后台读取仪表回包（对应参考实现 _KeyOtaSocketSession 的 listen/onData/onError/onDone）：
+     * 记录最近回包时间、累计字节数、ACK 次数和断线/异常状态，供排空等待与触发后观察使用。
+     */
+    private static final class Receiver implements Runnable {
+        private final InputStream in;
+        private final Object lock = new Object();
+        private final byte[] buf = new byte[8192];
+        private final byte[] tail = new byte[2];
+        private int tailLength;
+        private long lastReceiveNanos;
+        private long receivedBytes;
+        private long ackCount;
+        private volatile boolean disconnected;
+        private volatile IOException error;
+        private volatile boolean stopped;
+
+        Receiver(InputStream in) {
+            this.in = in;
+        }
+
+        @Override
+        public void run() {
+            try {
+                while (!stopped) {
+                    int n;
+                    try {
+                        n = in.read(buf);
+                    } catch (SocketTimeoutException e) {
+                        continue;
+                    } catch (IOException e) {
+                        if (!stopped) {
+                            error = e;
+                            disconnected = true;
+                        }
+                        return;
+                    }
+                    if (n < 0) {
+                        disconnected = true;
+                        return;
+                    }
+                    if (n == 0) continue;
+                    append(n);
+                }
+            } catch (RuntimeException e) {
+                if (!stopped) {
+                    error = new IOException(e.toString());
+                    disconnected = true;
+                }
+            }
+        }
+
+        private void append(int n) {
+            synchronized (lock) {
+                lastReceiveNanos = System.nanoTime();
+                receivedBytes += n;
+                ackCount += countAcks(buf, n);
+            }
+        }
+
+        /** 跨包统计 0x82 0x86 0x96 序列；保留末尾两字节用于下一个分片。 */
+        private long countAcks(byte[] data, int n) {
+            byte[] scan = new byte[tailLength + n];
+            System.arraycopy(tail, 0, scan, 0, tailLength);
+            System.arraycopy(data, 0, scan, tailLength, n);
+            long count = 0;
+            int i = 0;
+            while (i + 3 <= scan.length) {
+                if (scan[i] == ACK_1 && scan[i + 1] == ACK_2 && scan[i + 2] == ACK_3) {
+                    count++;
+                    i += 3;
+                } else {
+                    i++;
+                }
+            }
+            int keep = Math.min(2, scan.length - i);
+            if (keep > 0) {
+                System.arraycopy(scan, scan.length - keep, tail, 0, keep);
+            }
+            tailLength = keep;
+            return count;
+        }
+
+        void stop() {
+            stopped = true;
+        }
+
+        void throwIfBroken() throws IOException {
+            IOException failure = error;
+            if (failure != null) {
+                IOException wrapped = new IOException("meter connection error: " + failure.getClass().getSimpleName());
+                wrapped.initCause(failure);
+                throw wrapped;
+            }
+            if (disconnected) throw new IOException("meter closed 10086 connection");
+        }
+
+        boolean disconnected() {
+            return disconnected;
+        }
+
+        IOException error() {
+            return error;
+        }
+
+        long lastReceiveNanos() {
+            synchronized (lock) {
+                return lastReceiveNanos;
+            }
+        }
+
+        long receivedBytes() {
+            synchronized (lock) {
+                return receivedBytes;
+            }
+        }
+
+        long ackCount() {
+            synchronized (lock) {
+                return ackCount;
+            }
         }
     }
 

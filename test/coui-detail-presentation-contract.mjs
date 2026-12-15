@@ -86,6 +86,15 @@ assert.match(verify, /verifyAny\(File f, Progress progress\)/);
 assert.match(pusher, /PORT = 10086/);
 assert.match(phoneOtaWire, /PORT = 10950/);
 assert.match(pusher, /attempt = bound\.create\(\);/);
+// 10086 离线推包与 ZEEWHO KeyOTA 对齐：1 秒帧间隔、128 KiB 分块、6 位大小加换行、动态排空后才发 OTA。
+assert.match(pusher, /SIZE_GAP_MS = 1000/);
+assert.match(pusher, /FILENAME_GAP_MS = 1000/);
+assert.match(pusher, /DRAIN_MIN_MS = 3500/);
+assert.match(pusher, /DRAIN_QUIET_MS = 2000/);
+assert.match(pusher, /DRAIN_MAX_MS = 25000/);
+assert.match(pusher, /CHUNK = 128 \* 1024/);
+assert.match(pusher, /size\.length\(\) == 6 \? size \+ "\\n" : size/);
+assert.match(pusher, /os\.write\("OTA"\.getBytes\(StandardCharsets\.ISO_8859_1\)\)/);
 assert.match(meterRoute, /network\?\.socketFactory\?\.createSocket\(\)/);
 assert.match(meterRoute, /dhcp == defaultAddress && gateway == null/);
 assert.doesNotMatch(pusher, /10950|recvVerifyAckFlag|0x10000011|0x100000FF/);
