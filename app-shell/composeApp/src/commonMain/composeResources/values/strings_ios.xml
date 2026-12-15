@@ -7,6 +7,11 @@
     <string name="ios_vehicles">Select vehicle</string>
     <string name="ios_history">Battery history</string>
     <string name="ios_settings">Settings</string>
+    <string name="ios_parallel_rendering">Parallel rendering</string>
+    <string name="ios_parallel_rendering_on">On. If the screen flickers when scrolling or switching pages, try turning this off.</string>
+    <string name="ios_parallel_rendering_off">Off. The app is using serial rendering.</string>
+    <string name="ios_parallel_rendering_pending_off">Still on. Fully close and reopen the app to turn it off.</string>
+    <string name="ios_parallel_rendering_pending_on">Still off. Fully close and reopen the app to turn it on.</string>
     <string name="ios_capabilities">iOS capabilities</string>
     <string name="ios_back">Back</string>
     <string name="ios_cancel">Cancel</string>

@@ -146,16 +146,17 @@ test('native host entries dismiss the app-settings sheet before navigation', asy
   assert.ok(settings.indexOf(nativeAction) > settingsCard, 'Native entries follow the shared settings cards');
   assert.ok(settings.indexOf(nativeAction) < settings.indexOf('show = shown != null'));
   assert.match(settings, /onDismissFinished = \{\s*val route = pendingRoute\s*pendingRoute = null\s*onDismissFinished\?\.invoke\(\)\s*if \(route != null\) onOpen\(route\)/);
-  assert.match(dashboard, /nativeEntries = \{ openAfterDismiss -> SharedNativeSettingsEntries\(widgetsAvailable, openCarPlay != null, openAfterDismiss\) \}/);
+  assert.match(dashboard, /nativeEntries = \{ openAfterDismiss -> SharedNativeSettingsEntries\(widgetsAvailable, openAfterDismiss\) \}/);
   assert.doesNotMatch(dashboard, /nativeEntries = \{[^\n]*::open/);
   assert.match(dashboard, /onAppSettings = \{ bar.settings = true \}/);
   assert.match(dashboard, /FloatingNavigationBarItem\(tab == 0, \{ tab = 0 \}, CouiMaterialSymbols\.VehicleScooter,/);
   assert.match(dashboard, /selectedColor = COUITheme\.colorScheme\.primary/);
   const entries = await readFile(new URL('SharedNativeSettingsEntries.kt', ui), 'utf8');
-  // 6688d40 移除 APP 设置内重复的小组件/CarPlay 入口（入口改由车辆设置与车机互联承载）：
-  // 槽位保留给宿主，但当前不再渲染任何条目。
-  assert.doesNotMatch(entries, /RowsCard\(|ArrowPreference\(|Card\(/);
-  assert.match(entries, /\) = Unit/, 'The native entries slot renders nothing');
+  // The optional renderer control must not restore the old widget/CarPlay links or leave an empty Android card.
+  assert.doesNotMatch(entries, /RowsCard\(|ArrowPreference\(|onOpen\(/);
+  assert.match(entries, /LocalParallelRenderingPreference = staticCompositionLocalOf<ParallelRenderingPreference\?> \{ null \}/);
+  assert.match(entries, /val rendering = LocalParallelRenderingPreference\.current \?: return\s+Card\(/);
+  assert.match(entries, /SwitchPreference\([\s\S]*checked = rendering\.selected,[\s\S]*onCheckedChange = rendering::select/);
   const root = await readFile(new URL('ZeehoCouiApp.kt', ui), 'utf8');
   const modalOpen = root.slice(root.indexOf('if (route.path.substringBefore'), root.indexOf('val current = stack.map'));
   assert.match(modalOpen, /appSettingsVisible = true/);
