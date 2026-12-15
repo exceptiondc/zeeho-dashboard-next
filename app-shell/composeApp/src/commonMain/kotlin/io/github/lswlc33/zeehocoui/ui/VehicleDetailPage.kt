@@ -136,7 +136,7 @@ internal fun VehicleDetailPage(
                 }
                 item {
                     BasicComponent(title = stringResource(Res.string.vman_alias_edit),
-                        summary = if (current) "" else stringResource(Res.string.vman_unbind_select_first),
+                        summary = if (current) null else stringResource(Res.string.vman_unbind_select_first),
                         enabled = !busy && current,
                         onClick = { aliasDraft = vehicle.name })
                 }

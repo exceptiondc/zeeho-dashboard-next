@@ -114,10 +114,6 @@ internal fun AutomationSettingsPage(
         snackbarHostState = snackbar,
         onBack = { requestLeave("back") },
         actions = {
-            LoadingButton(text = stringResource(Res.string.asp_cu_save), enabled = model.canSave, isLoading = false,
-                onClick = { confirmation = "save" }, colors = ButtonDefaults.textButtonColorsPrimary(),
-                minWidth = ButtonDefaults.MinWidthSmall, minHeight = ButtonDefaults.MinHeightSmall,
-                insideMargin = ButtonDefaults.InsideMarginSmall, textStyle = ButtonDefaults.textStyleSmall())
             IconButton(onClick = ::refresh, enabled = !model.busy) {
                 Icon(COUIIcons.Refresh, stringResource(Res.string.asp_cu_refresh))
             }
@@ -269,18 +265,20 @@ internal fun AutomationSettingsPage(
                 }
             }
             item("automation_save") {
-                AndroidSystemCard {
-                    model.issue?.let { issue -> item { BasicComponent(summary = stringResource(when (issue) {
-                        AutomationSettingsIssue.Time -> Res.string.automation_invalid_time
-                        AutomationSettingsIssue.Range -> Res.string.automation_invalid_range
-                        AutomationSettingsIssue.Accounts -> Res.string.automation_invalid_accounts
-                        AutomationSettingsIssue.Gap -> Res.string.automation_invalid_gap
-                        AutomationSettingsIssue.Content -> Res.string.automation_invalid_content
-                        AutomationSettingsIssue.Fields -> Res.string.automation_invalid_fields
-                    })) } }
-                    item { LoadingButton(text = stringResource(Res.string.automation_save_all), isLoading = model.busy,
+                Column(Modifier.fillMaxWidth()) {
+                    model.issue?.let { issue ->
+                        BasicComponent(summary = stringResource(when (issue) {
+                            AutomationSettingsIssue.Time -> Res.string.automation_invalid_time
+                            AutomationSettingsIssue.Range -> Res.string.automation_invalid_range
+                            AutomationSettingsIssue.Accounts -> Res.string.automation_invalid_accounts
+                            AutomationSettingsIssue.Gap -> Res.string.automation_invalid_gap
+                            AutomationSettingsIssue.Content -> Res.string.automation_invalid_content
+                            AutomationSettingsIssue.Fields -> Res.string.automation_invalid_fields
+                        }))
+                    }
+                    LoadingButton(text = stringResource(Res.string.automation_save_all), isLoading = model.busy,
                         enabled = model.canSave, colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.fillMaxWidth().padding(16.dp), onClick = { confirmation = "save" }) }
+                        modifier = Modifier.fillMaxWidth().padding(16.dp), onClick = { confirmation = "save" })
                 }
             }
             item("automation_history") {

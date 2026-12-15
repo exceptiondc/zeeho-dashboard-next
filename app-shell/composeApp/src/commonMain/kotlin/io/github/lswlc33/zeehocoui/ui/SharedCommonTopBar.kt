@@ -11,11 +11,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,35 +80,11 @@ internal fun SharedCommonTopBarActions(
     unread: Int? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
-    val host = io.github.lswlc33.zeehocoui.platform.LocalSystemHostPort.current
-    val currentState = host.repository?.state?.collectAsState()?.value
-    // The sheet writes the account-wide allUnRead value into bar.liveUnread.
-    val featureIdentity = remember(host.repository, currentState?.accountEpoch, currentState?.vehicleEpoch) {
-        host.repository?.captureFeatureIdentity()
-    }
-    var allUnread by remember(host.repository, featureIdentity) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(host.repository, featureIdentity) {
-        val repo = host.repository
-        val captured = featureIdentity
-        allUnread = null
-        if (repo != null && captured != null && captured.accountId.isNotBlank()) {
-            runCatching { repo.callFeature(captured, "msg_all_unread") }
-                .onSuccess { reply ->
-                    if (repo.featureIdentityCurrent(captured) && reply.ok) {
-                        allUnread = reply.data?.toString()?.trim('"')?.toIntOrNull()?.takeIf { it >= 0 }
-                    }
-                }
-        }
-    }
-    val localUnread = currentState?.let { frame ->
-        val inbox = androidSystemMessages(frame)
-        systemMessageUnread(inbox.unreadCount, inbox.rows, host.messageReadIds(io.github.lswlc33.zeehocoui.platform.SystemHostIdentity.capture(frame)), complete = false)
-    }
     SharedCommonTopBarActionButtons(
         onMessages = { bar.theme = false; bar.settings = false; bar.messages = true },
         onTheme = { bar.messages = false; bar.settings = false; bar.theme = true },
         onSettings = { bar.messages = false; bar.theme = false; bar.settings = true },
-        unread = allUnread ?: bar.liveUnread ?: if (currentState != null) localUnread else unread,
+        unread = null,
         trailing = trailing,
     )
 }
@@ -159,7 +134,7 @@ internal fun SharedCommonTopBarSheets(
     nativeEntries: @Composable (onOpen: (String) -> Unit) -> Unit = {},
 ) {
     var pendingThemeRoute by remember { mutableStateOf<String?>(null) }
-    AndroidSystemMessagesSheet(state, show = bar.messages, onDismiss = { bar.messages = false }, onUnreadTotal = { bar.liveUnread = it })
+    AndroidSystemMessagesSheet(state, show = bar.messages, onDismiss = { bar.messages = false })
     CouiBottomSheet(
         show = bar.theme,
         title = stringResource(Res.string.secondary_home_topbar_theme),

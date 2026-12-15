@@ -1342,8 +1342,8 @@ private const val FIT_MIN_ZOOM = 15f
 private const val LOCATE_TIMEOUT_MS = 15_000L
 private const val ME_TTL_MS = 5 * 60 * 1000L
 private const val TILE_RETRY_MS = 10_000L
-// 默认 18 级：用户反馈 17 级仍然范围偏大，提到 18 能看清具体楼栋与周边街巷。
-private const val DEFAULT_ZOOM = 18f
+// 默认 19 级：车辆位置页优先看清车辆附近街巷，用户仍可双指缩小查看更大范围。
+private const val DEFAULT_ZOOM = 19f
 private val MARKER_WIDTH = 96.dp
 private val MARKER_HEIGHT = 40.dp
 private val DEFAULT_CENTER = MapLatLng(39.9042, 116.4074)
