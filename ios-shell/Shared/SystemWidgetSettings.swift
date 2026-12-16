@@ -11,6 +11,32 @@ public struct SystemWidgetVehicle: Equatable, Sendable {
     }
 }
 
+/// Shared WidgetKit scheduling policy.
+///
+/// `enabled` controls timeline scheduling only. It never grants independent network access:
+/// WidgetDataSource still requires an owner-bound WidgetCredential and its approval gate.
+public struct SystemWidgetRefreshConfiguration: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var intervalSeconds: Int
+
+    public static let defaultIntervalSeconds = 5 * 60
+    public static let defaultConfiguration = SystemWidgetRefreshConfiguration()
+
+    public init(enabled: Bool = true, intervalSeconds: Int = SystemWidgetRefreshConfiguration.defaultIntervalSeconds) {
+        self.enabled = enabled
+        self.intervalSeconds = intervalSeconds
+    }
+
+    public var isValid: Bool {
+        intervalSeconds >= 60 && intervalSeconds <= 60 * 60 && intervalSeconds % 5 == 0
+    }
+
+    public func validated() throws -> SystemWidgetRefreshConfiguration {
+        guard isValid else { throw SystemSnapshotError("invalid_widget_refresh_configuration") }
+        return self
+    }
+}
+
 public struct SystemWidgetSettings: Codable, Equatable, Sendable {
     public let accountHash: String
     public var vehicleID: String?

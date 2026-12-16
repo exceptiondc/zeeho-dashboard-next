@@ -16,6 +16,13 @@ object CouiVehicleSettingPolicy {
 
     fun isAe5(model: String): Boolean = normalizedModel(model) == "AE5"
 
+    /** Custom mode is exposed only for known non-i vehicle models. */
+    fun customDriveModeSupported(model: String): Boolean {
+        val normalized = model.filter(Char::isLetterOrDigit).uppercase().removePrefix("ZEEHO")
+        if (normalized.isBlank() || normalized.contains("I")) return false
+        return (normalized.startsWith("AE") && normalized.getOrNull(2)?.isDigit() == true) || normalized.startsWith("SEPLUS")
+    }
+
     fun isAe5Family(model: String): Boolean = normalizedModel(model).startsWith("AE5")
 
     fun isAe7(model: String): Boolean = normalizedModel(model).startsWith("AE7")

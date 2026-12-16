@@ -183,7 +183,6 @@ class CouiUiProbeActivity : ComponentActivity() {
                         "ride", "charge", "tire" -> CouiHistoryPage(route, repository, back, modifier)
                         "ride_detail" -> CouiRideDetailPage("2026-11-26", "ui-probe", repository, back, modifier)
                         "background", "notifications", "widgets" -> CouiSystemPage(route, repository, back, modifier)
-                        "logs", "cache", "automation" -> CouiUtilityPage(route, repository, back, modifier)
                         "vehicle_model" -> CouiVehicleModelPage(state, back, modifier)
                         "vehicle_share" -> CouiVehicleSharePage(repository, back, modifier)
                         "vehicle_nfc" -> CouiNfcPage(repository, back, modifier)
@@ -194,10 +193,8 @@ class CouiUiProbeActivity : ComponentActivity() {
                         "tasks" -> CouiTasksPage(repository, back, modifier)
                         "accounts", "auth_validation" -> CouiAddAccountPage(repository, back, modifier)
                         "phone" -> CouiPage(stringResourceForProbe(), modifier, onBack = back) { item { PhoneLoginSection(repository, io.github.suqi8.coui.kmp.basic.SnackbarHostState(), {}) } }
-                        "recovery" -> CouiMigrationPage(repository, back, modifier)
                         "capture" -> CouiCapturePage(repository, back, modifier)
                         "big_map" -> CouiBigMapPage(state, repository, back, modifier)
-                        "location" -> CouiLocationPage(state, back, modifier)
                         "catalog" -> CouiPageScaffold(stringResourceForProbe(), modifier, onBack = back) { page -> CouiSettingsContent(state, {}, Modifier.fillMaxSize().then(Modifier.padding(page.contentPadding))) }
                         "social" -> CouiUiSocialProbe(repository, back)
                         "update" -> CouiPage(stringResourceForProbe(), modifier, onBack = back) { item { CouiUpdateCard() } }

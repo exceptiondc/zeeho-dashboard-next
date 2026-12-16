@@ -27,7 +27,10 @@ internal fun io.github.lswlc33.zeehocoui.vehicle.settings.VehicleEntryDefinition
     setting?.android(), VehicleEntryKind.valueOf(kind.name), VehicleEntrySlot.valueOf(slot.name), destination,
     VehicleEntryNaming(VehicleValueNaming.valueOf(naming.value.name), VehicleOptionNaming.valueOf(naming.options.name)), afterId, visibleInLayout)
 internal fun VehicleSettingsSnapshot.shared() = io.github.lswlc33.zeehocoui.vehicle.settings.VehicleSettingsSnapshot(values.settingsJson(), battery.settingsJson(), capabilities.mapNotNull { it.settingsJson() },
-    powers.map { io.github.lswlc33.zeehocoui.vehicle.settings.CouiVehicleSettingPolicy.ChargePowerOption(it.watts,it.gear) }, inductiveGeneration, speedReadValid, tireSettingsLoaded, meterBatteryConfirmed)
+    powers.map { io.github.lswlc33.zeehocoui.vehicle.settings.CouiVehicleSettingPolicy.ChargePowerOption(it.watts,it.gear) }, inductiveGeneration, speedReadValid, tireSettingsLoaded, meterBatteryConfirmed,
+    itemsFreshness = io.github.lswlc33.zeehocoui.vehicle.settings.VehicleSettingsFreshness.Live,
+    infoFreshness = io.github.lswlc33.zeehocoui.vehicle.settings.VehicleSettingsFreshness.Live,
+    powersFreshness = io.github.lswlc33.zeehocoui.vehicle.settings.VehicleSettingsFreshness.Live)
 internal fun VehicleSettingsContext.shared() = io.github.lswlc33.zeehocoui.vehicle.settings.VehicleSettingsContext(model,demo,shared,loading,writing,hasVehicle,combo,seatLoaded,seatEditable,seatSaving,showUnavailable)
 internal fun io.github.lswlc33.zeehocoui.vehicle.settings.ResolvedVehicleSetting.android() = ResolvedVehicleSetting(spec.android(),raw,supported,visible,modelAllowed,
     issue?.let { CouiSettingDisplayPolicy.Issue.valueOf(it.name) },explanation,canOpen,canEdit)

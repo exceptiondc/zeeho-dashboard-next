@@ -38,7 +38,7 @@
 | `webnext/.../CouiGaugePage.kt` `CouiGaugeSettingsPage.kt` | 仪表页与设置页 |
 | `webnext/.../CouiGaugeSession.java` `CouiGaugeLifecycle.kt` | 会话、前后台与重连 |
 | `webnext/.../CouiGaugePolicy.java` `CouiGaugePowerPolicy.kt` | 功率圆环算法与省电策略 |
-| `webnext/.../CouiGaugeGpsSpeed.kt` `CouiGaugeImuGpsFusion.kt` | GPS 测速与 IMU 融合 |
+| `webnext/.../CouiGaugeImuGpsFusion.kt` | GPS 测速与 IMU 融合 |
 | `composeApp/.../ui/AndroidDeviceGauge*.kt` | 共享 Boost、圆环公式与页面 |
 
 原则：观测缺失保持未知（不补 0），功率由同帧有效电压与电流派生，重启/切账号后重新建立证据；具体门控以 `CouiGaugePolicy`/机型判据为准，不从"页面能打开"推导实车可用。

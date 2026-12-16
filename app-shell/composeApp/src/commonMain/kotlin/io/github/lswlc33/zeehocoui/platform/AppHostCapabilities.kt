@@ -23,7 +23,9 @@ public data class AppHostCapabilities(
         "tasks" -> androidSystem || tasks
         "widgets" -> widgets
         "system_surfaces" -> widgets && !androidSystem
-        "cast" -> androidProjection
+        // Keep the shared diagnostics/configuration page reachable without ReplayKit/Wi-Fi.
+        // Start controls still require MediaHostPort.ScreenCast inside the page.
+        "cast" -> androidProjection || diagnostics
         "carlife" -> androidProjection || carWithin
         "ios_diagnostics" -> diagnostics
         else -> true

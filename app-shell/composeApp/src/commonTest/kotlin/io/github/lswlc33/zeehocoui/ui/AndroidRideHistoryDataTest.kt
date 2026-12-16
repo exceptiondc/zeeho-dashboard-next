@@ -80,6 +80,20 @@ class AndroidRideHistoryDataTest {
         assertEquals(20.0, values.sum(), 0.0001)
     }
 
+    @Test fun recordedTripAverageSpeedRequiresFiniteDistanceAndPositiveDuration() {
+        assertEquals(25.0, androidRideAverageSpeed(12.5, 30.0))
+        assertEquals(1500.0, androidRideAverageSpeed(1500.0, 60.0))
+        assertEquals(0.0, androidRideAverageSpeed(0.0, 30.0))
+        assertNull(androidRideAverageSpeed(null, 30.0))
+        assertNull(androidRideAverageSpeed(12.5, null))
+        assertNull(androidRideAverageSpeed(12.5, 0.0))
+        assertNull(androidRideAverageSpeed(12.5, -1.0))
+        assertNull(androidRideAverageSpeed(Double.NaN, 30.0))
+        assertNull(androidRideAverageSpeed(Double.POSITIVE_INFINITY, 30.0))
+        assertNull(androidRideAverageSpeed(12.5, Double.NaN))
+        assertNull(androidRideAverageSpeed(12.5, Double.POSITIVE_INFINITY))
+    }
+
     @Test fun recordedTimelineRejectsSecondsAndUsesRealMilliseconds() {
         assertNull(androidRideRecordedMillis("1893456000"))
         assertNull(androidRideRecordedMillis("1893456000000.5"))

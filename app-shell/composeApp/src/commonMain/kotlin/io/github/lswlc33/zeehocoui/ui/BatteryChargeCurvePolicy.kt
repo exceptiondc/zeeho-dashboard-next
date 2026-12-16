@@ -119,20 +119,22 @@ internal fun batteryChargeChartReadout(
     return BatteryChargeChartReadout(values.minOrNull(), values.maxOrNull(), selected)
 }
 
-/** Point hit-testing is local to the visible samples; blank plot space clears instead of snapping across a gap. */
+/** Select the nearest visible sample on the time axis anywhere inside the chart rectangle. */
 internal fun batteryChartHitIndex(
     positions: List<Pair<Float, Float>>, x: Float, y: Float, radius: Float,
 ): Int? {
     if (!x.isFinite() || !y.isFinite() || !radius.isFinite() || radius <= 0f) return null
-    return positions.indices.minByOrNull { index ->
-        val (px, py) = positions[index]
-        val dx = px - x; val dy = py - y
-        dx * dx + dy * dy
-    }?.takeIf { index ->
-        val (px, py) = positions[index]
-        val dx = px - x; val dy = py - y
-        dx * dx + dy * dy <= radius * radius
+    var nearest: Int? = null
+    var nearestDistance = Double.POSITIVE_INFINITY
+    positions.forEachIndexed { index, (px, py) ->
+        if (!px.isFinite() || !py.isFinite()) return@forEachIndexed
+        val distance = kotlin.math.abs(px.toDouble() - x)
+        if (distance < nearestDistance) {
+            nearest = index
+            nearestDistance = distance
+        }
     }
+    return nearest
 }
 
 private fun sameSlopeSign(left: Double, right: Double): Boolean {

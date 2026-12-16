@@ -61,6 +61,10 @@ interface MediaHostPort {
     suspend fun scanSound(identity: AppFeatureIdentity): Boolean = false
     /** true only after the vehicle acknowledges this payload. Does not update the cloud. */
     suspend fun sendSound(identity: AppFeatureIdentity, address: String, audioNo: Int, payload: ByteArray): Boolean = false
+    /**
+     * Native cast action. Hosts without ScreenCast support must return false; "start" is successful
+     * only when the native capture and transport actually accept the request.
+     */
     suspend fun cast(identity: AppFeatureIdentity, action: String, home: JsonObject, tier: String = "auto"): Boolean = false
     suspend fun carLife(identity: AppFeatureIdentity, action: String, args: JsonObject = JsonObject(emptyMap())): Boolean = false
     /** Native package/connection work. Cloud detail and receipt calls remain in common. */

@@ -30,7 +30,6 @@
 | Compose文件 | 结果/可操作建议 |
 | --- | --- |
 | [CouiAccentDropdown.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiAccentDropdown.kt) | seed色样是用户选择的实际颜色内容，保留。 |
-| [CouiAccountsPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiAccountsPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiAddAccountPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiAddAccountPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiAppSettings.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiAppSettings.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiAudioMarketPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiAudioMarketPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
@@ -56,7 +55,6 @@
 | [CouiMarketChallenge.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiMarketChallenge.kt) | 验证码WebView透明底是内容合成，保留。 |
 | [CouiMediaPages.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiMediaPages.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiMessageRead.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiMessageRead.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiMigrationPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiMigrationPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiNearbyVehicle.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiNearbyVehicle.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiNfcPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiNfcPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiOverlayLifetime.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiOverlayLifetime.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
@@ -74,7 +72,6 @@
 | [CouiSystemPalette.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiSystemPalette.kt) | 只读确认：platformDynamicColors明暗缓存及revision短路、前台invalidate保持原逻辑。 |
 | [CouiTrailingValue.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiTrailingValue.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiUpdateCard.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiUpdateCard.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiUtilityPages.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiUtilityPages.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiVehicleModelPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiVehicleModelPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiVehicleModelPageStage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiVehicleModelPageStage.kt) | WebView透明底是3D内容合成，保留。 |
 | [CouiVehiclePropertiesCard.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiVehiclePropertiesCard.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |

@@ -89,6 +89,7 @@ object CouiVehicleSettingResolver {
     fun orderForDisplay(rows: List<ResolvedVehicleEntry>): List<ResolvedVehicleEntry> = rows.sortedBy(::displayPriority)
 
     private fun modelAllowed(spec: VehicleSetting, model: String): Boolean =
+        (spec.rowKey != "custom-drive-mode" || CouiVehicleSettingPolicy.customDriveModeSupported(model)) &&
         (!spec.modelAe7 || CouiVehicleSettingPolicy.isAe7(model)) &&
             (!spec.modelJoystick || CouiVehicleSettingPolicy.isJoystick(model)) &&
             (spec.key != "radarRcw" || !CouiVehicleSettingPolicy.isAe5(model))
@@ -282,13 +283,14 @@ object CouiVehicleSettingResolver {
                 // 仪表主题只有新仪表（感应解锁 3.0）可用；旧仪表不可用，按面板约定置灰（眼睛开关关时隐藏）。
                 "action-theme" -> !rowContext.demo && snapshot.inductiveGeneration == 3
                 "local-seat-visibility" -> !rowContext.demo
-                "custom-drive-mode" -> true
+                "custom-drive-mode" -> CouiVehicleSettingPolicy.customDriveModeSupported(rowContext.model)
                 "local-controller" -> CouiVehicleSettingPolicy.controllerSupported(rowContext.model)
                 else -> true
             }
             val open = setting?.canOpen ?: when (definition.id) {
                 // 控制器、自定义模式及感应解锁 2.0/3.0 入口可打开查看说明，目标页面仍执行自己的能力与写入门禁。
-                "local-controller", "custom-drive-mode", "inductive-unlock", "inductive-unlock-3" -> !rowContext.demo
+                "local-controller", "inductive-unlock", "inductive-unlock-3" -> !rowContext.demo
+                "custom-drive-mode" -> !rowContext.demo && CouiVehicleSettingPolicy.customDriveModeSupported(rowContext.model)
                 else -> enabled
             }
             return ResolvedVehicleEntry(definition, setting, enabled, open,
@@ -296,6 +298,7 @@ object CouiVehicleSettingResolver {
         }
         // 加载/写入只是临时禁用，不应让原本可用的行在操作期间消失。
         fun visibleEntry(definition: VehicleEntryDefinition): ResolvedVehicleEntry? {
+            if (definition.id == "custom-drive-mode" && !context.demo && !CouiVehicleSettingPolicy.customDriveModeSupported(context.model)) return null
             if (definition.visibilityRule == VehicleVisibilityRule.MeterBattery &&
                 (!snapshot.meterBatteryConfirmed || context.demo || context.shared ||
                     !context.model.filterNot(Char::isWhitespace).uppercase().let {

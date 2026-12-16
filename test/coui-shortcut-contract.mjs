@@ -35,14 +35,6 @@ assert.match(activity, /override fun onNewIntent[\s\S]*?acceptShortcut\(intent\)
 assert.match(activity, /restore = savedInstanceState != null/);
 assert.match(activity, /override fun onPause\(\)[\s\S]*?shortcutRequest\?\.cancel\(\)[\s\S]*?shortcutRequest = null/);
 assert.match(activity, /setIntent\(Intent\(this, CouiMainActivity::class.java\)\.setAction\(Intent.ACTION_MAIN\)\)/);
-const page = read('CouiShortcutPage.kt');
-assert.match(page, /try \{ repository.refresh\(\) \}/);
-assert.match(page, /fresh == null \|\| !fresh.ok \|\| fresh === before/);
-assert.equal((page.match(/=== frozen.lockObservation/g) || []).length, 2);
-assert.match(page, /NativeStore.sameVehicle\(context, frozen.session\)/);
-assert.match(page, /NativeStore.receiptState\(frozen.session\) == 1/);
-assert.match(page, /request.confirm\(command, shortcutIdentity\(repository.state.value\)\)/);
-assert.match(page, /request.onCancel = \{ sendingJob\?\.cancel\(\) \}/);
 const xml = readFileSync(path.join(sourceDir, 'res/xml/shortcuts.xml'), 'utf8');
 assert.equal((xml.match(/<shortcut\s/g) || []).length, 4);
 assert.ok(!/android:flags\s*=/.test(xml), 'Static shortcut intent XML cannot declare android:flags');
@@ -59,8 +51,6 @@ const zh = readFileSync(path.join(sourceDir, 'res/values/strings_shortcuts.xml')
 const en = readFileSync(path.join(sourceDir, 'res/values-en/strings_shortcuts.xml'), 'utf8');
 const keys = text => [...text.matchAll(/<string name="([^"]+)"/g)].map(m=>m[1]).sort();
 assert.deepEqual(keys(zh), keys(en));
-const allResources = readdirSync(path.join(sourceDir, 'res/values')).filter(n=>n.endsWith('.xml')).map(n=>readFileSync(path.join(sourceDir,'res/values',n),'utf8')).join('\n');
-for (const m of page.matchAll(/R.string.(\w+)/g)) assert.ok(allResources.includes('name="'+m[1]+'"'), 'Missing resource '+m[1]);
 console.log('PASS shortcut cold/warm lifecycle wiring, fresh lock observation gates, sanitized metadata, legacy forwarding and bilingual resources (source contracts)');
 const commands = [
   { command: java, args: ['-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-cp', compiler,

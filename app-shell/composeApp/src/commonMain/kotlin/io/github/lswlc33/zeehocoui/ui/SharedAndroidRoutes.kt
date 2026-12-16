@@ -1,6 +1,7 @@
 package io.github.lswlc33.zeehocoui.ui
 
 import androidx.compose.runtime.*
+import io.github.lswlc33.zeehocoui.vehicle.settings.CouiVehicleSettingPolicy
 import io.github.lswlc33.zeehocoui.vehicle.settings.VehicleSettingsPage
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.navigation.CouiRoute as AppRoute
@@ -97,6 +98,11 @@ internal fun SharedAndroidRoutePage(
     // Route parameters stay in the path for destination pages; dispatch by the root before either slash or query.
     val root = path.substringBefore('/').substringBefore('?')
     if (!sharedAndroidDestinationAvailable(route, LocalAppHostCapabilities.current)) {
+        SharedUnregisteredRoutePage(onBack)
+        return
+    }
+    if ((route is AppRoute.CustomDriveMode || route is AppRoute.CustomDriveModeDetail) &&
+        !CouiVehicleSettingPolicy.customDriveModeSupported(appVehicleSettingsModel(state))) {
         SharedUnregisteredRoutePage(onBack)
         return
     }

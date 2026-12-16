@@ -20,7 +20,8 @@ assert.equal((drivingStats.match(/AndroidRideMetricValue\(/g) ?? []).length, 1, 
 assert.match(trip, /AndroidRideDrivingStatsOneRow\(listOf\(record\)\)/);
 assert.doesNotMatch(trip, /AndroidRideDrivingStats\(/);
 assert.match(trip, /record\.number\(\"greenContribution\"\)\?\.takeIf \{ it >= 0\.0 \}/, 'carbon uses the recorded greenContribution and leaves missing values unknown');
-assert.doesNotMatch(trip, /ride_parity_average_speed/);
+assert.match(trip, /ride_parity_average_speed/);
+assert.match(trip, /AndroidRideMetrics(listOf([sS]*?ride_parity_max_speed[sS]*?ride_parity_average_speed/);
 assert.doesNotMatch(trip, /android_ride_carbon.*greenContribution/);
 assert.match(trip, /feedback_ride_records_carbon/);
 assert.match(trip, /if \(trackExpanded\) \{/);

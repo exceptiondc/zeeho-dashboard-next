@@ -74,7 +74,6 @@ public class IosMediaHostPort(
         MediaCapability.VehicleArtwork,
         MediaCapability.SoundTransfer,
         MediaCapability.WallpaperTransfer,
-        MediaCapability.CarLife,
     )
 
     private val bleSound = IosBleTransport()
@@ -90,6 +89,7 @@ public class IosMediaHostPort(
     private var carWithinConnecting = false
     private var carWithinSource = false
     private var carWithinOutput = false
+    private var carWithinPort = IosMeterNetworkClient.DEFAULT_PXC_PORT
     private var carWithinError = ""
 
     private data class CarWithinProfile(
@@ -547,6 +547,8 @@ public class IosMediaHostPort(
             put("fps", profile.fps)
             put("bitrate", profile.bitrate)
             put("transport", profile.transport)
+            put("host", carWithinHost)
+            put("port", carWithinPort)
             put("controlPort", CARWITHIN_CONTROL_PORT)
             put("statusPort", CARWITHIN_STATUS_PORT)
             put("heartbeatSeconds", CARWITHIN_HEARTBEAT_SECONDS)
@@ -613,7 +615,12 @@ public class IosMediaHostPort(
                 }
                 val found = IosMeterNetworkClient.discoverMeters()
                 if (serial != carWithinSerial || !repository.featureIdentityCurrent(identity)) return false
-                carWithinConnected = found.any { it.host == network.host } || found.isNotEmpty()
+                val endpoint = found.firstOrNull { it.host == network.host } ?: found.firstOrNull()
+                if (endpoint != null) {
+                    carWithinHost = endpoint.host
+                    carWithinPort = endpoint.port
+                }
+                carWithinConnected = endpoint != null
                 carWithinConnecting = false
                 if (!carWithinConnected) carWithinError = "VEHICLE_STATUS_UNAVAILABLE"
                 updateCarWithin(); return carWithinConnected
@@ -623,6 +630,7 @@ public class IosMediaHostPort(
                 updateCarWithin(); return true
             }
             "source", "output", "test" -> {
+                // iOS has no verified CarLife decoder or ReplayKit-to-CarLife encoder.
                 carWithinError = "IOS_PREVIEW_UNAVAILABLE"
                 updateCarWithin(); return false
             }

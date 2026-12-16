@@ -44,11 +44,11 @@ class FeedbackBatteryReadoutTest {
     }
 
     @Test
-    fun blankOrInvalidTapRestoresRangeInsteadOfSelectingAcrossGap() {
+    fun wholeChartTapSelectsNearestHorizontalSampleAndRejectsInvalidCoordinates() {
         val positions = listOf(10f to 10f, 100f to 100f)
         assertEquals(0, batteryChartHitIndex(positions, 12f, 10f, 24f))
-        assertEquals(1, batteryChartHitIndex(positions, 100f, 100f, 24f))
-        assertNull(batteryChartHitIndex(positions, 50f, 50f, 24f))
+        assertEquals(1, batteryChartHitIndex(positions, 100f, 0f, 24f))
+        assertEquals(0, batteryChartHitIndex(positions, 50f, 50f, 24f))
         assertNull(batteryChartHitIndex(positions, Float.NaN, 10f, 24f))
         assertNull(batteryChartHitIndex(emptyList(), 10f, 10f, 24f))
     }

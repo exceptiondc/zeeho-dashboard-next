@@ -26,6 +26,13 @@ class ParkingLocationTest {
         assertEquals("Synthetic parking address",p.address)
         assertEquals("2026-12-08 18:20:00",p.reportedAt); assertEquals(0.0,p.altitudeMeters)
     }
+    @Test fun serviceParkingPointKeepsLatitudeLongitudeOrderWithoutInventedOffset() {
+        val point=assertNotNull(parkingMapPoint(30.25,120.125))
+        assertEquals(30.25,point.latitude)
+        assertEquals(120.125,point.longitude)
+        assertEquals(HistoryMapPoint(30.25,120.125),point)
+    }
+
     @Test fun supportsReportedAliasesWithoutInventingAnAddress() {
         val p=assertNotNull(parkingPositionForDisplay(true,buildJsonObject { put("lat","30.25");put("lng","120.125") }))
         assertEquals("",p.address); assertNull(p.reportedAt);assertNull(p.altitudeMeters)
@@ -72,6 +79,14 @@ class ParkingLocationTest {
         assertFalse(repository.state.value.mapVisible)
         assertFalse(AppSnapshotCodec.decode(checkNotNull(store.value)).mapVisible)
     }
+    @Test fun parkingMapPointRejectsInvalidAndNullIslandCoordinates() {
+        assertNull(parkingMapPoint(Double.NaN,120.0))
+        assertNull(parkingMapPoint(30.0,Double.POSITIVE_INFINITY))
+        assertNull(parkingMapPoint(86.0,120.0))
+        assertNull(parkingMapPoint(30.0,181.0))
+        assertNull(parkingMapPoint(0.0,0.0))
+    }
+
     @Test fun rejectsAbsentInvalidAndNullIslandCoordinates() {
         assertNull(parkingPositionForDisplay(true,null))
         assertNull(parkingPositionForDisplay(true,home(JsonNull)))

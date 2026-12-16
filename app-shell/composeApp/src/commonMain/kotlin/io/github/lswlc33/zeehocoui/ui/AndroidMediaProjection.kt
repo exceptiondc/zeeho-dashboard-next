@@ -25,7 +25,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.stringResource
-
 internal enum class MediaCastStage(val label: org.jetbrains.compose.resources.StringResource) {
     Unavailable(Res.string.media_cmc_profile_unavailable),
     Disconnected(Res.string.media_meter_wifi_disconnected),
@@ -166,7 +165,8 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
     val connecting = status.text("connecting") == "true"
     val sourceRunning = status.text("carLifeRunning") == "true"
     val outputRunning = status.text("outputRunning") == "true"
-    val available = session.identity != null && MediaCapability.CarLife in session.host.capabilities
+    val fullCarLife = session.identity != null && MediaCapability.CarLife in session.host.capabilities
+    val available = fullCarLife || (session.identity != null && LocalAppHostCapabilities.current.carWithin)
     var settingsOpen by remember(session) { mutableStateOf(false) }
     val width = status.text("outputWidth").toIntOrNull() ?: 0
     val height = status.text("outputHeight").toIntOrNull() ?: 0
@@ -280,7 +280,7 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                             Button(
                                 onClick = { native(if (connected || connecting) "disconnect" else "scan") },
                                 enabled = available && !session.busy,
-                                minWidth = 0.dp,
+                                minWidth = 80.dp,
                                 minHeight = 32.dp,
                                 cornerRadius = 16.dp,
                                 insideMargin = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
@@ -292,6 +292,9 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                                 Text(
                                     text = stringResource(if (connected || connecting) Res.string.media_cl_disconnect else Res.string.media_cl_connect),
                                     style = COUITheme.textStyles.bodyS.copy(fontWeight = FontWeight.Medium),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 )
                             }
                         },
@@ -305,17 +308,17 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
         }
         item("source") { AndroidMediaCard {
             item { BasicComponent(title = stringResource(if (sourceRunning) Res.string.media_cl_stop_source else Res.string.media_cl_start_source),
-                summary = status.text("source"), enabled = available && !session.busy,
+                summary = status.text("source"), enabled = fullCarLife && !session.busy,
                 onClick = { native(if (sourceRunning) "stop-source" else "source") }) }
             item { BasicComponent(title = stringResource(if (outputRunning) Res.string.media_cl_stop_output else Res.string.media_cl_send_output),
-                summary = status.text("output"), enabled = available && !session.busy && (outputRunning || connected && sourceRunning),
+                summary = status.text("output"), enabled = fullCarLife && !session.busy && (outputRunning || connected && sourceRunning),
                 onClick = {
                     if (outputRunning) native("stop-output") else session.offer(review, writeHint) {
                         session.host.carLife(checkNotNull(session.identity), "output")
                     }
                 }) }
             item { BasicComponent(title = stringResource(Res.string.media_cl_test_pattern),
-                enabled = available && !session.busy && connected && !outputRunning,
+                enabled = fullCarLife && !session.busy && connected && !outputRunning,
                 onClick = { session.offer(review, writeHint) { session.host.carLife(checkNotNull(session.identity), "test") } }) }
         } }
         if (width > 0 && height > 0) item("display-area") {

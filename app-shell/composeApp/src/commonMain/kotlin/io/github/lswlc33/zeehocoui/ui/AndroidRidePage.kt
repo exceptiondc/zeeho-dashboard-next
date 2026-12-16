@@ -160,6 +160,7 @@ internal fun AndroidRideChart(title: String, points: List<AndroidRidePoint>, uni
                     position.x.toDouble() / width, position.y.toDouble() / height, start, end, listOf(track),
                     hitToleranceFraction = (hitTolerancePx / height).toDouble(),
                     verticalPaddingFraction = (verticalPaddingPx / height).toDouble(),
+                    wholePlot = true,
                 )
             }
             val readout = selected?.let { time ->
@@ -186,10 +187,10 @@ internal fun AndroidRideChart(title: String, points: List<AndroidRidePoint>, uni
                 }
                 valid.forEach { drawCircle(color, 2.dp.toPx(), location(it.timeMs, it.value!!)) }
                 selected?.let { time ->
+                    val x = ((time - start) / span * size.width).toFloat()
+                    drawLine(baseline, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                     androidRideChartLinearProbeAt(rows, time, 900_000L)?.let { probe ->
-                        val point = location(time, probe.value)
-                        drawLine(baseline, Offset(point.x, 0f), Offset(point.x, size.height), 1.dp.toPx())
-                        drawCircle(color, 4.dp.toPx(), point)
+                        drawCircle(color, 4.dp.toPx(), location(time, probe.value))
                     }
                 }
             }

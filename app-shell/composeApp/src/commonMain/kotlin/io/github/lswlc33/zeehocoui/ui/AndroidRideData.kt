@@ -169,6 +169,13 @@ internal fun androidRideSessionPoints(row: JsonObject?, metric: String): List<An
 internal fun androidRideSum(values: List<Double?>): Double? =
     if (values.any { it == null }) null else values.sumOf { it!! }
 
+/** One trip's average speed uses the recorded distance and positive ride duration only. */
+internal fun androidRideAverageSpeed(mileage: Double?, minutes: Double?): Double? {
+    if (mileage == null || !mileage.isFinite() || mileage < 0.0 ||
+        minutes == null || !minutes.isFinite() || minutes <= 0.0) return null
+    return (mileage / (minutes / 60.0)).takeIf { it.isFinite() && it >= 0.0 }
+}
+
 internal fun androidRideNumber(value: Double?, decimals: Int = 1): String {
     if (value == null || !value.isFinite()) return "—"
     val places = decimals.coerceIn(0, 6)

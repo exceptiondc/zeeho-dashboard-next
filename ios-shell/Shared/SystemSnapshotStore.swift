@@ -15,6 +15,8 @@ public enum SystemSnapshotStore {
     private static let lockName = ".snapshot-lock"
     private static let settingsName = "widget-settings.json"
     private static let dualDisplayName = "dual-display-v1.dat"
+    /// Timeline policy extension stored in the owner-scoped appearance JSON.
+    private static let refreshKey = "refresh"
 
     public static func isAvailable() -> Bool {
         #if os(iOS) || os(macOS)
@@ -181,6 +183,39 @@ public enum SystemSnapshotStore {
         }
     }
 
+    /// Read the shared WidgetKit timeline policy from the active owner's settings JSON.
+    /// Missing or malformed policy uses the safe default (schedule enabled); this does not
+    /// authorize independent network access, which remains gated by WidgetCredentialStore.
+    public static func widgetRefreshConfiguration(expectedOwner: SystemSnapshotOwner) throws -> SystemWidgetRefreshConfiguration {
+        try coordinated(create: false) { root in
+            guard let active = try owner(at: root), active == expectedOwner else {
+                throw SystemSnapshotError("snapshot_owner_mismatch")
+            }
+            return try refreshConfiguration(at: root, active: active)
+        }
+    }
+
+    /// Persist timeline scheduling while preserving every legacy appearance/statistics field.
+    public static func writeWidgetRefreshConfiguration(_ configuration: SystemWidgetRefreshConfiguration,
+                                                       expectedOwner: SystemSnapshotOwner) throws {
+        _ = try configuration.validated()
+        guard expectedOwner.isValid else { throw SystemSnapshotError("invalid_snapshot_owner") }
+        try coordinated(create: true) { root in
+            guard let active = try owner(at: root), active == expectedOwner else {
+                throw SystemSnapshotError("snapshot_owner_mismatch")
+            }
+            let target = root.appendingPathComponent(settingsName)
+            try ensureRegularFile(target, missingAllowed: true)
+            var updated = try settingsObject(at: root, active: active)
+            updated[refreshKey] = ["enabled": configuration.enabled,
+                                   "intervalSeconds": configuration.intervalSeconds]
+            let data = try JSONSerialization.data(withJSONObject: updated, options: [.sortedKeys])
+            guard data.count <= 2048 else { throw SystemSnapshotError("widget_settings_too_large") }
+            try protectedWrite(data, to: target)
+        }
+    }
+
+
     public static func writeWidgetSettings(_ value: SystemWidgetSettings, expectedOwner: SystemSnapshotOwner) throws {
         _ = try value.validated()
         try coordinated(create: true) { root in
@@ -195,7 +230,9 @@ public enum SystemSnapshotStore {
             }
             let target = root.appendingPathComponent(settingsName)
             try ensureRegularFile(target, missingAllowed: true)
-            try protectedWrite(try JSONEncoder().encode(value), to: target)
+            var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as! [String: Any]
+            if let existing = try? settingsObject(at: root, active: active), let refresh = existing[refreshKey] { object[refreshKey] = refresh }
+            try protectedWrite(try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), to: target)
         }
     }
 
@@ -224,6 +261,34 @@ public enum SystemSnapshotStore {
         return try ids.compactMap { try selectedOwner(String($0.dropLast(5)), at: root) }
     }
 
+    private static func refreshConfiguration(at root: URL, active: SystemSnapshotOwner) throws -> SystemWidgetRefreshConfiguration {
+        guard let object = try? settingsObject(at: root, active: active),
+              let refresh = object[refreshKey] as? [String: Any],
+              Set(refresh.keys) == ["enabled", "intervalSeconds"],
+              let enabled = refresh["enabled"] as? Bool,
+              let interval = refresh["intervalSeconds"] as? Int else {
+            return .defaultConfiguration
+        }
+        let configuration = SystemWidgetRefreshConfiguration(enabled: enabled, intervalSeconds: interval)
+        return configuration.isValid ? configuration : .defaultConfiguration
+    }
+
+    private static func settingsObject(at root: URL, active: SystemSnapshotOwner) throws -> [String: Any] {
+        let account = active.accountHash ?? active.accountVINHash
+        guard let data = try boundedRead(root.appendingPathComponent(settingsName), limit: 2048) else {
+            return ["accountHash": account]
+        }
+        let shape = try object(data)
+        guard Set(shape.keys).isSubset(of: ["accountHash", "vehicleID", "showName", "showTime",
+                                             "darkMode", "stats", "mediumStats", "statsHidden",
+                                             "chargingStats", "mediumChargingStats",
+                                             "compactLeading", "compactTrailing", refreshKey]) else {
+            throw SystemSnapshotError("invalid_widget_settings")
+        }
+        guard shape["accountHash"] as? String == account else { return ["accountHash": account] }
+        return shape
+    }
+
     private static func settings(at root: URL, active: SystemSnapshotOwner) throws -> SystemWidgetSettings {
         let account = active.accountHash ?? active.accountVINHash
         do {
@@ -234,14 +299,12 @@ public enum SystemSnapshotStore {
             guard Set(shape.keys).isSubset(of: ["accountHash", "vehicleID", "showName", "showTime",
                                               "darkMode", "stats", "mediumStats", "statsHidden",
                                               "chargingStats", "mediumChargingStats",
-                                              "compactLeading", "compactTrailing"]) else {
+                                              "compactLeading", "compactTrailing", refreshKey]) else {
                 throw SystemSnapshotError("invalid_widget_settings")
             }
             let value = try JSONDecoder().decode(SystemWidgetSettings.self, from: data).validated()
             return value.accountHash == account ? value : SystemWidgetSettings(accountHash: account)
         } catch {
-            // 偏好只是展示附加项；损坏或旧枚举不该让已验证归属的车况整张空白。
-            // 不改写原文件，不放宽 owner/快照校验，后续保存仍按同一验证入口执行。
             return SystemWidgetSettings(accountHash: account)
         }
     }

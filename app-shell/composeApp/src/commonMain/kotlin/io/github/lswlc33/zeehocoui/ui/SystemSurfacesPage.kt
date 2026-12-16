@@ -57,10 +57,11 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
     var consentEpoch by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var themeSheetOpen by remember { mutableStateOf(false) }
     var editingSlot by remember { mutableStateOf<WidgetStatSlot?>(null) }
-    var statsCharging by remember { mutableStateOf(false) }
+    var statsSegment by remember { mutableStateOf(WidgetStatsSegment.Default) }
     var compactSheet by remember { mutableStateOf("") }
 
     val busy = task.busy || state.busy
+    val chargingStatsActive = statsSegment == WidgetStatsSegment.Charging
     val canShare = app.accountsLoaded && app.vehicle != null && state.supported
     val displayedStats = remember(state.stats) { visibleWidgetStats(state.stats) }
     val displayedMediumStats = remember(state.mediumStats) { visibleMediumStats(state.mediumStats) }
@@ -80,6 +81,7 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
         consentEpoch = null
         themeSheetOpen = false
         editingSlot = null
+        statsSegment = WidgetStatsSegment.Default
     }
 
     fun requestConsent(kind: String) {
@@ -251,8 +253,8 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                 if (slot != null) {
                     val sheetStats = when (slot.size) {
                         WidgetStatSize.Medium ->
-                            if (statsCharging) displayedMediumChargingStats else displayedMediumStats
-                        WidgetStatSize.Large -> if (statsCharging) displayedChargingStats else displayedStats
+                            if (chargingStatsActive) displayedMediumChargingStats else displayedMediumStats
+                        WidgetStatSize.Large -> if (chargingStatsActive) displayedChargingStats else displayedStats
                     }
                     val currentKey = sheetStats.getOrElse(slot.index) { widgetStatOptions.first().first }
                     Column(
@@ -271,10 +273,10 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                                         WidgetStatSize.Large -> replaceWidgetStat(sheetStats, slot.index, key)
                                     }
                                     when {
-                                        slot.size == WidgetStatSize.Medium && statsCharging ->
+                                        slot.size == WidgetStatSize.Medium && chargingStatsActive ->
                                             presentation(mediumChargingStats = next)
                                         slot.size == WidgetStatSize.Medium -> presentation(mediumStats = next)
-                                        statsCharging -> presentation(chargingStats = next)
+                                        chargingStatsActive -> presentation(chargingStats = next)
                                         else -> presentation(stats = next)
                                     }
                                 }
@@ -532,13 +534,26 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                     )
                 }
                 item {
-                    SwitchPreference(
-                        title = stringResource(Res.string.widget_stats_charging),
-                        summary = stringResource(Res.string.widget_stats_charging_hint),
-                        checked = statsCharging,
-                        enabled = !busy && state.enabled,
-                        onCheckedChange = { statsCharging = it },
-                    )
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stringResource(Res.string.widget_stats_mode_hint),
+                            style = COUITheme.textStyles.bodyM,
+                            color = COUITheme.colorScheme.labelSecondary,
+                            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
+                        )
+                        ChipTabRow(
+                            tabs = listOf(
+                                Res.string.widget_stats_mode_default,
+                                Res.string.widget_stats_mode_charging,
+                            ).map { stringResource(it) },
+                            selectedTabIndex = statsSegment.ordinal,
+                            onTabSelected = { index ->
+                                if (!busy) statsSegment = WidgetStatsSegment.entries.getOrNull(index)
+                                    ?: WidgetStatsSegment.Default
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(vertical = 10.dp),
+                        )
+                    }
                 }
             }
         }
@@ -547,7 +562,7 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                 PreferenceCategory(title = stringResource(Res.string.widget_stats_medium_title))
             }
             item(key = "card-stats-medium") {
-                val activeStats = if (statsCharging) displayedMediumChargingStats else displayedMediumStats
+                val activeStats = if (chargingStatsActive) displayedMediumChargingStats else displayedMediumStats
                 RowsCard {
                     mediumSlotLabels.forEachIndexed { slotIndex, titleRes ->
                         val fieldKey = activeStats.getOrElse(slotIndex) { widgetStatOptions.first().first }
@@ -568,7 +583,7 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                 PreferenceCategory(title = stringResource(Res.string.widget_stats_large_title))
             }
             item(key = "card-stats-large") {
-                val activeStats = if (statsCharging) displayedChargingStats else displayedStats
+                val activeStats = if (chargingStatsActive) displayedChargingStats else displayedStats
                 RowsCard {
                     widgetSlotLabels.forEachIndexed { slotIndex, titleRes ->
                         val fieldKey = activeStats.getOrElse(slotIndex) { widgetStatOptions.first().first }
@@ -600,6 +615,8 @@ private fun SurfaceTrailingText(text: String, error: Boolean = false) {
 }
 
 /** 当前正在编辑的统计格：4×2 两格与 4×4 六格各自定位，不共用槽位编号。 */
+private enum class WidgetStatsSegment { Default, Charging }
+
 private enum class WidgetStatSize { Medium, Large }
 private data class WidgetStatSlot(val size: WidgetStatSize, val index: Int)
 

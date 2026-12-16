@@ -12,19 +12,19 @@ class BatteryChartTouchFeedbackTest {
         batteryHistoryTouchIndex(positions, x, y, 240f, 180f, radius)
 
     @Test
-    fun enlargedRadiusAcceptsAnOffCenterFingerButStillHasABoundary() {
+    fun wholePlotSelectsNearestHorizontalSampleAtAnyVerticalPosition() {
         val positions = listOf(100f to 80f)
-        assertEquals(0, hit(positions, 128f, 80f))
-        assertEquals(0, hit(positions, 132f, 80f))
-        assertNull(hit(positions, 132.1f, 80f))
+        assertEquals(0, hit(positions, 0f, 0f))
+        assertEquals(0, hit(positions, 239f, 179f))
+        assertNull(hit(positions, -0.1f, 80f))
     }
 
     @Test
-    fun closestDrawnSampleUsesBothScreenAxes() {
+    fun horizontalSelectionIgnoresDistanceFromTheRenderedTrace() {
         val positions = listOf(100f to 20f, 110f to 100f, 125f to 110f)
-        assertEquals(1, hit(positions, 100f, 100f))
-        assertEquals(2, hit(positions, 124f, 109f))
-        assertEquals(0, hit(positions, 100f, 20f))
+        assertEquals(0, hit(positions, 100f, 100f))
+        assertEquals(2, hit(positions, 124f, 0f))
+        assertEquals(0, hit(positions, 100f, 179f))
     }
 
     @Test
@@ -36,13 +36,11 @@ class BatteryChartTouchFeedbackTest {
     }
 
     @Test
-    fun missingOrGapSpaceNeverInventsAnIntermediateReading() {
+    fun gapSpaceSelectsARealNearestSampleWithoutInventingOne() {
         val positions = listOf(20f to 80f, 220f to 80f)
         assertEquals(0, hit(positions, 20f, 80f))
-        assertNull(hit(positions, 120f, 80f))
-        assertNull(hit(positions, 120f, 10f))
-        assertEquals(1, hit(positions, 220f, 80f))
-        assertNull(hit(positions, 120f, 80f)) // A miss does not retain the last hit.
+        assertEquals(0, hit(positions, 120f, 10f))
+        assertEquals(1, hit(positions, 220f, 179f))
     }
 
     @Test
@@ -70,14 +68,14 @@ class BatteryChartTouchFeedbackTest {
     }
 
     @Test
-    fun scalingCanvasCoordinatesAndDpRadiusKeepsTheSameFingerTarget() {
+    fun scalingCanvasCoordinatesKeepsTheSameHorizontalSampleTarget() {
         for (density in listOf(0.75f, 1f, 1.5f, 2f, 3f)) {
             val positions = listOf(30f * density to 40f * density, 150f * density to 100f * density)
             fun scaledHit(x: Float, y: Float) = batteryHistoryTouchIndex(positions,
                 x * density, y * density, 240f * density, 180f * density, BATTERY_HISTORY_TOUCH_RADIUS_DP * density)
             assertEquals(1, scaledHit(178f, 100f))
-            assertNull(scaledHit(183f, 100f))
-            assertNull(scaledHit(90f, 70f))
+            assertEquals(1, scaledHit(183f, 100f))
+            assertEquals(0, scaledHit(90f, 70f))
         }
     }
 

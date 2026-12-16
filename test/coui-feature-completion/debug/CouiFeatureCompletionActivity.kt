@@ -143,7 +143,6 @@ class CouiFeatureCompletionActivity : ComponentActivity() {
                                 val state by repository.state.collectAsState()
                                 if (mountMessages) CouiTopBarMessageSheet(showMessages, state, repository, { showMessages = false })
                             }
-                            "migration" -> CouiMigrationPage(repository, { finish() })
                             "external" -> {
                                 val external = remember { ExternalDeviceController(this, null) { false }.also { externalProbe = it } }
                                 androidx.compose.runtime.DisposableEffect(external) { onDispose { external.close() } }

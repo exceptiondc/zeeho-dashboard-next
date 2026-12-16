@@ -171,7 +171,6 @@ fun CouiFeaturePage(
                     return@launch
                 }
                 when (action) {
-                    "diagnostics" -> context.startActivity(Intent(context, InductiveDiagnosticsActivity::class.java))
                     "app_settings" -> context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.parse("package:${context.packageName}")))
                     "battery_settings" -> context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))

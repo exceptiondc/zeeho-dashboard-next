@@ -3,11 +3,11 @@ package io.github.lswlc33.zeehocoui.battery
 import io.github.lswlc33.zeehoshared.BatteryHistoryPoint
 import io.github.lswlc33.zeehoshared.BatteryOcvPoint
 
+/** Kept for gesture-key compatibility; selection now uses the chart's horizontal timeline. */
+internal const val BATTERY_HISTORY_TOUCH_RADIUS_DP = 32f
+
 internal data class BatteryHistoryReadout(val value: Double?, val timeMs: Long? = null)
 internal data class BatteryHistoryRange(val minimum: Double?, val maximum: Double?)
-
-/** 64dp diameter: forgiving for fingers without turning blank chart space into a sample. */
-internal const val BATTERY_HISTORY_TOUCH_RADIUS_DP = 32f
 
 internal fun batteryHistorySamples(points: List<BatteryHistoryPoint>): List<BatteryHistoryPoint> =
     points.filter { it.timeMs > 0L && it.value?.isFinite() == true }
@@ -19,9 +19,10 @@ internal fun batteryOcvReadout(points: List<BatteryOcvPoint>, selectedIndex: Int
     selectedIndex?.let { batteryOcvSamples(points).getOrNull(it) }
 
 /**
- * Only screen positions of real drawn observations are candidates. Never project onto a line,
- * interpolate across missing samples/GAPs, or retain an old selection after a miss.
- * The caller converts the dp radius using the same density as drawing.
+ * Select the nearest real sample by the horizontal timeline anywhere inside the plot.
+ * Vertical position does not need to coincide with the trace; missing rows remain absent,
+ * so the cursor never invents a sample or interpolates across a gap. The legacy radius
+ * parameter remains in the signature for gesture identity only; it is not a hit limit.
  */
 internal fun batteryHistoryTouchIndex(
     positions: List<Pair<Float, Float>>, x: Float, y: Float,
@@ -31,13 +32,11 @@ internal fun batteryHistoryTouchIndex(
         !radius.isFinite() || width <= 0f || height <= 0f || radius <= 0f ||
         x < 0f || y < 0f || x > width || y > height) return null
     var nearest: Int? = null
-    var nearestDistance = radius.toDouble() * radius
+    var nearestDistance = Double.POSITIVE_INFINITY
     positions.forEachIndexed { index, (px, py) ->
         if (!px.isFinite() || !py.isFinite() || px < 0f || py < 0f || px > width || py > height) return@forEachIndexed
-        val dx = px.toDouble() - x
-        val dy = py.toDouble() - y
-        val distance = dx * dx + dy * dy
-        if (distance <= nearestDistance && (nearest == null || distance < nearestDistance)) {
+        val distance = kotlin.math.abs(px.toDouble() - x)
+        if (distance < nearestDistance) {
             nearest = index
             nearestDistance = distance
         }

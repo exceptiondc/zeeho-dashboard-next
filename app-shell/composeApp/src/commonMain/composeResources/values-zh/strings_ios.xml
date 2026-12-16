@@ -7,11 +7,6 @@
     <string name="ios_vehicles">选择车辆</string>
     <string name="ios_history">电池历史</string>
     <string name="ios_settings">设置</string>
-    <string name="ios_parallel_rendering">并行渲染</string>
-    <string name="ios_parallel_rendering_on">已开启。滑动或切换页面时若出现闪屏，可尝试关闭。</string>
-    <string name="ios_parallel_rendering_off">已关闭，当前使用串行渲染。</string>
-    <string name="ios_parallel_rendering_pending_off">当前仍开启。完全退出并重新打开 App 后关闭。</string>
-    <string name="ios_parallel_rendering_pending_on">当前仍关闭。完全退出并重新打开 App 后开启。</string>
     <string name="ios_capabilities">iOS 能力</string>
     <string name="ios_back">返回</string>
     <string name="ios_cancel">取消</string>

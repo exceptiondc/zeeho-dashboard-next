@@ -128,4 +128,48 @@ class SystemSurfacesControllerTest {
         assertEquals("SURFACE_ACTION_UNSUPPORTED",c.state.value.errorCode)
         c.stop()
     }
+    @Test fun dailyAndChargingStatsRemainFourIndependentGroups() = runTest {
+        val f = SyntheticSurfaceRepo(); val first = f.ready()
+        val dailyLarge = listOf("soc", "voltage", "power", "current", "range", "total")
+        val dailyMedium = listOf("integral", "unread")
+        val chargingLarge = listOf("chargeState", "fullAt", "charged", "voltage", "current", "power")
+        val chargingMedium = listOf("charged", "soc")
+        assertTrue(first.setPresentation(
+            true, true, true, true, -1, dailyLarge, false,
+            chargingStats = chargingLarge,
+            mediumStats = dailyMedium,
+            mediumChargingStats = chargingMedium,
+        ).ok)
+        assertEquals(dailyLarge, first.state.value.stats)
+        assertEquals(dailyMedium, first.state.value.mediumStats)
+        assertEquals(chargingLarge, first.state.value.chargingStats)
+        assertEquals(chargingMedium, first.state.value.mediumChargingStats)
+
+        // Updating the default large group must preserve both charging groups.
+        val updatedDailyLarge = listOf("range", "soc", "voltage", "current", "power", "total")
+        assertTrue(first.setPresentation(
+            true, true, true, true, -1, updatedDailyLarge, false,
+        ).ok)
+        assertEquals(updatedDailyLarge, first.state.value.stats)
+        assertEquals(dailyMedium, first.state.value.mediumStats)
+        assertEquals(chargingLarge, first.state.value.chargingStats)
+        assertEquals(chargingMedium, first.state.value.mediumChargingStats)
+
+        // Updating the charging medium group must preserve the default groups.
+        val updatedChargingMedium = listOf("soc", "charged")
+        assertTrue(first.setPresentation(
+            true, true, true, true, -1, updatedDailyLarge, false,
+            mediumChargingStats = updatedChargingMedium,
+        ).ok)
+        assertEquals(updatedDailyLarge, first.state.value.stats)
+        assertEquals(dailyMedium, first.state.value.mediumStats)
+        assertEquals(chargingLarge, first.state.value.chargingStats)
+        assertEquals(updatedChargingMedium, first.state.value.mediumChargingStats)
+
+        val second = f.controller(); assertTrue(second.synchronize().ok)
+        assertEquals(updatedDailyLarge, second.state.value.stats)
+        assertEquals(dailyMedium, second.state.value.mediumStats)
+        assertEquals(chargingLarge, second.state.value.chargingStats)
+        assertEquals(updatedChargingMedium, second.state.value.mediumChargingStats)
+    }
 }

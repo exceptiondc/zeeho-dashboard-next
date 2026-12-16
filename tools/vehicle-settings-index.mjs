@@ -19,7 +19,7 @@ const navigationFiles = {
   inductive: ['CouiInductiveUnlockPage.kt'],
   inductive3: ['shared:ui/AndroidDeviceConnectionPages.kt'],
   themes: ['shared:ui/AndroidMediaThemeShop.kt', 'shared:ui/ThemeShopModel.kt'],
-  custom_drive_mode: ['vehicle/settings/ui/CouiCustomDriveModePage.kt'],
+  custom_drive_mode: ['shared:ui/CustomDriveModePage.kt'],
   controller: ['CouiControllerPage.kt'],
   cast: ['CouiMediaPages.kt', 'CouiCastStartFlow.kt'],
   carlife: ['CouiCarLifeActivity.kt'],

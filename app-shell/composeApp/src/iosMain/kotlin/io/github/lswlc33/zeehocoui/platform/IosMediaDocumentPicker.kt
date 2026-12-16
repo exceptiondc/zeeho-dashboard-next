@@ -6,6 +6,8 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import platform.UIKit.UIAdaptivePresentationControllerDelegateProtocol
+import platform.UIKit.UIPresentationController
 import platform.UIKit.UIViewController
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
@@ -53,7 +55,9 @@ internal class IosMediaDocumentPicker(private val presenter: () -> UIViewControl
                 return@suspendCancellableCoroutine
             }
             try {
-                host.presentViewController(picker, animated = true, completion = null)
+                host.presentViewController(picker, animated = true) {
+                    session.attachPresentationDelegate()
+                }
             } catch (_: Exception) {
                 session.finish(null)
             }
@@ -66,7 +70,7 @@ private class MediaDocumentSession(
     private val picker: UIDocumentPickerViewController,
     private val continuation: CancellableContinuation<NSURL?>,
     private val released: (MediaDocumentSession) -> Unit,
-) : NSObject(), UIDocumentPickerDelegateProtocol {
+) : NSObject(), UIDocumentPickerDelegateProtocol, UIAdaptivePresentationControllerDelegateProtocol {
     private var finished = false
     private var cleaned = false
 
@@ -80,6 +84,12 @@ private class MediaDocumentSession(
     }
 
     override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) = finish(null)
+
+    override fun presentationControllerDidDismiss(presentationController: UIPresentationController) = finish(null)
+
+    fun attachPresentationDelegate() {
+        if (!finished) picker.presentationController?.delegate = this
+    }
 
     fun cancelFromCaller() {
         if (finished) return
@@ -100,6 +110,7 @@ private class MediaDocumentSession(
         if (cleaned) return
         cleaned = true
         picker.delegate = null
+        picker.presentationController?.delegate = null
         released(this)
     }
 }

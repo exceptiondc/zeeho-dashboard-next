@@ -100,6 +100,7 @@
     <string name="widget_slot_bl">Bottom left</string>
     <string name="widget_slot_bm">Bottom middle</string>
     <string name="widget_slot_br">Bottom right</string>
-    <string name="widget_stats_charging">Separate charging statistics</string>
-    <string name="widget_stats_charging_hint">Off reuses the daily set; on lets the medium and large sizes each pick their own charging fields.</string>
+    <string name="widget_stats_mode_default">Default</string>
+    <string name="widget_stats_mode_charging">Charging</string>
+    <string name="widget_stats_mode_hint">Choose the statistics set used by the widget.</string>
 </resources>

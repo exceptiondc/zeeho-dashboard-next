@@ -8,7 +8,7 @@ class RideChartInteractionTest {
     private val base = 1_700_000_000_000L
 
     @Test
-    fun dualChartSelectsOnlyTheDrawnTraceAndBlankTapClears() {
+    fun dualChartSelectsByHorizontalPositionAnywhereInsideThePlot() {
         val rows = androidRideChartRows(
             listOf(AndroidRidePoint(base, 0.0), AndroidRidePoint(base + 60_000L, 100.0)),
             minimum = 0.0,
@@ -18,8 +18,8 @@ class RideChartInteractionTest {
         assertEquals(base + 30_000L, androidRideChartSelectionTimeAt(
             0.5, 0.5, base, base + 60_000L, listOf(track), 0.05, 0.0,
         ))
-        assertNull(androidRideChartSelectionTimeAt(
-            0.5, 0.1, base, base + 60_000L, listOf(track), 0.05, 0.0,
+        assertEquals(base + 30_000L, androidRideChartSelectionTimeAt(
+            0.5, 0.1, base, base + 60_000L, listOf(track), 0.05, 0.0, wholePlot = true,
         ))
     }
 
@@ -48,9 +48,9 @@ class RideChartInteractionTest {
             minimum = 0.0,
         )
         assertNull(androidRideChartProbeAt(gap, base + 30_000L))
-        assertNull(androidRideChartSelectionTimeAt(
+        assertEquals(base + 30_000L, androidRideChartSelectionTimeAt(
             0.5, 0.5, base, base + 60_000L,
-            listOf(AndroidRideChartSelectionTrack(gap, 0.0, 20.0)), 0.2, 0.0,
+            listOf(AndroidRideChartSelectionTrack(gap, 0.0, 20.0)), 0.2, 0.0, wholePlot = true,
         ))
     }
 

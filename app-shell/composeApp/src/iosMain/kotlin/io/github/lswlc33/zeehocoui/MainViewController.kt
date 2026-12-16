@@ -39,10 +39,7 @@ import io.github.lswlc33.zeehocoui.platform.LocalVehicleSettingsPlatformPort
 import io.github.lswlc33.zeehocoui.platform.KeychainAppStore
 import io.github.lswlc33.zeehocoui.platform.createIosHttpClient
 import io.github.lswlc33.zeehocoui.ui.LocalHistoryHostPort
-import io.github.lswlc33.zeehocoui.ui.LocalParallelRenderingPreference
-import io.github.lswlc33.zeehocoui.ui.ParallelRenderingPreference
 import io.github.lswlc33.zeehocoui.ui.ZeehoCouiApp
-import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIViewController
 
 /** Native SwiftUI host entry point. No network, accounts or permissions are activated here. */
@@ -50,25 +47,12 @@ public fun MainViewController(): UIViewController = createMainViewController(nul
 
 public fun MainViewController(delegate: IosSystemSurfacesDelegate): UIViewController = createMainViewController(delegate)
 
-private const val PARALLEL_RENDERING_KEY = "zeehocoui.ios.parallel_rendering.v1"
-
-internal fun iosParallelRenderingPreference(
-    defaults: NSUserDefaults = NSUserDefaults.standardUserDefaults,
-): ParallelRenderingPreference {
-    // boolForKey also returns false for a missing key. Preserve Compose's default on first launch.
-    val active = defaults.objectForKey(PARALLEL_RENDERING_KEY) == null || defaults.boolForKey(PARALLEL_RENDERING_KEY)
-    return ParallelRenderingPreference(active) { enabled ->
-        defaults.setBool(enabled, forKey = PARALLEL_RENDERING_KEY)
-    }
-}
-
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun createMainViewController(
     delegate: IosSystemSurfacesDelegate?,
 ): UIViewController {
     var controller: UIViewController? = null
-    val rendering = iosParallelRenderingPreference()
-    val compose = ComposeUIViewController(configure = { parallelRendering = rendering.active }) {
+    val compose = ComposeUIViewController(configure = { parallelRendering = false }) {
         val platform = remember { IosAppPlatform() }
         val client = remember { createIosHttpClient() }
         val transport = remember { KtorAppTransport(client, platform, generatedProtocolCredentials()) }
@@ -112,7 +96,6 @@ private fun createMainViewController(
             onDispose { surfaces?.stop(); transport.close(); client.close() }
         }
         CompositionLocalProvider(
-            LocalParallelRenderingPreference provides rendering,
             LocalSystemHostPort provides systemHostPort,
             LocalDeviceHostPort provides deviceHostPort,
             LocalProfileHostPort provides profilePort,

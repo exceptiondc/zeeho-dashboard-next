@@ -158,6 +158,7 @@ struct ZeehoVehicleProvider: TimelineProvider {
         let start = ProcessInfo.processInfo.systemUptime
         let requestID = UUID().uuidString
         let family = String(describing: context.family)
+        let refreshConfiguration = ZeehoWidgetReader.refreshConfiguration()
         var empty = ZeehoVehicleEntry(date: now, snapshot: nil, requiresRefresh: false)
         empty.requestID = requestID
         empty.diagnosticReason = "timeline_deadline"
@@ -180,7 +181,7 @@ struct ZeehoVehicleProvider: TimelineProvider {
         // 先武装纯内存兜底，再开始诊断、共享容器和网络操作；无数据也交付可读提示。
         // 兜底窗口对齐扩展自取的超时（WidgetVehicleClient 请求 10s）留 2s 余量：
         // 旧值 3.5s 会把还在路上的 live 结果整轮丢掉，等于没等网络。
-        gate.scheduleFallback(seconds: 12, value: Timeline(entries: [empty], policy: .after(now.addingTimeInterval(60))))
+        gate.scheduleFallback(seconds: 12, value: Self.timeline(entry: empty, now: now))
         WidgetDiagnostics.record(.timelineStarted, requestID: requestID, family: family)
         DispatchQueue.global(qos: .userInitiated).async {
             WidgetDiagnostics.record(.localReadStarted, requestID: requestID, family: family)
@@ -200,8 +201,9 @@ struct ZeehoVehicleProvider: TimelineProvider {
                 }
             }
         }
-        Task {
-            WidgetDiagnostics.record(.fetchStarted, requestID: requestID, family: family)
+        if refreshConfiguration.enabled {
+            Task {
+                WidgetDiagnostics.record(.fetchStarted, requestID: requestID, family: family)
             let result = await WidgetDataSource.load(at: Date())
             WidgetDiagnostics.record(.fetchFinished, snapshot: result.snapshot, origin: result.origin.rawValue,
                 reason: result.reason, requestID: requestID, family: family, elapsedMs: Self.elapsed(start))
@@ -213,7 +215,8 @@ struct ZeehoVehicleProvider: TimelineProvider {
             // 主动请求一次 reload 让刚写盘的数据立刻被读出来。
             // 只有 live 需要催：cache 命中就是刚写过的同一份数据，snapshot/none
             // 没有新内容，都不催，避免 reload → getTimeline → load 的自我循环。
-            if result.origin == .live { Self.requestPostFetchReload() }
+                if result.origin == .live { Self.requestPostFetchReload() }
+            }
         }
     }
 
@@ -250,7 +253,9 @@ struct ZeehoVehicleProvider: TimelineProvider {
     }
 
     static func timeline(entry: ZeehoVehicleEntry, now: Date) -> Timeline<ZeehoVehicleEntry> {
-        let refreshAfter = now.addingTimeInterval(refreshInterval + Self.jitter(entry.snapshot?.owner.accountVINHash))
+        let refresh = ZeehoWidgetReader.refreshConfiguration()
+        let interval = refresh.isValid ? TimeInterval(refresh.intervalSeconds) : refreshInterval
+        let refreshAfter = now.addingTimeInterval(interval + Self.jitter(entry.snapshot?.owner.accountVINHash))
         var entries = [entry]
         if let snapshot = entry.snapshot, let source = entry.presentation.updatedAt,
            !entry.presentation.isStale {
@@ -269,7 +274,8 @@ struct ZeehoVehicleProvider: TimelineProvider {
         }
         // 这是刷新请求，不是系统保证；扩展自取到新数据时会另外请求一次 reload
         // （见 getTimeline 的 requestPostFetchReload），这里不做周期性催更。
-        return Timeline(entries: entries, policy: .after(refreshAfter))
+        return refresh.enabled ? Timeline(entries: entries, policy: .after(refreshAfter))
+            : Timeline(entries: entries, policy: .never)
     }
 }
 
@@ -292,6 +298,17 @@ enum ZeehoWidgetReader {
         empty.diagnosticReason = "stale_authorization"
         return empty
     }
+    /// Shared owner-bound timeline policy. The default enables scheduling only;
+    /// independent network access still requires an explicitly approved WidgetCredential.
+    static func refreshConfiguration() -> SystemWidgetRefreshConfiguration {
+        do {
+            guard let owner = try SystemSnapshotStore.currentOwner() else { return .defaultConfiguration }
+            return try SystemSnapshotStore.widgetRefreshConfiguration(expectedOwner: owner)
+        } catch {
+            return .defaultConfiguration
+        }
+    }
+
     /// 同步读（只用于图库预览）：只走快照/缓存，不联网。
     static func read(at date: Date, vehicleID: String? = nil, showName: Bool? = nil,
                      showTime: Bool? = nil) -> ZeehoVehicleEntry {

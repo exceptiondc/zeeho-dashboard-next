@@ -21,16 +21,29 @@ internal data class ParkingPosition(
     val reportedAt: String?, val altitudeMeters: Double?,
 )
 
+/**
+ * Service parking replies are already map coordinates (GCJ-02): preserve latitude first,
+ * longitude second, with no guessed offset or axis swap. iOS converts this point only at
+ * the MapKit boundary; Android uses the same point directly on its GCJ-02 map.
+ */
+internal fun parkingMapPoint(latitude: Double, longitude: Double): HistoryMapPoint? {
+    if (!latitude.isFinite() || !longitude.isFinite() ||
+        latitude !in -85.05112878..85.05112878 || longitude !in -180.0..180.0 ||
+        latitude == 0.0 && longitude == 0.0
+    ) return null
+    return HistoryMapPoint(latitude = latitude, longitude = longitude)
+}
+
 /** Privacy is checked before inspecting any coordinate, address or timestamp. */
 internal fun parkingPositionForDisplay(visible: Boolean, home: JsonObject?): ParkingPosition? {
     if (!visible || home == null) return null
     val location = home["location"] as? JsonObject ?: home
     val lat = location.number("latitude", "lat") ?: return null
     val lon = location.number("longitude", "lon", "lng") ?: return null
-    if (lat !in -85.05112878..85.05112878 || lon !in -180.0..180.0 || lat == 0.0 && lon == 0.0) return null
+    val point = parkingMapPoint(lat, lon) ?: return null
     val time = location.text("locationTime", "time", "gpsTime").ifBlank { home.text("locationTime", "gpsTime") }
         .trim().take(80).takeIf { it.isNotBlank() }
-    return ParkingPosition(lat, lon, parkingReportedAddress(home), time, location.number("altitude"))
+    return ParkingPosition(point.latitude, point.longitude, parkingReportedAddress(home), time, location.number("altitude"))
 }
 
 internal fun parkingReportedAddress(home: JsonObject): String = home.text("address").ifBlank {

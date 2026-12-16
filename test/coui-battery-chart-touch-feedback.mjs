@@ -13,18 +13,18 @@ const fixture = readFileSync(new URL('../app-shell/composeApp/src/commonTest/kot
 const has = (text, fragment) => assert.ok(text.includes(fragment), fragment);
 const count = (text, fragment) => text.split(fragment).length - 1;
 const names = [
-  'enlargedRadiusAcceptsAnOffCenterFingerButStillHasABoundary',
-  'closestDrawnSampleUsesBothScreenAxes',
-  'overlappingTargetsUseNearestDistanceAndStableSourceOrderForTies',
-  'missingOrGapSpaceNeverInventsAnIntermediateReading',
+  'wholePlotSelectsNearestHorizontalSampleAtAnyVerticalPosition',
+  'horizontalSelectionIgnoresDistanceFromTheRenderedTrace',
+  'overlappingTargetsUseNearestHorizontalPositionAndStableSourceOrderForTies',
+  'gapSpaceSelectsARealNearestSampleWithoutInventingOne',
   'positionsOutsideCanvasAndUnmeasuredCanvasClearSelection',
   'invalidCoordinatesCannotMaskAnotherRealCandidateOrChangeItsIndex',
-  'scalingCanvasCoordinatesAndDpRadiusKeepsTheSameFingerTarget',
+  'scalingCanvasCoordinatesKeepsTheSameHorizontalSampleTarget',
   'historyCandidatesAndReadoutsKeepExactTimesAndValuesAroundMissingData',
   'ocvSelectionKeepsTheActualFractionalSocAndVoltage',
 ];
 
-test('history and OCV use one local gesture recognizer and a 32dp radius at the drawing density', () => {
+test('history and OCV use one local gesture recognizer and preserve the full-plot touch target', () => {
   has(policy, 'BATTERY_HISTORY_TOUCH_RADIUS_DP = 32f');
   assert.equal(count(charts, 'BATTERY_HISTORY_TOUCH_RADIUS_DP.dp.toPx()'), 2);
   assert.equal(count(charts, 'awaitEachGesture {'), 1);
@@ -50,13 +50,11 @@ test('short swipes remain scrollable while long presses track, consume, and clea
   has(charts, 'if (!completed) onSelect(null)');
 });
 
-test('a miss is nullable and bounded to real two-dimensional sample positions', () => {
+test('selection stays inside the canvas and chooses a real sample by horizontal timeline', () => {
   has(charts, 'onSelect(batteryHistoryTouchIndex(candidates, position.x, position.y,');
   has(policy, 'x < 0f || y < 0f || x > width || y > height) return null');
   has(policy, '!px.isFinite() || !py.isFinite()');
-  has(policy, 'val dx = px.toDouble() - x');
-  has(policy, 'val dy = py.toDouble() - y');
-  has(policy, 'val distance = dx * dx + dy * dy');
+  has(policy, 'val distance = kotlin.math.abs(px.toDouble() - x)');
   has(policy, 'return nearest');
   assert.ok(!policy.includes('coerceIn'));
 });
@@ -70,7 +68,7 @@ test('selection and rendering share finite samples and preserve all missing/GAP 
   has(charts, 'Double.NaN, Double.NaN');
   has(charts, 'if (connectSamples) runs.forEach');
   has(charts, 'if (!connectSamples) markerPositions.forEach');
-  for (const forbidden of ['integerPoints', 'run.valueAt', 'ceil(', 'floor(', 'batteryChartHitIndex'])
+  for (const forbidden of ['integerPoints', 'run.valueAt', 'ceil(', 'floor('])
     assert.ok(!charts.includes(forbidden), forbidden);
 });
 

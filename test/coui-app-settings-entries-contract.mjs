@@ -40,42 +40,19 @@ test('the app settings sheet no longer offers backup and migration', async () =>
   assert.ok(!routes.includes('AppRoute.Recovery'), 'Route registration drops it');
 });
 
-test('the rendering switch is supplied only by iOS and its saved value configures the next controller', async () => {
+test('iOS rendering is fixed to serial mode and exposes no user preference', async () => {
   const [entries, main] = await Promise.all([
     read(ui + 'ui/SharedNativeSettingsEntries.kt'),
     read('app-shell/composeApp/src/iosMain/kotlin/io/github/lswlc33/zeehocoui/MainViewController.kt'),
   ]);
-  assert.match(entries, /staticCompositionLocalOf<ParallelRenderingPreference\?> \{ null \}/);
-  assert.match(entries, /LocalParallelRenderingPreference\.current \?: return\s+Card\(/);
-  assert.match(main, /defaults\.objectForKey\(PARALLEL_RENDERING_KEY\) == null \|\| defaults\.boolForKey\(PARALLEL_RENDERING_KEY\)/);
-  assert.match(main, /defaults\.setBool\(enabled, forKey = PARALLEL_RENDERING_KEY\)/);
-  assert.match(main, /val rendering = iosParallelRenderingPreference\(\)\s+val compose = ComposeUIViewController\(configure = \{ parallelRendering = rendering\.active \}\)/);
-  assert.match(main, /LocalParallelRenderingPreference provides rendering/);
-  async function sources(relative) {
-    const items = await readdir(path.join(root, relative), { withFileTypes: true });
-    return (await Promise.all(items.map(item => item.isDirectory() ? sources(relative + '/' + item.name)
-      : item.name.endsWith('.kt') ? read(relative + '/' + item.name) : ''))).join('\n');
-  }
-  for (const relative of ['app-shell/composeApp/src/commonMain', 'app-shell/composeApp/src/androidMain',
-    'app-shell/composeApp/src/jvmMain', 'app-shell/webnext/src/main/java']) {
-    assert.doesNotMatch(await sources(relative), /LocalParallelRenderingPreference\s+provides/,
-      'Non-iOS hosts must leave the rendering preference absent');
-  }
+  assert.doesNotMatch(entries, /ParallelRenderingPreference|LocalParallelRenderingPreference|ios_parallel_rendering/);
+  assert.doesNotMatch(main, /PARALLEL_RENDERING_KEY|iosParallelRenderingPreference|LocalParallelRenderingPreference/);
+  assert.match(main, /ComposeUIViewController\(configure = \{ parallelRendering = false \}\)/);
 });
 
-test('the switch distinguishes its running mode from its saved selection and supplies bilingual restart hints', async () => {
-  const entries = await read(ui + 'ui/SharedNativeSettingsEntries.kt');
-  assert.match(entries, /val active: Boolean/);
-  assert.match(entries, /if \(selected == enabled\) return\s+persist\(enabled\)\s+selected = enabled/);
-  assert.match(entries, /rendering\.active && !rendering\.selected -> Res\.string\.ios_parallel_rendering_pending_off/);
-  assert.match(entries, /!rendering\.active && rendering\.selected -> Res\.string\.ios_parallel_rendering_pending_on/);
-  assert.match(entries, /rendering\.active -> Res\.string\.ios_parallel_rendering_on/);
-  assert.match(entries, /else -> Res\.string\.ios_parallel_rendering_off/);
+test('iOS rendering resources and legacy preference labels are removed', async () => {
   for (const locale of ['values', 'values-zh']) {
     const strings = await read('app-shell/composeApp/src/commonMain/composeResources/' + locale + '/strings_ios.xml');
-    for (const suffix of ['', '_on', '_off', '_pending_off', '_pending_on']) {
-      assert.ok(strings.includes('name="ios_parallel_rendering' + suffix + '"'));
-    }
-    assert.match(strings, locale === 'values' ? /Fully close and reopen the app/ : /完全退出并重新打开 App/);
+    assert.doesNotMatch(strings, /ios_parallel_rendering/);
   }
 });

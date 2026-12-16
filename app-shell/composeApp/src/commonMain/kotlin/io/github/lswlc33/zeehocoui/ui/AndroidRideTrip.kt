@@ -26,7 +26,9 @@ internal fun AndroidRideTripPage(date: String, rawKey: String, source: AppState,
     val load = rememberAndroidRideLoad(source, androidRideDayRequests(date))
     val state = load.state; val key = androidRideDecode(rawKey)
     val record = androidRideDate(date)?.let { androidRideTrips(state, it).firstOrNull { row -> androidRideTripKey(row) == key } }
-    val miles = record?.number("rideMileage")?.takeIf { it >= 0 }; val minutes = record?.number("ridingTimeUnitMinute")?.takeIf { it >= 0 }
+    val miles = record?.number("rideMileage")?.takeIf { it >= 0 }
+    val minutes = record?.number("ridingTimeUnitMinute")?.takeIf { it >= 0 }
+    val averageSpeed = androidRideAverageSpeed(miles, minutes)
     val speed = remember(record) { androidRideUiSpeed(record) }
     val bounds = remember(record) { androidRideTripBounds(record) }
     val span = rememberAndroidRideLoad(state, range = if (bounds != null) "30d" else null, fromMs = bounds?.first?.minus(600_000L), toMs = bounds?.last?.plus(600_000L))
@@ -57,7 +59,8 @@ internal fun AndroidRideTripPage(date: String, rawKey: String, source: AppState,
         item("ride_stats") { AndroidRideMetrics(listOf(
             Triple(stringResource(Res.string.ride_parity_mileage), androidRideNumber(miles), "km"),
             Triple(stringResource(Res.string.ride_parity_duration), androidRideMinutes(minutes), ""),
-            Triple(stringResource(Res.string.ride_parity_max_speed), androidRideNumber(record?.number("maxSpeed")), "km/h"))) }
+            Triple(stringResource(Res.string.ride_parity_max_speed), androidRideNumber(record?.number("maxSpeed")), "km/h"),
+            Triple(stringResource(Res.string.ride_parity_average_speed), androidRideNumber(averageSpeed), "km/h"))) }
         if (record == null) item("ride_missing") { AndroidRideNotice(stringResource(Res.string.ride_parity_no_trip)) }
         if (record != null) {
             item("ride_speed") { AndroidRideCard {

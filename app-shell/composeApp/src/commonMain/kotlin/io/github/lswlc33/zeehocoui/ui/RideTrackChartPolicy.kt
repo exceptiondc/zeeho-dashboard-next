@@ -139,7 +139,7 @@ internal fun androidRideChartLinearProbeAt(
     return AndroidRideChartProbe(leftValue + (rightValue - leftValue) * fraction, interpolated = true)
 }
 
-/** Select only where a bounded real or interpolated trace is drawn; blank space clears the cursor. */
+/** Select a bounded trace by time. UI callers may make the entire plot vertically interactive. */
 internal fun androidRideChartSelectionTimeAt(
     xFraction: Double,
     yFraction: Double,
@@ -148,10 +148,15 @@ internal fun androidRideChartSelectionTimeAt(
     tracks: List<AndroidRideChartSelectionTrack>,
     hitToleranceFraction: Double = 0.14,
     verticalPaddingFraction: Double = 8.0 / 180.0,
+    wholePlot: Boolean = false,
 ): Long? {
     if (from > to || !xFraction.isFinite() || !yFraction.isFinite() || yFraction !in 0.0..1.0 ||
-        !hitToleranceFraction.isFinite() || hitToleranceFraction < 0.0) return null
+        !hitToleranceFraction.isFinite() || hitToleranceFraction < 0.0 ||
+        !verticalPaddingFraction.isFinite()) return null
     val time = from + ((to - from).toDouble() * xFraction.coerceIn(0.0, 1.0)).toLong()
+    if (wholePlot) return time.takeIf {
+        tracks.any { track -> track.rows.any { row -> row.value?.isFinite() == true } }
+    }
     val padding = verticalPaddingFraction.coerceIn(0.0, 0.49)
     return time.takeIf {
         tracks.any { track ->

@@ -82,6 +82,7 @@ internal fun AndroidRideDualChart(title: String, first: List<AndroidRidePoint>, 
             listOf(selectionTrack(a, firstUnit == "%"), selectionTrack(b, secondUnit == "%")),
             hitToleranceFraction = (hitTolerancePx / height).toDouble(),
             verticalPaddingFraction = (verticalPaddingPx / height).toDouble(),
+            wholePlot = true,
         )
     }
     fun readout(rows: List<AndroidRidePoint>, unit: String): String {

@@ -16,7 +16,8 @@ import ZeehoSystemShared
 /// 并在拿到新数据后请求一次 reload，所以短间隔不会放大接口压力。
 /// 仍给每台车加 0–59 秒抖动，避免同一时刻大量设备一起打接口。
 enum WidgetRefreshPolicy {
-    static let timelineIntervalSeconds: TimeInterval = 5 * 60
+    /// Fallback only when the host has not yet persisted an owner-bound policy.
+    static let timelineIntervalSeconds: TimeInterval = TimeInterval(SystemWidgetRefreshConfiguration.defaultIntervalSeconds)
     /// 展示窗口必须比刷新间隔略长：正好等于间隔时，刚刷到就会卡在「可能已过期」。
     static let displayMaxAgeSeconds: Double = 45 * 60
     /// 宿主快照还算新鲜时直接渲染，省掉一次网络等待；

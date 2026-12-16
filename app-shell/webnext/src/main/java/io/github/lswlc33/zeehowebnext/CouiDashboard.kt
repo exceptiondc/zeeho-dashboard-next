@@ -81,7 +81,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import io.github.suqi8.coui.kmp.icon.extended.Lock
-import io.github.suqi8.coui.kmp.icon.extended.Favorites
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.togetherWith
 
@@ -204,7 +203,6 @@ fun CouiDashboard(
                     onCapture = { openRoute("capture") })
                 // 原版点「停车位置」打开的是全屏大地图（#/map），不是列表页；这里保持同一落点。
                 id == "big_map" -> CouiBigMapPage(state, repository, onBack = { popRoute() }, modifier = modifier)
-                id == "location" -> CouiLocationPage(state, onBack = { popRoute() }, modifier = modifier)
                 id == "mall" -> CouiMallPage(repository, { popRoute() }, modifier)
                 id == "audio_market" -> CouiAudioMarketPage(repository, { popRoute() }, modifier)
                 id == "audio" -> CouiMediaFeaturePage(id, repository, { popRoute() }, modifier,
@@ -228,7 +226,6 @@ fun CouiDashboard(
                 // 只读不写，所以直接把当前 state 传进去，不额外拉接口。
                 id == "vehicle_model" -> CouiVehicleModelPage(state, { popRoute() }, modifier,
                     widgetStateProvider = { repository.state.value })
-                id in setOf("logs", "cache", "automation") -> CouiUtilityPage(id, repository, { popRoute() }, modifier)
                 id == "tasks" -> CouiTasksPage(repository, { popRoute() }, modifier, onOpen = { openRoute(it) })
                 // 抓取登录信息（旧网页 auth.js 的 capturepage 弹层）：原生 VPN 抓包页。
                 id == "capture" -> CouiCapturePage(repository, { popRoute() }, modifier)
@@ -272,7 +269,6 @@ fun CouiDashboard(
                     onThemeModeChanged = { themeMode = it; preferences.edit().putString("theme_mode", it).apply() },
                     onMonetChanged = { monetEnabled = it; preferences.edit().putBoolean("monet_enabled", it).apply() },
                     onAccentChanged = { accentKey = it; preferences.edit().putString("accent", it).apply() })
-                id == "custom_drive_mode" -> CouiCustomDriveModePage(repository, { popRoute() }, modifier)
                 id == "controller" -> CouiControllerPage(repository, { popRoute() }, modifier)
                 id == "external_devices" -> CouiExternalDevicesPage(externalController, { popRoute() }, modifier)
                 id == "inductive" -> CouiInductiveUnlockPage(repository, { popRoute() },
@@ -285,8 +281,6 @@ fun CouiDashboard(
                     onOpenRideTrip = { date, key -> openRoute(CouiRoutePolicy.rideTrip(date, key)) })
                 rideTrip != null -> CouiRideDetailPage(rideTrip.first, rideTrip.second, repository, { popRoute() }, modifier)
                 id in setOf("charge", "tire") -> CouiHistoryPage(id, repository, { popRoute() }, modifier)
-                // COUI 的恢复入口直接承接旧版账号、设置与历史迁移。
-                id == "recovery" -> CouiMigrationPage(repository, { popRoute() }, modifier)
                 soundApplyAudioId != null -> CouiSoundSendPage(repository, { popRoute() }, modifier,
                     initialAudioId = soundApplyAudioId, initialSlotCode = CouiRoutePolicy.soundApplySlot(id))
                 id == "sound_apply" -> CouiSoundSendPage(repository, { popRoute() }, modifier, initialMode = "local")
@@ -491,7 +485,6 @@ internal fun CouiProfileContent(state: CouiState, repository: CouiRepository, on
     val (profilePulling, onProfileRefresh) = rememberCouiPullRefresh(profileBusy) { profileRefreshToken++ }
     // 统计格明细：直接在当前「我的」页弹底部面板，不走路由（用户反馈：不要跳新页面再弹）。
     var socialKind by remember { mutableStateOf<String?>(null) }
-    var showBadges by remember { mutableStateOf(false) }
     var showAvatarPanel by remember { mutableStateOf(false) }
     var localAvatarBytes by remember { mutableStateOf<ByteArray?>(null) }
     var localAvatarMimeType by remember { mutableStateOf<String?>(null) }
@@ -641,11 +634,7 @@ internal fun CouiProfileContent(state: CouiState, repository: CouiRepository, on
                 onRefresh = onProfileRefresh.takeUnless { readOnly },
                 actions = {
                     if (readOnly) CouiPreviewAccountAction { onOpen("accounts") }
-                    else CouiCommonTopBarActions(state = state, bar = topBar) {
-                        HomeSurfaceIconButton(onClick = { showBadges = true }) {
-                            Icon(COUIIcons.Favorites, stringResource(R.string.coui_badges_open))
-                        }
-                    }
+                    else CouiCommonTopBarActions(state = state, bar = topBar)
                 },
                 overlays = {
                     if (!readOnly) {
@@ -670,11 +659,6 @@ internal fun CouiProfileContent(state: CouiState, repository: CouiRepository, on
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        CouiBadgeSheet(
-                            show = showBadges,
-                            state = state,
-                            onDismiss = { showBadges = false },
-                        )
                         CouiAvatarSheet(
                             show = showAvatarPanel,
                             url = profileModel.user?.avatarUrl.orEmpty(),

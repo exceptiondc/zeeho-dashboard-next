@@ -155,6 +155,7 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
                 try SystemSnapshotStore.writeWidgetSettings(settings, expectedOwner: snapshot.owner)
             }
             try SystemSnapshotStore.writeDualDisplay(configuration.dualDisplay ?? false, expectedOwner: snapshot.owner)
+            try SystemSnapshotStore.writeWidgetRefreshConfiguration(SystemWidgetRefreshConfiguration(enabled: true), expectedOwner: snapshot.owner)
             if configuration.independentRefreshEnabled != true {
                 guard WidgetCredentialStore.clear() else { throw SystemSnapshotError("credential_revocation_failed") }
             } else if let credential = envelope.credential {

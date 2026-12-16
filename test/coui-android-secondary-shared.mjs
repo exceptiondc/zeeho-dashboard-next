@@ -152,11 +152,12 @@ test('native host entries dismiss the app-settings sheet before navigation', asy
   assert.match(dashboard, /FloatingNavigationBarItem\(tab == 0, \{ tab = 0 \}, CouiMaterialSymbols\.VehicleScooter,/);
   assert.match(dashboard, /selectedColor = COUITheme\.colorScheme\.primary/);
   const entries = await readFile(new URL('SharedNativeSettingsEntries.kt', ui), 'utf8');
-  // The optional renderer control must not restore the old widget/CarPlay links or leave an empty Android card.
-  assert.doesNotMatch(entries, /RowsCard\(|ArrowPreference\(|onOpen\(/);
-  assert.match(entries, /LocalParallelRenderingPreference = staticCompositionLocalOf<ParallelRenderingPreference\?> \{ null \}/);
-  assert.match(entries, /val rendering = LocalParallelRenderingPreference\.current \?: return\s+Card\(/);
-  assert.match(entries, /SwitchPreference\([\s\S]*checked = rendering\.selected,[\s\S]*onCheckedChange = rendering::select/);
+  const main = await readFile(new URL('../iosMain/kotlin/io/github/lswlc33/zeehocoui/MainViewController.kt', shared), 'utf8');
+  // The renderer control was removed; iOS keeps the fixed serial mode in its host configuration.
+  assert.doesNotMatch(entries, /RowsCard\(|ArrowPreference\(|SwitchPreference\(|onOpen\(/);
+  assert.doesNotMatch(entries, /ParallelRenderingPreference|LocalParallelRenderingPreference|ios_parallel_rendering/);
+  assert.doesNotMatch(main, /PARALLEL_RENDERING_KEY|iosParallelRenderingPreference|LocalParallelRenderingPreference/);
+  assert.match(main, /ComposeUIViewController\(configure = \{ parallelRendering = false \}\)/);
   const root = await readFile(new URL('ZeehoCouiApp.kt', ui), 'utf8');
   const modalOpen = root.slice(root.indexOf('if (route.path.substringBefore'), root.indexOf('val current = stack.map'));
   assert.match(modalOpen, /appSettingsVisible = true/);

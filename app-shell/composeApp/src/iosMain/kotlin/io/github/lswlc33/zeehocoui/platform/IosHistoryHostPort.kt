@@ -3,7 +3,6 @@
 package io.github.lswlc33.zeehocoui.platform
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -25,6 +24,7 @@ import platform.CoreLocation.*
 import platform.Foundation.*
 import platform.MapKit.*
 import platform.UIKit.*
+import io.github.suqi8.coui.kmp.theme.COUITheme
 import platform.darwin.NSObject
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -389,6 +389,7 @@ public class IosHistoryHostPort(
             IosStaticSnapshotMap(request, modifier)
             return
         }
+        val isDark = COUITheme.colorScheme.isDark
         val holder = remember(request.identity) { IosMapHolder() }
         val latestOnLocation by rememberUpdatedState(request.onLocation)
 
@@ -405,17 +406,17 @@ public class IosHistoryHostPort(
         UIKitView(
             modifier = modifier,
             factory = {
-                holder.createMapView(request)
+                holder.createMapView(request, isDark)
             },
             update = { mapView ->
-                holder.updateMapView(mapView, request)
+                holder.updateMapView(mapView, request, isDark)
             },
         )
     }
 
     @Composable
     private fun IosStaticSnapshotMap(request: HistoryMapRequest, modifier: Modifier) {
-        val isDark = isSystemInDarkTheme()
+        val isDark = COUITheme.colorScheme.isDark
         val density = LocalDensity.current.density.coerceAtLeast(1f)
         var sizePx by remember { mutableStateOf(0 to 0) }
         var bitmap by remember(request.identity, request.track) { mutableStateOf<ImageBitmap?>(null) }
@@ -469,7 +470,7 @@ private class IosMapHolder {
     private var walkingRouteOverlay: MKPolyline? = null
     private var lastWalkingRouteKey: String = ""
 
-    fun createMapView(request: HistoryMapRequest): MKMapView {
+    fun createMapView(request: HistoryMapRequest, isDark: Boolean): MKMapView {
         val mapView = LayoutAwareMapView(
             frame = CGRectMake(0.0, 0.0, 360.0, 360.0),
             onValidBounds = { view -> reapplyPendingViewport(view) },
@@ -477,6 +478,11 @@ private class IosMapHolder {
         // 透明底 + 非不透明：避免未及时加载瓦片时整块渲染成黑色。
         mapView.opaque = false
         mapView.backgroundColor = UIColor.clearColor
+        mapView.overrideUserInterfaceStyle = if (isDark) {
+            UIUserInterfaceStyle.UIUserInterfaceStyleDark
+        } else {
+            UIUserInterfaceStyle.UIUserInterfaceStyleLight
+        }
         attachedMapView = mapView
         val delegate = IosMapViewDelegate()
         mapDelegate = delegate
@@ -528,7 +534,12 @@ private class IosMapHolder {
         mapView.userInteractionEnabled = interactive
     }
 
-    fun updateMapView(mapView: MKMapView, request: HistoryMapRequest) {
+    fun updateMapView(mapView: MKMapView, request: HistoryMapRequest, isDark: Boolean) {
+        mapView.overrideUserInterfaceStyle = if (isDark) {
+            UIUserInterfaceStyle.UIUserInterfaceStyleDark
+        } else {
+            UIUserInterfaceStyle.UIUserInterfaceStyleLight
+        }
         applyInteraction(mapView, request.interactive)
         val targetMapType = if (request.satellite) MKMapTypeHybrid else MKMapTypeStandard
         if (mapView.mapType != targetMapType) mapView.mapType = targetMapType
@@ -1065,14 +1076,16 @@ private class IosMapViewDelegate : NSObject(), MKMapViewDelegateProtocol {
         // Keep the user location annotation enabled while replacing every map pin
         // with a small explicit image instead of MapKit's oversized default pin.
         val style = if (viewForAnnotation is MKUserLocation) {
-            AnnotationStyle("user", "location.fill", UIColor.systemPurpleColor, 14.0, 14.0)
+            // The coordinate is the visual center; no unverified screen offset is applied.
+            AnnotationStyle("user", "location.fill", UIColor.systemPurpleColor, 0.0, 0.0)
         } else {
             val title = viewForAnnotation.title ?: return null
             when (title) {
-                "轨迹起点" -> AnnotationStyle("start", "flag.fill", UIColor.systemGreenColor, -14.0, -14.0)
-                "轨迹终点" -> AnnotationStyle("end", "flag.checkered", UIColor.systemRedColor, 14.0, -14.0)
-                "回放位置" -> AnnotationStyle("playhead", "play.fill", UIColor.systemBlueColor, 0.0, 16.0)
-                "车辆位置" -> AnnotationStyle("vehicle", "car.fill", UIColor.systemOrangeColor, -14.0, -14.0)
+                // Endpoint/playhead graphics remain distinct; all are anchored at their exact coordinate.
+                "轨迹起点" -> AnnotationStyle("start", "flag.fill", UIColor.systemGreenColor, 0.0, 0.0)
+                "轨迹终点" -> AnnotationStyle("end", "flag.checkered", UIColor.systemRedColor, 0.0, 0.0)
+                "回放位置" -> AnnotationStyle("playhead", "play.fill", UIColor.systemBlueColor, 0.0, 0.0)
+                "车辆位置" -> AnnotationStyle("vehicle", "car.fill", UIColor.systemOrangeColor, 0.0, 0.0)
                 else -> return null
             }
         }
@@ -1080,11 +1093,11 @@ private class IosMapViewDelegate : NSObject(), MKMapViewDelegateProtocol {
         val view = mapView.dequeueReusableAnnotationViewWithIdentifier(reuseIdentifier)
             ?: MKAnnotationView(annotation = viewForAnnotation, reuseIdentifier = reuseIdentifier)
         view.annotation = viewForAnnotation
-        view.setFrame(CGRectMake(0.0, 0.0, 24.0, 24.0))
+        view.frame = CGRectMake(0.0, 0.0, 24.0, 24.0)
         view.image = UIImage.systemImageNamed(style.symbol)
         view.tintColor = style.tint
         view.canShowCallout = false
-        view.centerOffset = CGPointMake(style.offsetX, style.offsetY)
+        view.centerOffset = CGPointMake(style.centerOffsetX, style.centerOffsetY)
         return view
     }
 
@@ -1092,8 +1105,8 @@ private class IosMapViewDelegate : NSObject(), MKMapViewDelegateProtocol {
         val key: String,
         val symbol: String,
         val tint: UIColor,
-        val offsetX: Double,
-        val offsetY: Double,
+        val centerOffsetX: Double,
+        val centerOffsetY: Double,
     )
 
     override fun mapView(mapView: MKMapView, rendererForOverlay: MKOverlayProtocol): MKOverlayRenderer {
