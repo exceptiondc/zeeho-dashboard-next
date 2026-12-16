@@ -8,9 +8,9 @@ public interface SecureAppStore {
     public suspend fun read(): String?
     public suspend fun write(value: String)
 
-    /** Optional fast path for readers that already validated and parsed the exact returned text. */
-    public suspend fun readWithRoot(): Pair<String, JsonObject>? =
-        read()?.let { text -> text to AppSnapshotCodec.parseRoot(text) }
+    /** Optional fast path for readers that already validated and parsed the exact returned text.
+     * Null delegates to read() and one repository parse, so models need no codec dependency. */
+    public suspend fun readWithRoot(): Pair<String, JsonObject>? = null
 }
 
 /** Android stores may atomically bridge fresh account verification evidence with the snapshot write. */

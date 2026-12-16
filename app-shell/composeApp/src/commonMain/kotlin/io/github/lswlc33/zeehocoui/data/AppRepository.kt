@@ -131,7 +131,8 @@ public class AppRepository(
         mutex.withLock {
             if (initialized) return
             try {
-                val root = store.readWithRoot()?.second
+                val loaded = store.readWithRoot()
+                val root = loaded?.second ?: (loaded?.first ?: store.read())?.let(AppSnapshotCodec::parseRoot)
                 val restored = root?.let(AppSnapshotCodec::decodeRoot) ?: AppState(accountsLoaded = true)
                 val attempts = AppFeatureUploadJournal.decodeRoot(root)
                 val cached = cachedStatus(restored)
