@@ -31,18 +31,24 @@ test('media pages resolve all controls through equal bilingual resource keys', (
   assert.ok(en.size >= 780, 'Original media family resources must include wallpaper transfer');
 });
 
-test('media resource content is copied verbatim from original Android locales', async () => {
-  for (const [folder, transplanted] of [['values', zh], ['values-en', en]]) {
+test('transplanted media labels match Android with Compose literal percents', async () => {
+  for (const folder of ['values', 'values-en']) {
     const directory = new URL('res/' + folder + '/', android);
     const originals = new Map((await Promise.all((await readdir(directory)).filter(name => name.endsWith('.xml')).map(async name =>
       [...strings(await readFile(new URL(name, directory), 'utf8'))]))).flat());
-    // Verbatim parity applies to transplanted Android keys; added host/mall copy is covered by bilingual key resolution.
+    // Only resources present in both trees are transplanted. New shared copy is covered by the bilingual key check.
+    let compared = 0;
     const parity = strings(await readFile(new URL('composeResources/' + (folder === 'values' ? 'values-zh' : 'values') + '/strings_media_parity.xml', shared), 'utf8'));
     for (const [key, text] of parity) {
       const original = key.slice('media_'.length);
-      if (custom.has(original)) continue;
-      assert.equal(text, originals.get(original), key + ' must retain Android resource content');
+      if (custom.has(original) || !originals.has(original)) continue;
+      compared++;
+      // Android Formatter escapes a literal percent as %% while Compose resources use %.
+      const value = originals.get(original);
+      const expected = ['mk_progress', 'cw_progress'].includes(original) ? value?.replaceAll('%%', '%') : value;
+      assert.equal(text, expected, key + ' must retain Android resource content');
     }
+    assert.ok(compared >= 300, 'Keep broad parity coverage for matched Android resources in ' + folder);
   }
 });
 
@@ -61,6 +67,19 @@ test('every media family route renders its original content rather than a capabi
   assert.match(source, /show = reason != null/);
 });
 
+test('shared vehicle link has a repository and screen consent is handled only by Android', async () => {
+  const routing = await readFile(new URL('SharedAndroidRoutes.kt', ui), 'utf8');
+  assert.ok(routing.includes('root in AndroidMediaRoutes -> AndroidMediaPage(path, state, repository,'));
+  assert.ok(!routing.includes('-> AndroidMediaCarLifePage('));
+  assert.ok(pages['AndroidMediaPages.kt'].includes('LocalMediaRepository provides repository'));
+  const source = pages['AndroidMediaProjection.kt'];
+  const cast = source.slice(source.indexOf('internal fun AndroidMediaCastPage'), source.indexOf('internal fun AndroidMediaCarLifePage'));
+  assert.ok(cast.includes('stage.canConnect') && cast.includes('stage.canStart'));
+  assert.ok(cast.includes('host.cast(checkNotNull(identity), "start"'));
+  assert.doesNotMatch(cast, /session[.]offer[(]|CouiOverlayDialog[(]/);
+  assert.equal(zh.get('media_cl_title'), '车机互联');
+});
+
 test('audio, cast, artwork and mall keep their original form and entry structures', () => {
   const audio = pages['AndroidMediaAudio.kt'];
   for (const label of ['media_am_entry_hint', 'media_cm_choose_audio', 'media_cm_audio_name_hint', 'media_cm_upload_once_hint',
@@ -70,7 +89,7 @@ test('audio, cast, artwork and mall keep their original form and entry structure
   for (const label of ['media_cmc_step_wifi', 'media_cmc_step_cast', 'media_cmc_log_title', 'media_cl_start_source',
     'media_cl_send_output', 'media_cl_test_pattern', 'media_cl_left', 'media_cl_right', 'media_cl_top', 'media_cl_bottom']) assert.ok(projection.includes(label), label);
   const visual = pages['AndroidMediaVisual.kt'];
-  for (const label of ['media_cw_tab_mine', 'media_cw_tab_market', 'media_cw_main_area', 'media_cw_speed_area', 'media_home_wallpaper_enabled',
+  for (const label of ['media_cw_tab_mine', 'media_cw_tab_market', 'media_host_wallpaper_slot_main', 'media_host_wallpaper_slot_speed', 'media_home_wallpaper_enabled',
     'media_home_wallpaper_alpha', 'media_home_wallpaper_blur', 'media_vm_style_title', 'media_vm_source_title', 'media_vm_custom_pick']) assert.ok(visual.includes(label), label);
   const mall = pages['AndroidMediaMall.kt'];
   for (const label of ['media_cmall_cart', 'media_cmall_addresses', 'media_cmall_my_orders', 'media_cmall_ledger',
@@ -87,14 +106,15 @@ test('wallpaper and mall retain original floating capsules and transfer hierarch
     assert.doesNotMatch(source, /FloatingEditToolbar\([^)]*\)\s*\{\s*Row\(/);
   }
   const transfer = visual.slice(visual.indexOf('internal fun AndroidMediaWallpaperExperimentalPage'), visual.indexOf('internal fun AndroidMediaHomeWallpaperPage'));
-  const ordered = ['media_cwp_canvas', 'item("main")', 'item("speed")', 'item("align_speed")', 'media_cwt_step_prepare', 'media_cwt_step_connect', 'media_cwt_step_send', 'media_cwt_log_empty'];
+  const ordered = ['item("preview")', 'item("layer_adjust")', 'item("local_actions_row")', 'item("vehicle_connection")', 'item("send")', 'item("transfer_log")'];
   let previous = -1;
-  for (const token of ordered) { const next = transfer.indexOf(token); assert.ok(next > previous, token + ' must keep original Android order'); previous = next; }
-  const connection = visual.slice(visual.indexOf('internal fun AndroidMediaWallpaperConnection'), visual.indexOf('internal fun AndroidMediaWallpaperExperimentalPage'));
-  assert.match(transfer, /AndroidMediaWallpaperConnection\(/);
-  for (const token of ['media_cwt_auto', 'media_cwt_manual', 'media_cwt_ssid', 'media_cwt_password', 'media_cwt_wifi_settings', 'media_cwt_connect_now']) assert.ok(connection.includes(token), token);
-  assert.match(transfer, /preparation.complete\(preparedRevision,spec\)/);
-  assert.match(transfer, /stillPrepared=\{ preparation.current\(held\) \}/);
+  for (const token of ordered) { const next = transfer.indexOf(token); assert.ok(next > previous, token + ' must keep preview, adjustment, preparation, connection and send in order'); previous = next; }
+  const downloaded = visual.slice(visual.indexOf('internal fun AndroidMediaWallpaperApplyPage'), visual.indexOf('internal fun AndroidMediaWallpaperPreviewGallery'));
+  for (const screen of [transfer, downloaded]) {
+    for (const token of ['media_cwt_auto', 'media_cwt_manual', 'media_cwt_ssid', 'media_cwt_password', 'media_cwt_wifi_settings', 'media_meter_connect_send', 'offerWallpaperSend(', 'canSendWallpaper(manual)', 'WallpaperTransferStatus(snapshot.wallpaper)']) assert.ok(screen.includes(token), token);
+  }
+  assert.match(transfer, /preparation[.]complete[(]preparedRevision,\s*spec[)]/);
+  assert.match(transfer, /stillPrepared\s*=\s*[{]\s*preparation[.]current[(]held[)]\s*[}]/);
   assert.match(visual, /androidMediaVehicleHome\(state\)/);
   assert.ok(!visual.includes('state.obj("home")'));
   assert.match(visual, /session\.host\.VehicleArtworkPreview\(session\.identity,/,  'The model screen invokes the real platform artwork renderer');

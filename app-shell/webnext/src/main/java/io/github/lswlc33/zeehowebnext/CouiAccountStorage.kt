@@ -128,6 +128,16 @@ internal class CouiAccountStorage(context: Context) {
             .put("proofs", JSONArray(snapshot.proofs.map(CouiAccountRetention::proofJson)))
         val data = document.toString().toByteArray(StandardCharsets.UTF_8)
         require(data.size <= MAX_BYTES) { "ACCOUNT_STORAGE_SIZE" }
+        // Reconcile/history refreshes often project the same native account snapshot. Its exact
+        // published bytes already passed validation, so avoid another fsync + readback.
+        if (file.exists() && file.length() == data.size.toLong()) {
+            val current = runCatching { atomic.openRead().use { it.readBytes() } }.getOrNull()
+            if (current != null && current.contentEquals(data)) {
+                CouiAccountRetention.publish(app, snapshot)
+                runCatching { Os.chmod(file.absolutePath, 0x180) }
+                return@synchronized
+            }
+        }
         var stream: java.io.FileOutputStream? = null
         try {
             stream = atomic.startWrite()

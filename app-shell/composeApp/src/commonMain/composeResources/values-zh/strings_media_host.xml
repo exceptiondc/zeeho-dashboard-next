@@ -51,4 +51,9 @@
     <string name="media_host_wallpaper_pick">选择图片</string>
     <string name="media_host_wallpaper_repick">重新选择图片</string>
     <string name="media_host_wallpaper_pick_hint">点击此处选择图片</string>
+    <string name="media_meter_connect_send">连接并下发</string>
+    <string name="media_meter_wallpaper_received">仪表已接收并校验壁纸</string>
+    <string name="media_meter_wifi_disconnected">尚未连接车机 Wi-Fi</string>
+    <string name="media_meter_wifi_next">连接已就绪。请选择画质，然后点“开始投屏”。</string>
+    <string name="media_meter_wifi_required">请先连接当前车辆的 Wi-Fi。手动连接后可点“检查连接”。</string>
 </resources>

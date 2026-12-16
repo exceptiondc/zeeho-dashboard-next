@@ -534,6 +534,8 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
         onBack=onBack,
         actions={
             IconButton(onClick={
+                if (session.busy) return@IconButton
+                session.dismissReview()
                 val next = !isGen3Meter
                 meterOverride = next
                 uiScope.launch {
@@ -629,7 +631,7 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
             } else {
                 item("prepare") {
                     val snapPct = snapshot.wallpaper.text("downloadProgress").toIntOrNull()?.coerceIn(0, 100) ?: 0
-                    val readyNow = preparedSpec != null
+                    val readyNow = preparedSpec != null && snapshot.wallpaper.text("packageReady") == "true"
                     val effectiveState = when {
                         dlState == InstallLoadState.Loading -> InstallLoadState.Loading
                         dlFailed -> InstallLoadState.Failed
@@ -695,7 +697,7 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
                     SegmentButton(
                         items = listOf(stringResource(Res.string.media_cwt_auto), stringResource(Res.string.media_cwt_manual)),
                         selectedIndex = if (manual) 1 else 0,
-                        onSelectedIndexChange = { manual = it == 1 },
+                        onSelectedIndexChange = { if (!session.busy) { manual = it == 1; session.dismissReview() } },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
                     )
                     if (manual) {
@@ -717,17 +719,17 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
                 }
                 item("send") {
                     AndroidMediaAction(
-                        if (manual) "开始下发" else "连接并下发",
+                        stringResource(if (manual) Res.string.media_cwt_send else Res.string.media_meter_connect_send),
                         {
                             session.launch {
                                 offerWallpaperSend(review, (if (themeConflict) themeNote + "\n" else "") + titleText + "\n" + writeNote, checkNotNull(preparedSpec), mediaId(row).ifBlank { wallpaperId }, manual)
                             }
                         },
-                        enabled = !session.busy && applicable && preparedSpec != null,
+                        enabled = !session.busy && applicable && preparedSpec != null && snapshot.wallpaper.canSendWallpaper(manual),
                     )
                 }
             }
-            item("log") { AndroidMediaNote(snapshot.wallpaper.text("error","stage","status")) }
+            if (!isGen3Meter) item("log") { WallpaperTransferStatus(snapshot.wallpaper) }
         }
     }
 }
@@ -903,6 +905,27 @@ internal fun AndroidMediaWallpaperGridTile(
 internal fun AndroidMediaWallpaperLayer(title:StringResource,@Suppress("UNUSED_PARAMETER") choose:StringResource,onChoose:()->Unit) {
     AndroidMediaCard { item { ArrowPreference(title=stringResource(title),summary=stringResource(Res.string.media_cwp_choose_crop),onClick=onChoose) } }
 }
+
+@Composable
+private fun WallpaperTransferStatus(status: JsonObject) {
+    val error = status.text("error")
+    val message = when {
+        error.isNotBlank() -> wallpaperTransferError(error)
+        status.text("connecting") == "true" -> Res.string.media_cwt_connecting
+        status.text("stage") == "apply" -> Res.string.media_cwt_log_send
+        status.text("status") == "done" -> Res.string.media_meter_wallpaper_received
+        status.text("autoAvailable") == "false" -> Res.string.media_cwt_auto_unavailable
+        status.text("stage") == "download" -> Res.string.media_cwt_log_download
+        status.text("stage") == "prepare" -> Res.string.media_cwt_log_build
+        status.text("packageReady") == "true" -> Res.string.media_cwt_package_ready
+        else -> return
+    }
+    AndroidMediaNote(stringResource(message))
+}
+
+private fun JsonObject.canSendWallpaper(manual: Boolean): Boolean =
+    text("packageReady") == "true" && text("busy") != "true" && text("status") != "done" &&
+        text("error") != "result_unknown" && (manual || text("autoAvailable") != "false")
 
 @Composable
 internal fun AndroidMediaWallpaperConnection(session:AndroidMediaSession,home:JsonObject,manual:Boolean,onManual:(Boolean)->Unit,prepared:JsonObject?=null) {
@@ -1088,7 +1111,7 @@ internal fun AndroidMediaWallpaperExperimentalPage(state:AppState,onBack:()->Uni
                 SegmentButton(
                     items = listOf(stringResource(Res.string.media_cwt_auto), stringResource(Res.string.media_cwt_manual)),
                     selectedIndex = if (manual) 1 else 0,
-                    onSelectedIndexChange = { manual = it == 1; session.dismissReview() },
+                    onSelectedIndexChange = { if (!session.busy) { manual = it == 1; session.dismissReview() } },
                     modifier = Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp),
                 )
                 if (manual) {
@@ -1110,17 +1133,17 @@ internal fun AndroidMediaWallpaperExperimentalPage(state:AppState,onBack:()->Uni
             }
             item("send") {
                 AndroidMediaAction(
-                    if (manual) "开始下发" else "连接并下发",
+                    stringResource(if (manual) Res.string.media_cwt_send else Res.string.media_meter_connect_send),
                     {
                         session.launch {
                             val held = checkNotNull(preparation.prepared)
                             offerWallpaperSend(review, note, held.spec, manual = manual, stillPrepared = { preparation.current(held) })
                         }
                     },
-                    enabled = !session.busy && prepared != null,
+                    enabled = !session.busy && prepared != null && snapshot.wallpaper.canSendWallpaper(manual),
                 )
             }
-            item("transfer_log") { AndroidMediaNote(snapshot.wallpaper.text("error","stage","status")) }
+            item("transfer_log") { WallpaperTransferStatus(snapshot.wallpaper) }
         } else {
             item("align_only") {
                 AndroidMediaAction(

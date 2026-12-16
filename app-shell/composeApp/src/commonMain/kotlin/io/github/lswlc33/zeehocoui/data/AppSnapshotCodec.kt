@@ -35,8 +35,13 @@ public object AppSnapshotCodec {
         return root
     }
 
-    public fun decode(text: String): AppState {
-        val root = StrictJson.parse(text,MAX_BYTES) as? JsonObject ?: fail("SNAPSHOT_FIELDS")
+    public fun decode(text: String): AppState = decodeRoot(parseRoot(text))
+
+    internal fun parseRoot(text: String): JsonObject =
+        StrictJson.parse(text, MAX_BYTES) as? JsonObject ?: fail("SNAPSHOT_FIELDS")
+
+    /** Only for callers holding a tree parsed with the snapshot byte and nesting limits. */
+    internal fun decodeRoot(root: JsonObject): AppState {
         if ((root["v"] as? JsonPrimitive)?.intOrNull != 1 || (root["v"] as? JsonPrimitive)?.isString != false) fail("SNAPSHOT_VERSION")
         val rows = root["accounts"] as? JsonArray ?: fail("SNAPSHOT_FIELDS")
         if (rows.size > AppAccountCodec.MAX_ACCOUNTS) fail("ACCOUNT_LIMIT")
@@ -70,6 +75,7 @@ public object AppSnapshotCodec {
         val visible=root[MAP_VISIBILITY_KEY]?.let { (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.booleanOrNull ?: fail("MAP_VISIBILITY") } ?: false
         val historyRows=root.optionalArray("history")
         if (historyRows.size > MAX_HISTORY) fail("HISTORY_LIMIT")
+        val observed = HashSet<HistoryKey>(historyRows.size)
         val history=historyRows.map { element ->
             val row=element as? JsonObject ?: fail("SNAPSHOT_FIELDS")
             val h=AppHistorySample(row.string("accountId"),row.string("ownerAccountId"),row.string("vin"),
@@ -77,12 +83,14 @@ public object AppSnapshotCodec {
                 row.optionalNumber("v"),row.optionalNumber("c"),row.optionalNumber("soc"))
             if (h.accountId !in ids || h.ownerAccountId !in ids || !validVin(h.vin) || h.timeMs <= 0 ||
                 (h.voltage==null && h.temperatureC==null && h.soc==null)) fail("HISTORY_FIELDS")
+            if (!observed.add(HistoryKey(h.accountId, h.ownerAccountId, h.vin, h.timeMs))) fail("HISTORY_DUPLICATE")
             h
         }
-        if (history.distinctBy { listOf(it.accountId,it.ownerAccountId,it.vin,it.timeMs.toString()) }.size != history.size) fail("HISTORY_DUPLICATE")
         return AppState(accounts=accounts,currentAccountId=active,vehicles=vehicles,selectedVin=vin,
             selectedVehicleAccountId=owner,mapVisible=visible,history=history,accountsLoaded=true)
     }
+
+    private data class HistoryKey(val account: String, val owner: String, val vin: String, val time: Long)
 
     private fun JsonObject.optionalString(key: String): String = if (key in this) string(key) else ""
     private fun JsonObject.optionalArray(key: String): JsonArray = if (key in this) this[key] as? JsonArray ?: fail("SNAPSHOT_FIELDS") else JsonArray(emptyList())
@@ -92,5 +100,6 @@ public object AppSnapshotCodec {
         if (p.isString) fail("HISTORY_FIELDS")
         p.doubleOrNull?.takeIf(Double::isFinite) ?: fail("HISTORY_FIELDS")
     }
-    internal fun validVin(vin: String): Boolean = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}").matches(vin)
+    private val vinPattern = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+    internal fun validVin(vin: String): Boolean = vinPattern.matches(vin)
 }

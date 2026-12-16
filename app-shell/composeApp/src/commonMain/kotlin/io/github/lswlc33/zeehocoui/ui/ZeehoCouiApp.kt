@@ -23,6 +23,7 @@ import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.nav.core.NavDisplay
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.COUIPopupUtils.Companion.COUIPopupHost
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
@@ -44,6 +45,7 @@ public fun ZeehoCouiApp(
     onDismissHostRequest: (String) -> Unit = {},
     onBackHandler: (Boolean, () -> Unit) -> Unit = { _, _ -> },
     onActiveRouteChanged: (String) -> Unit = {},
+    initialRefresh: Deferred<Unit>? = null,
 ) {
     val state by repository.state.collectAsState()
     val surfaceTicket = if (surfaces != null) surfaces.pendingControl.collectAsState().value else null
@@ -117,15 +119,19 @@ public fun ZeehoCouiApp(
             finally { hostBusy = false }
         }
     }
-    LaunchedEffect(repository) {
+    LaunchedEffect(repository, initialRefresh) {
         initialTask.run {
-            repository.loadAndRefresh()
+            if (initialRefresh == null) repository.loadAndRefresh() else initialRefresh.await()
             val loaded = repository.state.value
             if (loaded.error.isNotBlank() && loaded.error !in setOf("CANCELLED", "STALE_RESULT")) {
                 val message = operationErrorMessage(loaded.error, loaded.responses)
                 if (repository.state.value.accountEpoch == loaded.accountEpoch &&
                     repository.state.value.vehicleEpoch == loaded.vehicleEpoch) {
-                    scope.launch { snackbar.showSnackbar(message) }
+                    scope.launch {
+                        val current = repository.state.value
+                        if (current.accountEpoch == loaded.accountEpoch && current.vehicleEpoch == loaded.vehicleEpoch)
+                            currentSnackbar.showSnackbar(message)
+                    }
                 }
             }
         }

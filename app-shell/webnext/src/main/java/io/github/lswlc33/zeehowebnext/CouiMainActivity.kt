@@ -14,6 +14,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.lswlc33.zeehocoui.platform.*
+import io.github.lswlc33.zeehocoui.data.StartupTiming.Stage
+import io.github.lswlc33.zeehocoui.ui.LocalStartupTiming
 import io.github.lswlc33.zeehocoui.ui.LocalHistoryHostPort
 import io.github.lswlc33.zeehocoui.ui.ZeehoCouiApp
 import kotlinx.coroutines.*
@@ -43,6 +45,8 @@ class CouiMainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val diagnostics = BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "profile"
+        val startup = if (diagnostics && savedInstanceState == null) StartupReport() else null
         super.onCreate(savedInstanceState)
         DialogCoordinator.bindNative(this)
         nativeBridge = AndroidKmpNativeBridge(this)
@@ -50,21 +54,39 @@ class CouiMainActivity : ComponentActivity() {
         val store = AndroidSecureAppStore(this, storageBridge = archiveBridge)
         // SAF callbacks are registered in CREATED, before the first composition can resume.
         runtime = AndroidKmpRuntime(this, secureStore = store)
+        // Overlap the one restore/refresh with host and Compose setup. The UI awaits this same
+        // lifecycle-owned child so first-request completion still includes every secondary read.
+        val initialRefresh = lifecycleScope.async(Dispatchers.Default) {
+            if (startup == null) runtime.repository.loadAndRefresh() else try {
+                withContext(startup) { runtime.repository.loadAndRefresh() }
+            } finally {
+                startup.mark(Stage.REFRESH_END)
+            }
+        }
+        if (startup != null) lifecycleScope.launch(Dispatchers.Default) {
+            initialRefresh.join()
+            val responses = runtime.repository.state.value.responses
+            val complete = responses["vehicle_home"]?.live == true && responses["battery_info"]?.live == true
+            val report = startup.finish((application as? CouiApp)?.appInitNs ?: 0L, complete)
+            AppLog.event(applicationContext, "lifecycle", "启动耗时", "startup", "info", report)
+        }
         systemHost = AndroidSystemHostPort(this, runtime.repository, store, archiveBridge)
         intents = AndroidKmpIntentBridge(this)
         if (savedInstanceState == null) accept(intent)
         nativeBridge.bind(runtime.repository, lifecycleScope)
         AndroidKmpStatusFeed(this, runtime.repository).bind(lifecycleScope)
         foregroundRefresh = lifecycleScope.launch {
+            var firstResume = true
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                // Resume is a freshness boundary: refresh once before entering the steady-state interval.
-                // The repository keeps identity/owner/VIN guards and ignores unsuccessful observations.
+                // The launch request covers the first resume. Later resumes still poll immediately.
                 while (isActive) {
-                    if (foregroundRoute !in setOf("big_map", "location") && runtime.repository.state.value.accountsLoaded && runtime.repository.state.value.account != null) {
-                        try { runtime.repository.refreshForeground() }
+                    if (!firstResume && initialRefresh.isCompleted && foregroundRoute !in setOf("big_map", "location") &&
+                        runtime.repository.state.value.accountsLoaded && runtime.repository.state.value.account != null) {
+                        try { withContext(Dispatchers.Default) { runtime.repository.refreshForeground() } }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { /* Silent polling keeps existing UI state; explicit refresh exposes retry feedback. */ }
                     }
+                    firstResume = false
                     if (!isActive) break
                     delay(30_000)
                 }
@@ -90,6 +112,7 @@ class CouiMainActivity : ComponentActivity() {
                 if (pending != null) dismiss(pending.id) else sharedBack()
             }
             CompositionLocalProvider(
+                LocalStartupTiming provides startup,
                 LocalDeviceHostPort provides device,
                 LocalMediaHostPort provides media,
                 LocalMallHostPort provides mall,
@@ -102,6 +125,7 @@ class CouiMainActivity : ComponentActivity() {
                 ZeehoCouiApp(
                     repository = runtime.repository,
                     files = runtime.files,
+                    initialRefresh = initialRefresh,
                     iosDiagnosticsEnabled = false,
                     capabilities = AppHostCapabilities(androidSystem = true, widgets = true, androidProjection = true, carWithin = true, tasks = true),
                     onDarkChanged = ::systemBars,

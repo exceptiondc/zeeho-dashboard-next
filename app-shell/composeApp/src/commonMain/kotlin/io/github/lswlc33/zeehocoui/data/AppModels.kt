@@ -7,6 +7,10 @@ import kotlinx.serialization.json.*
 public interface SecureAppStore {
     public suspend fun read(): String?
     public suspend fun write(value: String)
+
+    /** Optional fast path for readers that already validated and parsed the exact returned text. */
+    public suspend fun readWithRoot(): Pair<String, JsonObject>? =
+        read()?.let { text -> text to AppSnapshotCodec.parseRoot(text) }
 }
 
 /** Android stores may atomically bridge fresh account verification evidence with the snapshot write. */

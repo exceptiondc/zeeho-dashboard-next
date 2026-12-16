@@ -62,8 +62,6 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Copy
-import io.github.suqi8.coui.kmp.layout.DialogButtonBar
-import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.Dispatchers
@@ -95,7 +93,7 @@ class CouiCastActivity : ComponentActivity() {
     private val wifiSerial = AtomicLong()
     private var autoLink: CastP2pLink? = null
     private var autoPending by mutableStateOf(false)
-    private var wifiReady = false
+    private var wifiReady by mutableStateOf(false)
     private var profile by mutableStateOf<CastProfile?>(null)
     private var vehicleScope by mutableStateOf<NativeStore.Session?>(null)
     private var profileLoading by mutableStateOf(false)
@@ -355,7 +353,7 @@ class CouiCastActivity : ComponentActivity() {
         consentRequest = request
         pendingConsent = true
         CastService.record("projection-consent-requested", JSONObject())
-        try { projection.launch(manager.createScreenCaptureIntent()) }
+        try { projection.launch(ZeehoCastShell.screenCaptureIntent(manager)) }
         catch (_: RuntimeException) {
             pendingConsent = false
             consentRequest = null
@@ -382,7 +380,7 @@ class CouiCastActivity : ComponentActivity() {
     private fun requestStart(tier: String) {
         if (startFlow.busy || pendingConsent || wifiRequest != null || autoPending || autoAfterLookup != null) return
         if (checkStart(requestPermissions = true, tier = tier) == null) return
-        vehicleScope?.let { startFlow.begin(it, tier) }
+        vehicleScope?.let { startFlow.begin(it, tier) }?.let(::confirmStart)
     }
 
     private fun confirmStart(request: CouiCastStartFlow.Request<NativeStore.Session>) {
@@ -505,7 +503,6 @@ class CouiCastActivity : ComponentActivity() {
         val active = status.optBoolean("sessionActive")
         val startBusy = startStage != CouiCastStartFlow.Stage.IDLE
         val controlsEnabled = !active && !startBusy && !pendingConsent
-        val confirmation = startFlow.request?.takeIf { startStage == CouiCastStartFlow.Stage.CONFIRMING }
         val phase = status.optString("phase")
         SideEffect { protectCredentials(manualMode && profile != null) }
         CouiPage(
@@ -513,21 +510,6 @@ class CouiCastActivity : ComponentActivity() {
             listState = listState,
             onBack = ::finish,
             snackbarHostState = snackbar,
-            overlays = {
-                CouiOverlayDialog(
-                    show = confirmation != null,
-                    title = stringResource(R.string.cm_cast_confirm),
-                    summary = stringResource(R.string.cm_cast_privacy),
-                    onDismissRequest = { confirmation?.let(::cancelStart) },
-                ) {
-                    DialogButtonBar(
-                        negative = DialogButtonBarAction(stringResource(R.string.cm_cancel)) { confirmation?.let(::cancelStart) },
-                        positive = DialogButtonBarAction(stringResource(R.string.cm_start), recommended = true) {
-                            confirmation?.let(::confirmStart)
-                        },
-                    )
-                }
-            },
         ) {
             item(key = "wifi") {
                 PreferenceCategory(title = stringResource(R.string.cmc_step_wifi))
@@ -548,9 +530,9 @@ class CouiCastActivity : ComponentActivity() {
                 )
                 if (!manualMode) {
                     LoadingButton(
-                        text = stringResource(R.string.cmc_wifi_connect_now),
+                        text = stringResource(if (wifiReady) R.string.cmc_wifi_verified else R.string.cmc_wifi_connect_now),
                         onClick = ::connectWifi,
-                        enabled = controlsEnabled,
+                        enabled = controlsEnabled && !wifiReady && !autoPending && autoAfterLookup == null,
                         isLoading = autoPending || autoAfterLookup != null,
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = castButtonModifier(),
@@ -576,6 +558,7 @@ class CouiCastActivity : ComponentActivity() {
                             }
                         }
                     }
+                    if (wifiReady && !active) MediaCard { item { BasicComponent(summary = stringResource(R.string.cmc_wifi_verified)) } }
                     CastButton(R.string.cmc_wifi_settings, enabled = controlsEnabled) {
                         try { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
                         catch (_: RuntimeException) { report(R.string.cmc_wifi_settings_failed, "wifi-settings-unavailable") }
@@ -599,7 +582,7 @@ class CouiCastActivity : ComponentActivity() {
                 } else {
                     MediaCard { item { BasicComponent(summary = stringResource(R.string.cmc_start_hint)) } }
                     Row(castButtonModifier(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (startBusy && confirmation == null) Button(
+                        if (startBusy) Button(
                             onClick = {
                                 cancelStart()
                                 CastService.record("cast-start-cancelled", JSONObject())

@@ -26,52 +26,133 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.stringResource
 
-@Composable
-internal fun AndroidMediaCastPage(state:AppState,onBack:()->Unit,modifier:Modifier) {
-    val session=rememberAndroidMediaSession();val snapshot by session.host.snapshot.collectAsState()
-    var manualMode by remember { mutableStateOf(false) };var tier by remember { mutableStateOf(0) }
-    // All supported receivers use the same Zeeho cast protocol; frame dimensions come from the receiver.
-    val review=stringResource(Res.string.media_host_review);val startHint=stringResource(Res.string.media_cmc_start_hint)
-    val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
-    LaunchedEffect(session) { if(state.vehicle!=null) session.launch { read("vehicle_home") } }
-    LaunchedEffect(session,home) { val id=session.identity ?: return@LaunchedEffect
-        while(true) { if(MediaCapability.ScreenCast in session.host.capabilities) session.host.cast(id,"status",home);delay(1_000) }
+internal enum class MediaCastStage(val label: org.jetbrains.compose.resources.StringResource) {
+    Unavailable(Res.string.media_cmc_profile_unavailable),
+    Disconnected(Res.string.media_meter_wifi_disconnected),
+    Connecting(Res.string.media_cm_phase_provisioning),
+    WifiReady(Res.string.media_cmc_wifi_verified),
+    Starting(Res.string.media_cmc_cast_starting),
+    Handshaking(Res.string.media_cm_phase_handshaking),
+    Waiting(Res.string.media_cm_phase_ready),
+    Casting(Res.string.media_cm_phase_casting),
+    Adapting(Res.string.media_cm_phase_adapting),
+    Stopping(Res.string.media_cm_phase_stopping),
+    Failed(Res.string.media_cm_phase_failed);
+
+    val canConnect get() = this == Disconnected || this == Failed
+    val canStart get() = this == WifiReady
+}
+
+internal fun mediaCastStage(status: JsonObject): MediaCastStage {
+    val phase = status.text("phase")
+    if (status.text("sessionActive") == "true") return when (phase) {
+        "handshaking" -> MediaCastStage.Handshaking
+        "ready" -> MediaCastStage.Waiting
+        "casting" -> MediaCastStage.Casting
+        "adapting" -> MediaCastStage.Adapting
+        "stopping" -> MediaCastStage.Stopping
+        else -> MediaCastStage.Starting
     }
-    fun native(action:String) { session.launch {
-        if(MediaCapability.ScreenCast !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }
-        check(host.cast(checkNotNull(identity),action,home,listOf("auto","compatibility","performance","safe")[tier]))
-    } }
-    CouiPage(title=stringResource(Res.string.media_cm_cast_title),modifier=modifier,onBack=onBack,overlays={ AndroidMediaSessionOverlays(session) },snackbarHostState=session.snackbar) {
-        if(session.unconfirmed) item("unconfirmed") { AndroidMediaNote(stringResource(Res.string.media_host_unconfirmed)) }
-        item("wifi") { PreferenceCategory(title=stringResource(Res.string.media_cmc_step_wifi))
-            SegmentButton(items=listOf(stringResource(Res.string.media_cmc_wifi_auto),stringResource(Res.string.media_cmc_wifi_manual)),selectedIndex=if(manualMode) 1 else 0,onSelectedIndexChange={ manualMode=it==1 },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=8.dp))
-            if(!manualMode) AndroidMediaAction(stringResource(Res.string.media_cmc_wifi_connect_now),{ native("connect") },enabled=!session.busy && state.vehicle!=null)
-            else { AndroidMediaCard {
-                item { BasicComponent(title=stringResource(Res.string.media_cwt_ssid),summary=snapshot.cast.text("ssid").ifBlank { stringResource(Res.string.media_cmc_profile_unavailable) },onClick={ session.launch { host.copyText(snapshot.cast.text("ssid")) } }) }
-                item { BasicComponent(title=stringResource(Res.string.media_cwt_password),summary=snapshot.cast.text("password").ifBlank { stringResource(Res.string.media_cmc_profile_unavailable) },onClick={ session.launch { host.copyText(snapshot.cast.text("password")) } }) }
-            };AndroidMediaAction(stringResource(Res.string.media_cmc_wifi_settings),{ native("wifi-settings") }) }
+    // A previous wifi-ready callback may outlive the route. Only the fresh target check enables start.
+    return when {
+        status.text("wifiVerified") == "true" -> MediaCastStage.WifiReady
+        status.text("profileAvailable") != "true" -> MediaCastStage.Unavailable
+        phase == "connecting" || phase == "provisioning" -> MediaCastStage.Connecting
+        phase == "failed" -> MediaCastStage.Failed
+        else -> MediaCastStage.Disconnected
+    }
+}
+
+@Composable
+internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier: Modifier) {
+    val session = rememberAndroidMediaSession()
+    val snapshot by session.host.snapshot.collectAsState()
+    var manualMode by remember(session) { mutableStateOf(false) }
+    var tier by remember { mutableIntStateOf(0) }
+    val tierId = listOf("auto", "compatibility", "performance", "safe")[tier]
+    val home = session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
+    val available = state.vehicle != null && session.identity != null && MediaCapability.ScreenCast in session.host.capabilities
+    val stage = mediaCastStage(snapshot.cast)
+    val active = snapshot.cast.text("sessionActive") == "true"
+    val connectEnabled = available && stage.canConnect && !session.busy
+    val startEnabled = available && stage.canStart && !session.busy
+    LaunchedEffect(session) { if (state.vehicle != null) session.launch { read("vehicle_home") } }
+    LaunchedEffect(session, home, available) {
+        if (!available) return@LaunchedEffect
+        val id = checkNotNull(session.identity)
+        while (session.current()) {
+            session.host.cast(id, "status", home)
+            delay(1_000)
         }
-        item("start") { PreferenceCategory(title=stringResource(Res.string.media_cmc_step_cast))
-            SegmentButton(items=listOf(stringResource(Res.string.media_cm_quality_auto),stringResource(Res.string.media_cm_quality_compatibility),stringResource(Res.string.media_cm_quality_performance),stringResource(Res.string.media_cm_quality_safe)),selectedIndex=tier,onSelectedIndexChange={ tier=it;session.dismissReview() },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp))
-            AndroidMediaCard { item { BasicComponent(summary=startHint) } }
-            AndroidMediaAction(stringResource(Res.string.media_cm_start),{ session.offer(review,startHint) {
-                if(MediaCapability.ScreenCast !in session.host.capabilities) { session.feedback(Res.string.media_host_native_unsupported);false }
-                else session.host.cast(checkNotNull(session.identity),"start",home,listOf("auto","compatibility","performance","safe")[tier])
-            } },enabled=!session.busy && state.vehicle!=null)
-            if(snapshot.cast.text("sessionActive")=="true") AndroidMediaAction(stringResource(Res.string.media_host_stop),{ native("stop") })
+    }
+    fun native(action: String) = session.launch {
+        if (!available) return@launch
+        if (!host.cast(checkNotNull(identity), action, home, tierId)) feedback(when (action) {
+            "connect" -> Res.string.media_cmc_wifi_auto_failed
+            "check" -> Res.string.media_cmc_wifi_unverified
+            else -> Res.string.media_host_failed
+        })
+    }
+    CouiPage(title = stringResource(Res.string.media_cm_cast_title), modifier = modifier, onBack = onBack,
+        snackbarHostState = session.snackbar) {
+        item("wifi") {
+            PreferenceCategory(title = stringResource(Res.string.media_cmc_step_wifi))
+            AndroidMediaCard {
+                item {
+                    BasicComponent(title = stringResource(when {
+                        state.vehicle == null -> Res.string.media_cmc_vehicle_required
+                        !available -> Res.string.media_host_native_unsupported
+                        stage == MediaCastStage.Unavailable && session.busy -> Res.string.media_cmc_loading_profile
+                        else -> stage.label
+                    }), summary = when {
+                        stage.canStart -> stringResource(Res.string.media_meter_wifi_next)
+                        stage == MediaCastStage.Failed -> stringResource(Res.string.media_cmc_wifi_auto_failed)
+                        active -> stringResource(Res.string.media_cm_status_notice)
+                        else -> null
+                    })
+                }
+            }
+            if (!active && !stage.canStart) {
+                SegmentButton(items = listOf(stringResource(Res.string.media_cmc_wifi_auto), stringResource(Res.string.media_cmc_wifi_manual)),
+                    selectedIndex = if (manualMode) 1 else 0, onSelectedIndexChange = { if (!session.busy) manualMode = it == 1 },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp))
+                if (!manualMode) {
+                    AndroidMediaAction(stringResource(Res.string.media_cmc_wifi_connect_now), { native("connect") },
+                        enabled = connectEnabled, loading = stage == MediaCastStage.Connecting)
+                } else {
+                    AndroidMediaCard {
+                        item { BasicComponent(title = stringResource(Res.string.media_cwt_ssid), summary = snapshot.cast.text("ssid").ifBlank { stringResource(Res.string.media_cmc_profile_unavailable) },
+                            enabled = snapshot.cast.text("ssid").isNotBlank(), onClick = { session.launch { host.copyText(snapshot.cast.text("ssid")) } }) }
+                        item { BasicComponent(title = stringResource(Res.string.media_cwt_password), summary = snapshot.cast.text("password").ifBlank { stringResource(Res.string.media_cmc_profile_unavailable) },
+                            enabled = snapshot.cast.text("password").isNotBlank(), onClick = { session.launch { host.copyText(snapshot.cast.text("password")) } }) }
+                    }
+                    AndroidMediaAction(stringResource(Res.string.media_cmc_wifi_settings), { native("wifi-settings") }, enabled = connectEnabled)
+                    AndroidMediaAction(stringResource(Res.string.media_cwt_check), { native("check") }, enabled = connectEnabled)
+                }
+            }
+        }
+        item("start") {
+            PreferenceCategory(title = stringResource(Res.string.media_cmc_step_cast))
+            if (active) {
+                AndroidMediaAction(stringResource(Res.string.media_cm_stop), { native("stop") }, enabled = !session.busy && stage != MediaCastStage.Stopping)
+            } else {
+                SegmentButton(items = listOf(stringResource(Res.string.media_cm_quality_auto), stringResource(Res.string.media_cm_quality_compatibility),
+                    stringResource(Res.string.media_cm_quality_performance), stringResource(Res.string.media_cm_quality_safe)),
+                    selectedIndex = tier, onSelectedIndexChange = { if (!session.busy) { tier = it } },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
+                AndroidMediaNote(stringResource(if (stage.canStart) Res.string.media_cmc_start_hint else Res.string.media_meter_wifi_required))
+                AndroidMediaAction(stringResource(Res.string.media_cm_start), {
+                    // The Android screen-capture consent dialog is the only confirmation.
+                    session.launch {
+                        if (!host.cast(checkNotNull(identity), "start", home, tierId)) feedback(Res.string.media_cm_cast_failed)
+                    }
+                }, enabled = startEnabled)
+            }
         }
         item("diagnostics") {
-            val statusLine = listOf(snapshot.cast.text("phase"), snapshot.cast.text("reason")).filter { it.isNotBlank() }.joinToString(" · ")
-            val logLines = (snapshot.cast["logs"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
-            val merged = buildList {
-                if (statusLine.isNotBlank()) add("[状态] " + statusLine)
-                addAll(logLines)
-            }
-            AndroidMediaLogCard(
-                title = stringResource(Res.string.media_cmc_log_title),
-                lines = merged,
-                emptyText = stringResource(Res.string.media_cmc_log_empty),
-            )
+            val logs = (snapshot.cast["logs"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+            AndroidMediaLogCard(title = stringResource(Res.string.media_cmc_log_title), lines = logs,
+                emptyText = stringResource(Res.string.media_cmc_log_empty))
         }
     }
 }

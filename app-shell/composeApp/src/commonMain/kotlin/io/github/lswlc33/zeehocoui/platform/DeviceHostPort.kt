@@ -8,6 +8,10 @@ import kotlinx.serialization.json.JsonObject
 /** Platform work starts only from an explicit command. Opening a session never requests permission. */
 public interface DeviceHostPort {
     public fun open(identity: AppFeatureIdentity, route: String): DeviceHostSession
+
+    /** Called after real home data has rendered. The host owns this read-only feed across pages.
+     * Only an already remembered device may reconnect silently. Unsupported hosts do nothing. */
+    public fun homeExternal(identity: AppFeatureIdentity): StateFlow<DeviceExternalSnapshot>? = null
 }
 
 public interface DeviceHostSession {

@@ -859,6 +859,11 @@ public class AndroidSystemArchiveBridge(context: Context, private val delegate: 
         } catch (failure: Exception) { throw failure } // Store invokes rollback, including partially prepared categories.
     }
 
+    override fun isReconciled(snapshot: String): Boolean = synchronized(lock) {
+        if (armed != null || stage.exists()) return@synchronized false
+        delegate.isReconciled(snapshot)
+    }
+
     override fun commit(transactionId: String, nextSnapshot: String) = synchronized(lock) {
         val journal = readJournal(transactionId)
         // The shared snapshot already passed durable readback. Canonical validation must precede

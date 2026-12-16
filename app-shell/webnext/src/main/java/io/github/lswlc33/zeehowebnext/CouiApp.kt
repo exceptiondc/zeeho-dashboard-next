@@ -4,7 +4,12 @@ import android.app.Application
 
 /** 新前端只初始化原生能力，不预下载网页，也不接旧面板的自更新地址。 */
 class CouiApp : Application() {
+    // The process can be started in the background well before the launcher is opened.
+    internal var appInitNs = 0L
+        private set
+
     override fun onCreate() {
+        val started = System.nanoTime()
         super.onCreate()
         val migrationStale = FullMigrationArchive.staleStages(cacheDir)
         AppLog.initialize(this)
@@ -16,5 +21,6 @@ class CouiApp : Application() {
             PanelStore.warmBatteryDisplay(this)
             NativeStore.snapshot(this)
         }, "coui-init").start()
+        appInitNs = System.nanoTime() - started
     }
 }

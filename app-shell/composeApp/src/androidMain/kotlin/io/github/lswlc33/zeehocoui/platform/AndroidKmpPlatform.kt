@@ -43,6 +43,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
@@ -92,6 +93,8 @@ public class AndroidAppPlatform : AppPlatform {
     }
 }
 
+private data class LoadedSnapshot(val text: String?, val root: JsonObject? = null)
+
 /** Atomic snapshot and native-authority transaction. Original legacy bytes remain in a private archive. */
 public class AndroidSecureAppStore(
     context: Context,
@@ -139,7 +142,7 @@ public class AndroidSecureAppStore(
 
     init { require(storageBridge == null || synchronizeNative == null) { "STORAGE_BRIDGE" } }
 
-    override suspend fun read(): String? = withContext(Dispatchers.IO) {
+    private suspend fun readLoaded(): LoadedSnapshot = withContext(Dispatchers.IO) {
         val caller = currentCoroutineContext()
         synchronized(lock) {
             caller.ensureActive()
@@ -152,6 +155,15 @@ public class AndroidSecureAppStore(
                 throw AppFailure("STORAGE_READ")
             }
         }
+    }
+
+    override suspend fun read(): String? = readLoaded().text
+
+    /** Reuse the strictly validated root from a steady read instead of parsing the same snapshot twice. */
+    override suspend fun readWithRoot(): Pair<String, JsonObject>? {
+        val loaded = readLoaded()
+        val text = loaded.text ?: return null
+        return text to (loaded.root ?: AppSnapshotCodec.parseRoot(text))
     }
 
     private fun logStorageStage(stage: StoreDiagnosticStage) {
@@ -190,33 +202,33 @@ public class AndroidSecureAppStore(
     }
 
     /** Both read and first write archive legacy data before any participant may replace its projection. */
-    private fun load(reconcile: Boolean): String? {
+    private fun load(reconcile: Boolean, checks: AndroidLegacySnapshotCodec.Checks = AndroidLegacySnapshotCodec.Checks()): LoadedSnapshot {
         logStorageStage(StoreDiagnosticStage.LOAD_RECOVERY)
         recoverPending()
         logStorageStage(StoreDiagnosticStage.LOAD_SNAPSHOT)
         val current = readAtomic(atomic, AppSnapshotCodec.MAX_BYTES)
-        val currentRoot = current?.let { AndroidLegacySnapshotCodec.snapshot(it) }
+        val currentRoot = current?.let { checks.document(it).root }
         logStorageStage(StoreDiagnosticStage.LOAD_LEGACY)
         val archived = readAtomic(source, AppSnapshotCodec.MAX_BYTES)
         val original = archived ?: readAtomic(legacy, AppSnapshotCodec.MAX_BYTES)
         if (original == null) {
             if (currentRoot != null && AndroidLegacySnapshotCodec.SOURCE_DIGEST_KEY in currentRoot) throw AppFailure("STORAGE_SOURCE")
-            if (current != null && reconcile && bridge != null) {
+            if (current != null && reconcile && bridge != null && !bridge.isReconciled(current)) {
                 logStorageStage(StoreDiagnosticStage.LOAD_COMMIT)
-                return commit(AndroidLegacySnapshotCodec.withoutVerificationClaims(current), current)
+                return LoadedSnapshot(commit(checks.stripClaims(current), current, checks = checks))
             }
-            return current
+            return LoadedSnapshot(current, currentRoot)
         }
         logStorageStage(StoreDiagnosticStage.LOAD_DIGEST)
         val sourceDigest = digest(original)
         val existingDigest = currentRoot?.get(AndroidLegacySnapshotCodec.SOURCE_DIGEST_KEY)
         if (current != null && existingDigest != null) {
             if (existingDigest != kotlinx.serialization.json.JsonPrimitive(sourceDigest) || archived == null) throw AppFailure("STORAGE_SOURCE")
-            if (reconcile && bridge != null) {
+            if (reconcile && bridge != null && !bridge.isReconciled(current)) {
                 logStorageStage(StoreDiagnosticStage.LOAD_COMMIT)
-                return commit(AndroidLegacySnapshotCodec.withoutVerificationClaims(current), current)
+                return LoadedSnapshot(commit(checks.stripClaims(current), current, checks = checks))
             }
-            return current
+            return LoadedSnapshot(current, currentRoot)
         }
         // prepareLegacySnapshot is read-only: only a verified native membership cache may fill missing fields.
         logStorageStage(StoreDiagnosticStage.LOAD_LEGACY_PREPARE)
@@ -229,7 +241,7 @@ public class AndroidSecureAppStore(
         val candidate = if (current == null) AndroidLegacySnapshotCodec.withSourceDigest(migrated, sourceDigest)
             else AndroidLegacySnapshotCodec.attachLegacy(current, migrated, sourceDigest)
         logStorageStage(StoreDiagnosticStage.LOAD_COMMIT)
-        return commit(candidate, current)
+        return LoadedSnapshot(commit(candidate, current, checks = checks))
     }
 
     override suspend fun write(value: String) { transaction(value) }
@@ -244,7 +256,7 @@ public class AndroidSecureAppStore(
             caller.ensureActive()
             try {
                 if (!AppCredentials.validUid(userId)) throw AppFailure("ACCOUNT_USERID")
-                val previous = load(reconcile = false)
+                val previous = load(reconcile = false).text
                 val state = previous?.let { AppSnapshotCodec.decode(it) }
                 val current = state?.accounts?.firstOrNull { it.userid == userId }?.id
                 val retained = previous?.let { text ->
@@ -274,7 +286,7 @@ public class AndroidSecureAppStore(
             synchronized(lock) {
                 caller.ensureActive()
                 try {
-                    val previous = load(reconcile = false) ?: throw AppFailure("STORAGE_REVOCATION")
+                    val previous = load(reconcile = false).text ?: throw AppFailure("STORAGE_REVOCATION")
                     val revoked = AndroidLegacySnapshotCodec.validateRevocationAccounts(previous, requested)
                     val candidate = AndroidLegacySnapshotCodec.removeRevocationProofs(previous, revoked)
                     caller.ensureActive()
@@ -295,12 +307,13 @@ public class AndroidSecureAppStore(
             caller.ensureActive()
             try {
                 // Invalid next data must fail before migration or any host callback can mutate state.
-                val requested = AndroidLegacySnapshotCodec.withoutVerificationClaims(value)
-                val verified = AndroidLegacySnapshotCodec.validateVerifiedAccounts(requested, verifiedAccountIds)
-                val previous = load(reconcile = false)
-                val candidate = AndroidLegacySnapshotCodec.preserve(previous, requested)
+                val checks = AndroidLegacySnapshotCodec.Checks()
+                val requested = checks.stripClaims(value)
+                val verified = checks.verifiedAccounts(requested, verifiedAccountIds)
+                val previous = load(reconcile = false, checks = checks).text
+                val candidate = AndroidLegacySnapshotCodec.preserve(previous, requested, checks)
                 caller.ensureActive()
-                commit(candidate, previous, verified)
+                commit(candidate, previous, verified, checks = checks)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 logStorageFailure(StoreDiagnosticStage.WRITE_TRANSACTION_FAILED, failure)
@@ -310,13 +323,14 @@ public class AndroidSecureAppStore(
     }
 
     private fun commit(candidate: String, previous: String?, verifiedAccountIds: Set<String> = emptySet(),
-        revokedAccountIds: Set<String> = emptySet()): String {
-        AndroidLegacySnapshotCodec.snapshot(candidate)
+        revokedAccountIds: Set<String> = emptySet(),
+        checks: AndroidLegacySnapshotCodec.Checks = AndroidLegacySnapshotCodec.Checks()): String {
+        checks.document(candidate)
         if (verifiedAccountIds.intersect(revokedAccountIds).isNotEmpty()) throw AppFailure("STORAGE_BRIDGE")
         if (verifiedAccountIds.isNotEmpty() && bridge != null && bridge !is AndroidVerifiedStorageBridge) throw AppFailure("STORAGE_BRIDGE")
         if (revokedAccountIds.isNotEmpty() && bridge != null && bridge !is AndroidRetainedStorageBridge) throw AppFailure("STORAGE_BRIDGE")
         var transaction = AndroidLegacySnapshotCodec.Transaction(UUID.randomUUID().toString(), "prepare", previous, candidate)
-        writeJournal(transaction)
+        writeJournal(transaction, checks)
         var failureStage = StoreDiagnosticStage.TRANSACTION_PREPARE_FAILED
         try {
             val prepared = when {
@@ -327,14 +341,14 @@ public class AndroidSecureAppStore(
                 else -> bridge?.prepare(transaction.id, previous, candidate) ?: candidate
             }
             failureStage = StoreDiagnosticStage.TRANSACTION_VALIDATE_FAILED
-            val durable = AndroidLegacySnapshotCodec.withoutVerificationClaims(prepared)
-            AndroidLegacySnapshotCodec.validatePrepared(candidate, durable)
-            if (revokedAccountIds.isNotEmpty() && AndroidLegacySnapshotCodec.snapshot(durable)["proofs"] !=
+            val durable = checks.stripClaims(prepared)
+            checks.validate(candidate, durable)
+            if (revokedAccountIds.isNotEmpty() && checks.document(durable).root["proofs"] !=
                 AndroidLegacySnapshotCodec.snapshot(AndroidLegacySnapshotCodec.removeRevocationProofs(durable, revokedAccountIds))["proofs"])
                 throw AppFailure("STORAGE_REVOCATION")
             transaction = transaction.copy(phase = "commit", next = durable)
             failureStage = StoreDiagnosticStage.TRANSACTION_JOURNAL_FAILED
-            writeJournal(transaction)
+            writeJournal(transaction, checks)
             failureStage = StoreDiagnosticStage.TRANSACTION_SNAPSHOT_FAILED
             replaceAtomic(atomic, durable, AppSnapshotCodec.MAX_BYTES)
             failureStage = StoreDiagnosticStage.TRANSACTION_COMMIT_FAILED
@@ -346,7 +360,7 @@ public class AndroidSecureAppStore(
             logStorageFailure(failureStage, failure)
             // Rollback intent is durable before either participant reverts; failed rollback remains recoverable.
             transaction = transaction.copy(phase = "rollback")
-            writeJournal(transaction)
+            writeJournal(transaction, checks)
             rollback(transaction)
             throw AppFailure("STORAGE_WRITE")
         }
@@ -381,8 +395,9 @@ public class AndroidSecureAppStore(
         }
     }
 
-    private fun writeJournal(transaction: AndroidLegacySnapshotCodec.Transaction) {
-        replaceAtomic(journal, AndroidLegacySnapshotCodec.encodeTransaction(transaction), AndroidLegacySnapshotCodec.MAX_TRANSACTION_BYTES)
+    private fun writeJournal(transaction: AndroidLegacySnapshotCodec.Transaction,
+        checks: AndroidLegacySnapshotCodec.Checks = AndroidLegacySnapshotCodec.Checks()) {
+        replaceAtomic(journal, AndroidLegacySnapshotCodec.encodeTransaction(transaction, checks), AndroidLegacySnapshotCodec.MAX_TRANSACTION_BYTES)
     }
 
     private fun exists(target: AtomicFile): Boolean = target.baseFile.exists() || File(target.baseFile.path + ".bak").exists()

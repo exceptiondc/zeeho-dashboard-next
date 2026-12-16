@@ -48,7 +48,7 @@ function fsRealpath(target) {
   try { return realpathSync(target); } catch { return target; }
 }
 
-export function compileKotlinOffline({ sources, generated = {}, javaSources = {}, extraClasspath = [], mainClass, prefix = 'coui-kotlin-contract-' }) {
+export function compileKotlinOffline({ sources, generated = {}, javaSources = {}, extraClasspath = [], moduleName, mainClass, prefix = 'coui-kotlin-contract-' }) {
   const javaHome = resolveJavaHome();
   const executable = name => path.join(javaHome, 'bin', name + (process.platform === 'win32' ? '.exe' : ''));
   const java = executable('java');
@@ -78,7 +78,7 @@ export function compileKotlinOffline({ sources, generated = {}, javaSources = {}
     const kotlinFiles = materialize(generated);
     invoke(java, ['-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-cp', compiler,
       'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', classpath,
-      '-d', classes, ...sources, ...kotlinFiles], 'Production Kotlin contract compilation failed');
+      ...(moduleName ? ['-module-name', moduleName] : []), '-d', classes, ...sources, ...kotlinFiles], 'Production Kotlin contract compilation failed');
     let disposed = false;
     return {
       run(args = []) {

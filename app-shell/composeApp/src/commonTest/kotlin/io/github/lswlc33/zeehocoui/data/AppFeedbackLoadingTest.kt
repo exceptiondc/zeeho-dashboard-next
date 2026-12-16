@@ -95,7 +95,8 @@ class AppFeedbackLoadingTest {
         val entered = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
         wire.handler = { request -> if (request.endpointId == "user_info") { entered.complete(Unit); release.await() }; wire.reply(request) }
         val background = launch { repo.refresh() }; entered.await()
-        assertTrue(repo.state.value.busy)
+        // Repository busy clears with core data; the initial page task still covers secondary reads.
+        assertTrue(background.isActive)
         val before = wire.requests.size
         assertNotNull(repo.prepareControlForUser("seat"))
         assertEquals(before, wire.requests.size)

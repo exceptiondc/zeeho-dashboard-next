@@ -20,16 +20,19 @@ private fun mediaAudioCapability(value:JsonElement?):JsonObject? = when(value) {
     is JsonArray -> value.firstNotNullOfOrNull(::mediaAudioCapability)
     else -> null
 }
+private fun audioActions(root: JsonObject): List<JsonObject> = (root["actions"] as? JsonArray).orEmpty()
+    .filterIsInstance<JsonObject>().filter { it.text("code").toIntOrNull() in 1..4 }.distinctBy { it.text("code") }
+
 internal suspend fun AndroidMediaSession.loadAudio():Map<String,List<JsonObject>> {
     val capability=mediaAudioCapability(read("vehicle_set_items").data)
     val flag=capability?.text("settingFlag")?.ifBlank { "1" } ?: "1"
-    val root=read("custom_audio_list",mapOf("settingFlag" to flag)).obj()
-    val choices=mutableMapOf<String,List<JsonObject>>()
-    (root["actions"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.forEach { action ->
-        val code=action.text("code"); if(code.toIntOrNull() in 1..4) choices[code]=androidMediaRows(read("custom_audio_list",mapOf("settingFlag" to flag,"vehicleAction" to code)).data)
+    val root = read("custom_audio_list", mapOf("settingFlag" to flag)).takeIf { it.ok }?.obj() ?: return emptyMap()
+    val choices = mutableMapOf<String, List<JsonObject>>()
+    for (action in audioActions(root)) {
+        val code = action.text("code")
+        val options = read("custom_audio_list", mapOf("settingFlag" to flag, "vehicleAction" to code))
+        if (options.ok) choices[code] = androidMediaRows(options.data)
     }
-    // The all-sounds list remains the canonical response after reading action-specific defaults.
-    read("custom_audio_list",mapOf("settingFlag" to flag))
     return choices
 }
 internal suspend fun AndroidMediaSession.preview(row:JsonObject) {
@@ -55,8 +58,9 @@ internal fun AndroidMediaAudioPage(state:AppState,repository:AppRepository,onBac
     var uploadOpen by remember { mutableStateOf(false) };var audioName by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf<MediaAsset?>(null) };var start by remember { mutableStateOf(0f) };var end by remember { mutableStateOf(1f) }
     var options by remember { mutableStateOf<Map<String,List<JsonObject>>>(emptyMap()) }
-    val rows=androidMediaRows(session.records["custom_audio_list"]).ifEmpty { androidMediaAudioRows(state) }
-    val actions=(session.obj("custom_audio_list")["actions"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty().ifEmpty { androidMediaAudioActions(state) }
+    val catalog = session.records["custom_audio_list"]
+    val rows = if (catalog == null) androidMediaAudioRows(state) else androidMediaRows(catalog)
+    val actions = if (catalog == null) androidMediaAudioActions(state) else audioActions(session.obj("custom_audio_list"))
     val review=stringResource(Res.string.media_host_review)
     fun refresh() { session.launch { options=loadAudio() } }
     LaunchedEffect(session) { if(state.vehicle!=null) refresh() }
@@ -89,10 +93,10 @@ internal fun AndroidMediaAudioPage(state:AppState,repository:AppRepository,onBac
             } },enabled=!session.busy && picked!=null && audioName.isNotBlank() && state.vehicle?.shared==false) }
         }
         if(actions.isNotEmpty()) item("vehicle_actions") { PreferenceCategory(title=stringResource(Res.string.media_cm_vehicle_actions));AndroidMediaCard {
-            actions.filter { it.text("code").toIntOrNull() in 1..4 }.forEach { action -> item(key=action.text("code")) {
+            actions.forEach { action -> item(key=action.text("code")) {
                 val code=action.text("code");val choices=options[code].orEmpty().ifEmpty { rows }
                 CouiOverlayLifetime { OverlayDropdownPreference(title=action.text("name").ifBlank { stringResource(Res.string.media_cm_vehicle_actions) },
-                    entry=DropdownEntry(title=action.text("audioName").ifBlank { stringResource(Res.string.media_cm_unavailable) },items=choices.map { audio -> DropdownItem(text=mediaName(audio).ifBlank { stringResource(Res.string.media_cm_unnamed) },selected=audio.text("id","audioId")==action.text("audioId"),onClick={ onOpen("sound_apply/" + audio.text("id", "audioId") + "/" + code) }) }),enabled=choices.isNotEmpty()) }
+                    entry=DropdownEntry(title=action.text("audioName").ifBlank { stringResource(Res.string.media_cm_unavailable) },items=choices.map { audio -> DropdownItem(text=mediaName(audio).ifBlank { stringResource(Res.string.media_cm_unnamed) },selected=audio.text("id","audioId")==action.text("audioId"),onClick={ onOpen("sound_apply/" + audio.text("id", "audioId") + "/" + code) }) }),enabled=!session.busy && choices.isNotEmpty()) }
             } }
         } }
         item("audio_list") { PreferenceCategory(title=stringResource(Res.string.media_cm_audio_list));if(rows.none { it.text("id","audioId")!="0" }) AndroidMediaCard { item { BasicComponent(summary=stringResource(Res.string.media_cm_audio_empty)) } } }
@@ -162,7 +166,7 @@ internal fun AndroidMediaSoundApplyPage(route:String,state:AppState,onBack:()->U
             ?: rows("custom_audio_list").singleOrNull { it.text("id","audioId")==id };payload=null
     } }
     LaunchedEffect(session,slot) { if(state.vehicle!=null) refresh() }
-    val actions=(session.obj("custom_audio_list")["actions"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.filter { it.text("code").toIntOrNull() in 1..4 }.orEmpty()
+    val actions = audioActions(session.obj("custom_audio_list"))
     val devices=androidMediaRows(snapshot.sound["devices"])
     CouiPage(title=stringResource(Res.string.media_cs_title),modifier=modifier,onBack=onBack,
         actions={ IconButton(onClick=::refresh,enabled=!session.busy) { Icon(COUIIcons.Refresh,stringResource(Res.string.media_cm_refresh)) } },

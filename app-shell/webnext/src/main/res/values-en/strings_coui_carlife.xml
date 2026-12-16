@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="cl_title">CarLife</string>
+    <string name="cl_title">Vehicle Link</string>
     <string name="cl_instrument">Instrument</string>
     <string name="cl_connect">Connect instrument</string>
     <string name="cl_disconnect">Disconnect instrument</string>
-    <string name="cl_start_source">Start CarLife on this phone</string>
-    <string name="cl_stop_source">Stop CarLife</string>
-    <string name="cl_send_output">Send CarLife to instrument</string>
+    <string name="cl_start_source">Start vehicle link</string>
+    <string name="cl_stop_source">Stop vehicle link</string>
+    <string name="cl_send_output">Send to instrument</string>
     <string name="cl_stop_output">Stop instrument projection</string>
     <string name="cl_test_pattern">Animated test pattern</string>
     <string name="cl_fps">Frame rate</string>

@@ -5,6 +5,10 @@ import kotlin.time.Instant
 
 internal data class AppFeatureRequestSpec(val path: String, val query: Map<String, String>, val body: JsonObject?)
 
+/** A per-action audio reply contains choices for that action, not the vehicle-wide sound list. */
+internal fun isAudioChoiceRequest(endpointId: String, query: Map<String, String>): Boolean =
+    endpointId == "custom_audio_list" && !query["vehicleAction"].isNullOrBlank()
+
 /** Resolve only registered templates. Credentials and VIN/UID always come from the captured Frame. */
 internal fun appFeatureRequestSpec(
     endpoint: AppFeatureEndpoint, params: Map<String, String>, body: JsonObject?, state: AppState, now: Long,

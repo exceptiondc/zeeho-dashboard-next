@@ -66,7 +66,14 @@ class AppForegroundRefreshTest {
         p.now += 30_000
         repo.refresh()
         val after = repo.state.value
-        assertEquals(before.responses["vehicle_home"],after.responses["vehicle_home"])
+        // Keep the payload and its timestamps, but never let retained data count as a live observation.
+        for (id in listOf("vehicle_home", "battery_info")) {
+            val accepted = assertNotNull(before.responses[id])
+            assertTrue(accepted.live)
+            val retained = assertNotNull(after.responses[id])
+            assertEquals(accepted.copy(retained = true, stale = true), retained)
+            assertFalse(retained.live)
+        }
         assertTrue(io.github.lswlc33.zeehocoui.ui.parkingPositionForDisplay(true,after.responses["vehicle_home"]?.obj()) != null)
         assertEquals(acceptedAt,after.updatedAt)
         assertEquals(acceptedStatus,after.status)

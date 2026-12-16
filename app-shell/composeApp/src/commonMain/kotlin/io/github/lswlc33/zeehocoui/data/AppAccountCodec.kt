@@ -90,8 +90,11 @@ internal object StrictJson {
                 if (take(']')) return JsonArray(result)
                 while (true) { result += value(depth + 1); if (take(']')) return JsonArray(result); need(',') }
             }
-            for ((word, v) in listOf("true" to JsonPrimitive(true), "false" to JsonPrimitive(false), "null" to JsonNull)) {
-                if (text.startsWith(word, at)) { at += word.length; return v }
+            // Avoid building a list of boxed literals for every number in history and telemetry.
+            when (text[at]) {
+                't' -> if (text.startsWith("true", at)) { at += 4; return JsonPrimitive(true) }
+                'f' -> if (text.startsWith("false", at)) { at += 5; return JsonPrimitive(false) }
+                'n' -> if (text.startsWith("null", at)) { at += 4; return JsonNull }
             }
             val start = at
             if (at < text.length && text[at] == '-') at++

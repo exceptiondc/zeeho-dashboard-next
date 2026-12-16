@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 internal const val PROFILE_SOCIAL_PAGE_SIZE = 20
+private const val CORE_GARAGE_COALESCE_MS = 200L
 
 internal fun profileSocialResponseKey(state: AppState, kind: String, page: Int): String =
     "profile:social:${state.accountEpoch}:${state.vehicleEpoch}:$kind:$page"
@@ -68,7 +69,7 @@ public class AppRepository(
     public val state: StateFlow<AppState> = mutableState.asStateFlow()
     private var initialized = false
     private var storageBroken = false
-    private var refreshSequence = 0L
+    @kotlin.concurrent.Volatile private var refreshSequence = 0L
     private var featureAttempts: Set<String> = emptySet()
     private var homeRideSequence = 0L
     private var profileSequence = 0L
@@ -77,7 +78,8 @@ public class AppRepository(
     // Hiding is a session privacy deny, even when durable storage is slow or unavailable.
     private data class MapDisplayIntent(val version: Long = 0L, val hidden: Boolean = false)
     private val mapDisplayIntent = MutableStateFlow(MapDisplayIntent())
-    private val verifiedRoutes = mutableSetOf<String>()
+    // Readers include transport guards outside mutex. Publish immutable sets across dispatchers.
+    @kotlin.concurrent.Volatile private var verifiedRoutes: Set<String> = emptySet()
     private val imports = mutableMapOf<String, PendingImport>()
     private val controls = mutableMapOf<String, Pair<AppControlTicket, Frame>>()
     // Proof is in-memory only. A restored empty vehicle cache is not a successful live empty list.
@@ -106,18 +108,36 @@ public class AppRepository(
 
     /** Restore, then refresh the cloud-backed state; storage errors remain retryable through later calls. */
     public suspend fun loadAndRefresh() {
-        ensureLoaded()
-        refresh()
+        refreshGarage(startup = true)
+    }
+
+    /** A previous observation is display-only. Never reconstruct replies, routes or history from it. */
+    private fun cachedStatus(restored: AppState): AppVehicleStatus? {
+        val vehicle = restored.vehicle ?: return null
+        val account = restored.account ?: return null
+        val now = platform.nowMillis()
+        val sample = restored.history.asSequence().filter {
+            it.accountId == account.id && it.ownerAccountId == vehicle.ownerAccountId && it.vin == vehicle.vin &&
+                it.timeMs in (now - AppSnapshotCodec.RETENTION_MS)..now
+        }.maxByOrNull { it.timeMs } ?: return null
+        val soc = sample.soc?.takeIf { it in 0.0..100.0 }
+        val voltage = sample.voltage?.takeIf { it > 0.0 && it <= 300.0 }
+        val temperature = sample.temperatureC?.takeIf { it != 0.0 && it in -50.0..150.0 }
+        if (soc == null && voltage == null && temperature == null) return null
+        return AppVehicleStatus(sample.timeMs, soc, voltage, temperature, stale = true)
     }
 
     public suspend fun load() {
         mutex.withLock {
             if (initialized) return
             try {
-                val raw = store.read()
-                val restored = if (raw == null) AppState(accountsLoaded=true) else AppSnapshotCodec.decode(raw)
-                val attempts=AppFeatureUploadJournal.decode(raw)
-                mutableState.value = restored.copy(accountEpoch=state.value.accountEpoch+1,vehicleEpoch=state.value.vehicleEpoch+1, mapVisible=restored.mapVisible && !mapDisplayIntent.value.hidden)
+                val root = store.readWithRoot()?.second
+                val restored = root?.let(AppSnapshotCodec::decodeRoot) ?: AppState(accountsLoaded = true)
+                val attempts = AppFeatureUploadJournal.decodeRoot(root)
+                val cached = cachedStatus(restored)
+                currentCoroutineContext().ensureActive()
+                mutableState.value = restored.copy(accountEpoch=state.value.accountEpoch+1,vehicleEpoch=state.value.vehicleEpoch+1,
+                    status=cached, updatedAt=cached?.observedAt ?: 0L, mapVisible=restored.mapVisible && !mapDisplayIntent.value.hidden)
                 featureAttempts=attempts
                 storageBroken = false; initialized = true
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -369,7 +389,9 @@ public class AppRepository(
             val s=state.value
             val sensorResponses=if (endpoint.id=="tire_sensor_setting" && spec.query["id"]!=null)
                 mapOf(("tire_sensor_setting:"+spec.query.getValue("id")) to reply) else emptyMap()
-            var next=s.copy(responses=s.responses+(endpoint.id to reply)+sensorResponses,
+            val responses = if (isAudioChoiceRequest(endpoint.id, spec.query)) s.responses
+                else s.responses + (endpoint.id to reply) + sensorResponses
+            var next=s.copy(responses=responses,
                 error=if (reply.ok) "" else if (reply.auth) "AUTH_EXPIRED" else reply.code.ifEmpty { "FEATURE_REQUEST_FAILED" })
             if (reply.ok && endpoint.id in setOf("battery_info","vehicle_home") && reply.data is JsonObject) {
                 val at=reply.receivedAt.takeIf { it>0 } ?: platform.nowMillis()
@@ -426,13 +448,15 @@ public class AppRepository(
             mutableState.value=if (mapDisplayIntent.value.hidden) candidate.copy(mapVisible = false) else candidate
         }
     }
-    private fun advanced(s: AppState): AppState = s.copy(mapVisible=s.mapVisible && !mapDisplayIntent.value.hidden, accountEpoch=state.value.accountEpoch+1,
-        vehicleEpoch=state.value.vehicleEpoch+1,responses=emptyMap(),status=null,control=null,busy=false,
-        vehicleListRefreshing=false,error="",failedAccountIds=emptySet())
-    private fun clearAccountWork() { clearFeatureWrites(); verifiedRoutes.clear(); settingsRouteState.value=emptySet(); imports.clear(); controls.clear(); refreshSequence++ }
+    private fun advanced(s: AppState): AppState {
+        val cached = cachedStatus(s)
+        return s.copy(mapVisible=s.mapVisible && !mapDisplayIntent.value.hidden, accountEpoch=state.value.accountEpoch+1,
+            vehicleEpoch=state.value.vehicleEpoch+1,responses=emptyMap(),status=cached,updatedAt=cached?.observedAt ?: 0L,
+            control=null,busy=false,vehicleListRefreshing=false,error="",failedAccountIds=emptySet())
+    }
+    private fun clearAccountWork() { clearFeatureWrites(); verifiedRoutes = emptySet(); rejectedWhileListing = null; settingsRouteState.value=emptySet(); imports.clear(); controls.clear(); refreshSequence++ }
     private fun choose(s: AppState): AppState {
-        // Selection is always scoped to the active account. A failed/empty account list
-        // must clear the selection instead of borrowing another owner's VIN.
+        // Automatic selection is scoped to the active account. Never borrow another owner's VIN.
         val current=s.vehicle
         if (current != null && current.ownerAccountId == s.currentAccountId && !current.retained && !current.stale) return s
         val next=s.vehicles.firstOrNull { it.ownerAccountId==s.currentAccountId && !it.retained && !it.stale }
@@ -457,9 +481,11 @@ public class AppRepository(
             val s=state.value
             if (s.vehicles.none { it.ownerAccountId==ownerId && it.vin==vin && !it.retained && !it.stale }) fail("VEHICLE_NOT_FOUND")
             if (s.selectedVin==vin && s.selectedVehicleAccountId==ownerId) return@withLock
-            commitLocked(s.copy(selectedVin=vin,selectedVehicleAccountId=ownerId,vehicleEpoch=s.vehicleEpoch+1,
-                responses=emptyMap(),status=null,control=null,busy=false,error="",vehicleListRefreshing=false))
-            clearFeatureWrites(); controls.clear(); imports.clear(); refreshSequence++
+            val selected = s.copy(selectedVin=vin,selectedVehicleAccountId=ownerId,vehicleEpoch=s.vehicleEpoch+1,
+                responses=emptyMap(),status=null,updatedAt=0L,control=null,busy=false,error="",vehicleListRefreshing=false)
+            val cached = cachedStatus(selected)
+            commitLocked(selected.copy(status=cached,updatedAt=cached?.observedAt ?: 0L))
+            clearFeatureWrites(); controls.clear(); imports.clear(); rejectedWhileListing = null; refreshSequence++
         }
     }
 
@@ -677,138 +703,259 @@ public class AppRepository(
         }
     }
 
-    public suspend fun refresh() {
-        ensureLoaded()
-        val start=mutex.withLock {
-            val s=state.value
-            if (s.accounts.isEmpty()) { mutableState.value=s.copy(busy=false,vehicleListRefreshing=false,error=""); return }
-            val serial=++refreshSequence
-            settingsRouteState.value=emptySet()
-            mutableState.value=s.copy(busy=true,vehicleListRefreshing=true,error="")
-            Triple(frameLocked(),serial,s.accounts)
+    /** Only a fresh core observation may change the vehicle clock or add a history sample. */
+    private fun mergeRefreshReply(s: AppState, frame: Frame, id: String, reply: AppReply): AppState {
+        val previous = s.responses[id]
+        val core = id == "vehicle_home" || id == "battery_info"
+        val usable = reply.live && (!core || reply.data is JsonObject)
+        if (usable && !freshObservation(reply, previous)) return s
+        val accepted = if (usable) reply else
+            (previous?.takeIf { it.ok && !it.auth } ?: reply).copy(retained = true, stale = true)
+        val error = when {
+            reply.auth -> "AUTH_EXPIRED"
+            usable || s.error.isNotEmpty() -> s.error
+            reply.ok -> "READ_FAILED"
+            else -> reply.code.ifEmpty { "READ_FAILED" }
         }
-        val f=start.first; val serial=start.second
-        operation(f,relevant={ serial==refreshSequence }) {
+        val next = s.copy(responses = s.responses + (id to accepted), error = error)
+        if (!core || !usable) return next
+        val home = next.responses["vehicle_home"]?.takeIf { it.ok && !it.auth }?.obj()
+        val battery = next.responses["battery_info"]?.takeIf { it.ok && !it.auth }?.obj()
+        val observed = reply.receivedAt.takeIf { it > 0 }
+        val at = maxOf(s.updatedAt, observed ?: 0L)
+        val isHome = id == "vehicle_home"
+        val history = appendHistory(s, frame, if (isHome) home else null, if (!isHome) battery else null,
+            observed.takeIf { isHome }, observed.takeUnless { isHome })
+        return next.copy(status = status(home, battery, at), history = history, updatedAt = at)
+    }
+
+    /** Only merge accounts for which this round has results. A separate owner+VIN pair never
+     * confirms membership, even when both accounts happen to contain the same VIN. */
+    private fun mergeGarage(
+        s: AppState, replies: List<Pair<AppAccount, AppReply>>, pending: Boolean,
+    ): Pair<AppState, Set<String>> {
+        var vehicles = s.vehicles
+        val failed = mutableSetOf<String>()
+        val verifiedIds = mutableSetOf<String>()
+        val rejected = rejectedWhileListing.orEmpty()
+        for ((account, reply) in replies) {
+            if (reply.live && reply.data is JsonArray && account.id !in rejected) {
+                val parsed = parseVehicles(reply.data, account.id)
+                vehicles = vehicles.filterNot { it.ownerAccountId == account.id } + parsed
+                verifiedIds += account.id
+            } else {
+                failed += account.id
+                vehicles = vehicles.map {
+                    if (it.ownerAccountId == account.id) it.copy(retained = true, stale = true) else it
+                }
+            }
+        }
+        val error = when {
+            rejected.isNotEmpty() || replies.any { it.second.auth } -> "AUTH_EXPIRED"
+            failed.isNotEmpty() -> "VEHICLE_LIST_FAILED"
+            else -> ""
+        }
+        return s.copy(vehicles = vehicles, failedAccountIds = failed, vehicleListRefreshing = pending,
+            error = error.ifEmpty { s.error }) to verifiedIds
+    }
+
+    public suspend fun refresh() = refreshGarage(startup = false)
+
+    private suspend fun refreshGarage(startup: Boolean) {
+        val timing = currentCoroutineContext()[StartupTiming]
+        timing?.mark(StartupTiming.Stage.REFRESH_STARTED)
+        ensureLoaded()
+        timing?.mark(StartupTiming.Stage.RESTORED)
+        val start = mutex.withLock {
+            val s = state.value
+            if (s.accounts.isEmpty()) { mutableState.value = s.copy(busy = false, vehicleListRefreshing = false, error = ""); return }
+            val serial = ++refreshSequence
+            rejectedWhileListing = mutableSetOf()
+            settingsRouteState.value = emptySet()
+            mutableState.value = s.copy(busy = true, vehicleListRefreshing = true, error = "")
+            Triple(frameLocked(), serial, s.accounts)
+        }
+        val (f, serial, accounts) = start
+        fun guard() { if (serial != refreshSequence) fail("STALE_RESULT") }
+        operation(f, relevant = { serial == refreshSequence }) {
             try {
                 withTimeout(25_000) {
-                    // 若已有缓存选车，首屏与 vehicle_list 并发预取核心车况（vehicle_home / battery_info），省掉一轮 RTT。
-                    // 预取结果仅在 vehicle_list 确认属主与车辆未变更后才提交，严守安全边界。
-                    val (replies, prefetchedHome, prefetchedBattery) = coroutineScope {
-                        val listJobs = start.third.map { a -> async { a to request("vehicle_list", a.token, f) } }
-                        val canPrefetch = f.vehicle != null && f.owner != null
-                        val homeJob = if (canPrefetch) async { runCatching { request("vehicle_home", f.owner!!.token, f) }.getOrNull() } else null
-                        val batteryJob = if (canPrefetch) async { runCatching { request("battery_info", f.owner!!.token, f) }.getOrNull() } else null
-                        Triple(listJobs.awaitAll(), homeJob, batteryJob)
-                    }
-                    val nextFrame=mutex.withLock {
-                        requireCurrent(f); if (serial!=refreshSequence) fail("STALE_RESULT")
-                        var vehicles=state.value.vehicles
-                        val failed=mutableSetOf<String>()
-                        val verifiedAccountIds=mutableSetOf<String>()
-                        for ((account,reply) in replies) {
-                            if (reply.ok && reply.data is JsonArray && !reply.auth) {
-                                val parsed=parseVehicles(reply.data,account.id).map { it.copy(retained=false, stale=false) }
-                                vehicles=vehicles.filterNot { it.ownerAccountId==account.id }+parsed
-                                verifiedRoutes+=account.id
-                                verifiedAccountIds+=account.id
-                            } else {
-                                failed+=account.id; verifiedRoutes-=account.id
-                                // Keep membership for read-only display, but mark it stale so choose
-                                // and every vehicle write path cannot treat it as current.
-                                vehicles=vehicles.map {
-                                    if (it.ownerAccountId==account.id) it.copy(retained=true, stale=true) else it
-                                }
+                    // All jobs belong to this timeout. Exiting a nested coroutineScope here would
+                    // implicitly join the slowest detail before even verifying the garage.
+                    val primaryIds = setOfNotNull(f.account?.id, f.owner?.id)
+                    val lists = accounts.associate { a -> a.id to async { a to request("vehicle_list", a.token, f, guard = ::guard) } }
+                    val core = listOf("vehicle_home", "battery_info")
+                    val prefetched = if (f.vehicle != null && !f.vehicle.retained && !f.vehicle.stale && f.owner != null) {
+                        core.associateWith { id -> async {
+                            try { request(id, f.owner.token, f, guard = ::guard) }
+                            catch (failure: AppFailure) {
+                                // The garage itself may replace the selected membership while this read finishes.
+                                if (failure.code != "STALE_RESULT") throw failure
+                                null
                             }
+                        } }
+                    } else emptyMap()
+                    // On startup the selected membership can be verified and committed without
+                    // waiting for unrelated accounts. Keep the full refresh and write gates open.
+                    val allLists = async {
+                        lists.values.awaitAll().also { timing?.mark(StartupTiming.Stage.ALL_LISTS) }
+                    }
+                    val primary = if (startup && prefetched.isNotEmpty() && primaryIds.size < lists.size) {
+                        primaryIds.map { lists.getValue(it) }.awaitAll()
+                    } else emptyList()
+                    val ownerList = primary.firstOrNull { it.first.id == f.owner?.id }?.second?.data as? JsonArray
+                    val canSplit = ownerList != null && lists.values.any { !it.isCompleted } &&
+                        primary.all { (_, reply) -> reply.live && reply.data is JsonArray } &&
+                        parseVehicles(ownerList, checkNotNull(f.owner).id).any { it.vin == f.vehicle?.vin }
+                    val published = mutableSetOf<String>()
+                    suspend fun saveWithLivePreview(
+                        next: AppState,
+                        verifiedIds: Set<String> = emptySet(),
+                        publishing: Set<String> = emptySet(),
+                    ) {
+                        val before = state.value
+                        // Show fresh verified observations at once, but keep durable history at its
+                        // previous revision until the one write succeeds. A failed save must not leave
+                        // a live preview that implies the write succeeded.
+                        val preview = publishing.isNotEmpty() && !(mapDisplayIntent.value.hidden && next.mapVisible)
+                        if (preview) {
+                            mutableState.value = next.copy(history = before.history)
+                            if (timing != null) publishing.forEach { id -> recordPublication(timing, id, next) }
                         }
-                        val s=state.value
-                        var next=choose(s.copy(vehicles=vehicles,failedAccountIds=failed,vehicleListRefreshing=false,
-                            error=if (failed.isEmpty()) "" else if (replies.any { it.second.auth }) "AUTH_EXPIRED" else "VEHICLE_LIST_FAILED"))
-                        if (next.selectedVin!=s.selectedVin || next.selectedVehicleAccountId!=s.selectedVehicleAccountId) {
-                            next=next.copy(vehicleEpoch=s.vehicleEpoch+1,responses=emptyMap(),status=null,control=null)
+                        try {
+                            commitLocked(next, verifiedIds)
+                        } catch (failure: Exception) {
+                            if (preview) mutableState.value = before
+                            throw failure
+                        }
+                        if (!preview && timing != null) publishing.forEach { id -> recordPublication(timing, id, next) }
+                    }
+                    suspend fun acceptGarage(replies: List<Pair<AppAccount, AppReply>>, pending: Boolean): Triple<Frame, Boolean, Boolean>? = mutex.withLock {
+                        timing?.mark(StartupTiming.Stage.GARAGE_LOCKED)
+                        requireCurrent(f); guard(); currentCoroutineContext().ensureActive()
+                        val s = state.value
+                        val (garage, verifiedIds) = mergeGarage(s, replies, pending)
+                        // A concurrent owner request can reject the credential between list return
+                        // and this lock acquisition. In that case keep the original full-list path.
+                        if (pending && (!verifiedIds.containsAll(primaryIds) || garage.vehicle == null)) return@withLock null
+                        var next = garage
+                        // Keep an explicitly selected owner+VIN (including aggregate mode). A failed
+                        // list is display-only. Only a missing membership may trigger a new selection.
+                        if (next.vehicle == null) next = choose(next)
+                        val changed = next.selectedVin != s.selectedVin || next.selectedVehicleAccountId != s.selectedVehicleAccountId
+                        if (changed) {
+                            next = next.copy(vehicleEpoch = s.vehicleEpoch + 1, responses = emptyMap(), status = null, updatedAt = 0L, control = null)
+                            val cached = cachedStatus(next)
+                            next = next.copy(status = cached, updatedAt = cached?.observedAt ?: 0L)
                             controls.clear(); imports.clear()
                         }
-                        commitLocked(next, verifiedAccountIds)
-                        settingsRouteState.value=verifiedRoutes.toSet()
-                        frameLocked()
+                        val verified = next.vehicle != null && next.selectedVehicleAccountId in verifiedIds
+                        val reuse = verified && !changed && next.selectedVehicleAccountId == f.owner?.id && next.selectedVin == f.vehicle?.vin
+                        if (reuse) {
+                            // Fold already completed observations into the required garage write.
+                            for ((id, job) in prefetched) if (job.isCompleted) {
+                                val reply = job.await() ?: fail("STALE_RESULT")
+                                next = mergeRefreshReply(next, f, id, reply)
+                                published += id
+                            }
+                        } else prefetched.values.forEach { it.cancel() }
+                        timing?.mark(StartupTiming.Stage.GARAGE_COMMIT)
+                        saveWithLivePreview(next, verifiedIds, published)
+                        timing?.mark(StartupTiming.Stage.GARAGE_SAVED)
+                        // Loading another account, or a failed list, must not revoke an owner
+                        // already verified in this session. Auth rejection removes the route
+                        // explicitly; account/vehicle switches invalidate captured tickets.
+                        verifiedRoutes = verifiedRoutes + verifiedIds
+                        if (!pending) {
+                            settingsRouteState.value = verifiedRoutes
+                            rejectedWhileListing = null
+                        }
+                        Triple(frameLocked(), verified, reuse)
                     }
-                    val reusePrefetch = f.vehicle != null && f.owner != null &&
-                        nextFrame.vehicle?.vin == f.vehicle.vin &&
-                        nextFrame.owner?.id == f.owner.id &&
-                        nextFrame.owner.id in verifiedRoutes
-                    if (!reusePrefetch) {
-                        prefetchedHome?.cancel()
-                        prefetchedBattery?.cancel()
+                    val early = if (canSplit) acceptGarage(primary, pending = true) else null
+                    // Wait for the list itself before opening the coalescing window: on a real launch
+                    // the selected vehicle's home/battery replies follow its garage list, not the
+                    // other way around. Opening the window first lets it expire while the list is
+                    // still in flight, leaving the core replies to be persisted again after the write.
+                    val listed = if (early == null) allLists.await() else null
+                    if (early == null && startup && prefetched.isNotEmpty()) {
+                        // Give prompt core replies a short chance to join the required garage write;
+                        // a slow detail never delays verification beyond this window and is published
+                        // when it arrives.
+                        withTimeoutOrNull(CORE_GARAGE_COALESCE_MS) {
+                            prefetched.values.forEach { it.join() }
+                        }
                     }
-                    suspend fun commitBatch(batch: Map<String, AppReply>, finishBusy: Boolean = false) {
-                        if (batch.isEmpty() && !finishBusy) return
+                    timing?.mark(StartupTiming.Stage.CORE_WAIT_END)
+                    val split = early != null
+                    val (nextFrame, verified, reuse) = early ?: checkNotNull(acceptGarage(checkNotNull(listed), pending = false))
+                    suspend fun publishAll(replies: List<Pair<String, AppReply>>) {
                         mutex.withLock {
-                            requireCurrent(nextFrame); if (serial!=refreshSequence) fail("STALE_RESULT")
-                            val s=state.value
-                            val freshHome=batch["vehicle_home"]?.takeIf { it.ok && !it.auth && it.data is JsonObject }?.obj()
-                            val freshBattery=batch["battery_info"]?.takeIf { it.ok && !it.auth }?.obj()
-                            val homeAt=batch["vehicle_home"]?.takeIf { it.ok && !it.auth && it.data is JsonObject }?.receivedAt?.takeIf { it>0 }
-                            val batteryAt=batch["battery_info"]?.takeIf { it.ok && !it.auth }?.receivedAt?.takeIf { it>0 }
-                            val at=listOfNotNull(homeAt,batteryAt).maxOrNull()
-                                ?: s.updatedAt.takeIf { it>0 }
-                                ?: platform.nowMillis()
-                            val accepted=batch.map { (key,reply) ->
-                                val usable=reply.ok && !reply.auth && (key!="vehicle_home" || reply.data is JsonObject)
-                                if (usable) key to reply.copy(retained=false, stale=false)
-                                else {
-                                    val previous=s.responses[key]?.takeIf { it.ok && !it.auth }
-                                    key to (previous?.copy(retained=true, stale=true) ?: reply.copy(retained=true, stale=true))
-                                }
-                            }.toMap()
-                            val responses=s.responses+accepted
-                            val home=freshHome ?: responses["vehicle_home"]?.takeIf { it.ok && !it.auth }?.obj()
-                            val battery=freshBattery ?: responses["battery_info"]?.takeIf { it.ok && !it.auth }?.obj()
-                            val status=if (home==null && battery==null) s.status?.copy(stale=true) else status(home,battery,at).copy(stale=false)
-                            val history=if (freshHome != null || freshBattery != null) appendHistory(s,nextFrame,freshHome,freshBattery,homeAt,batteryAt) else s.history
-                            val readFailure=batch.values.firstOrNull { !it.ok }
-                            val malformedHome=batch["vehicle_home"]?.let { it.ok && !it.auth && it.data !is JsonObject } == true
-                            val error=s.error.ifEmpty { readFailure?.let { if (it.auth) "AUTH_EXPIRED" else it.code.ifEmpty { "READ_FAILED" } } ?: if (malformedHome) "READ_FAILED" else "" }
-                            commitLocked(s.copy(responses=responses,status=status,history=history,updatedAt=at,busy=if (finishBusy) false else s.busy,error=error))
+                            requireCurrent(nextFrame); guard(); currentCoroutineContext().ensureActive()
+                            val before = state.value
+                            var next = before
+                            val accepted = mutableListOf<String>()
+                            for ((id, reply) in replies) {
+                                val merged = mergeRefreshReply(next, nextFrame, id, reply)
+                                if (merged !== next) accepted += id
+                                next = merged
+                            }
+                            // Responses, progress and status are transient. Only history is durable here.
+                            if (next.history != before.history) saveWithLivePreview(next, publishing = accepted.toSet())
+                            else {
+                                if (next !== before) mutableState.value = next
+                                if (timing != null) for (id in accepted) recordPublication(timing, id, next)
+                            }
                         }
                     }
-                    val hasVerifiedVehicle = nextFrame.vehicle != null && nextFrame.owner?.id in verifiedRoutes
-                    val secondaryIds = buildList {
-                        if (hasVerifiedVehicle) { add("ride_home"); add("tire_monitor"); add("vehicle_set_info"); add("ota_records") }
+                    suspend fun publish(id: String, reply: AppReply) = publishAll(listOf(id to reply))
+                    val secondary = buildList {
+                        if (verified) { add("ride_home"); add("tire_monitor"); add("vehicle_set_info"); add("ota_records") }
                         if (nextFrame.account != null) { add("user_info"); add("integral_total") }
+                    }.map { id -> launch {
+                        val account = if (AppEndpoints.all.getValue(id).vehicle) nextFrame.owner else nextFrame.account
+                        publish(id, request(id, account?.token ?: fail("NO_ACCOUNT"), nextFrame, guard = ::guard))
+                    } }
+                    if (verified) {
+                        val remaining = core.filter { it !in published }
+                        val batched = if (reuse && remaining.size > 1 &&
+                            remaining.all { prefetched[it]?.isCompleted == true }) {
+                            remaining.map { id -> id to (prefetched.getValue(id).await() ?: fail("STALE_RESULT")) }
+                        } else null
+                        if (batched != null) publishAll(batched)
+                        else remaining.map { id -> launch {
+                            val job = if (reuse) prefetched[id] else null
+                            val reply = if (job != null) job.await() ?: fail("STALE_RESULT")
+                                else request(id, nextFrame.owner!!.token, nextFrame, guard = ::guard)
+                            publish(id, reply)
+                        } }.joinAll()
                     }
-                    // 分层流式并发：P0 核心车况（vehicle_home / battery_info）先落屏并结束 busy，其余副卡与设置接口各自回包各自渲染，打破木桶效应。
-                    coroutineScope {
-                        val secondaryJobs = secondaryIds.map { id ->
-                            launch {
-                                val endpoint = AppEndpoints.all.getValue(id)
-                                val account = if (endpoint.vehicle) nextFrame.owner else nextFrame.account
-                                val reply = request(id, account?.token ?: fail("NO_ACCOUNT"), nextFrame)
-                                commitBatch(mapOf(id to reply))
-                            }
+                    mutex.withLock {
+                        requireCurrent(nextFrame); guard(); currentCoroutineContext().ensureActive()
+                        mutableState.value = state.value.copy(busy = false)
+                    }
+                    // The caller's initialTask stays busy through the full first request, including secondary cards.
+                    secondary.joinAll()
+                    if (split) {
+                        val complete = allLists.await()
+                        mutex.withLock {
+                            requireCurrent(nextFrame); guard(); currentCoroutineContext().ensureActive()
+                            val (garage, verifiedIds) = mergeGarage(state.value, complete, pending = false)
+                            val final = if (garage.selectedVehicleAccountId in verifiedIds) garage else
+                                garage.copy(responses = emptyMap(), status = null, updatedAt = 0L)
+                            commitLocked(final, verifiedIds)
+                            verifiedRoutes = verifiedRoutes + verifiedIds
+                            settingsRouteState.value = verifiedRoutes
+                            rejectedWhileListing = null
                         }
-                        if (hasVerifiedVehicle) {
-                            // vehicle_home 已自带电量与电压，和 battery_info 各自独立提交，避免慢的 battery_info 拖住首屏电量/电压显示。
-                            coroutineScope {
-                                launch {
-                                    val h = (if (reusePrefetch) prefetchedHome?.await() else null)
-                                        ?: request("vehicle_home", nextFrame.owner!!.token, nextFrame)
-                                    commitBatch(mapOf("vehicle_home" to h))
-                                }
-                                launch {
-                                    val b = (if (reusePrefetch) prefetchedBattery?.await() else null)
-                                        ?: request("battery_info", nextFrame.owner!!.token, nextFrame)
-                                    commitBatch(mapOf("battery_info" to b))
-                                }
-                            }
-                            commitBatch(emptyMap(), finishBusy = true)
-                        } else {
-                            commitBatch(emptyMap(), finishBusy = true)
-                        }
-                        secondaryJobs.joinAll()
                     }
                 }
             } finally {
                 withContext(NonCancellable) { mutex.withLock {
-                    if (serial==refreshSequence) mutableState.value=state.value.copy(busy=false,vehicleListRefreshing=false)
+                    if (serial == refreshSequence) {
+                        rejectedWhileListing = null
+                        mutableState.value = state.value.copy(busy = false, vehicleListRefreshing = false)
+                    }
                 } }
             }
         }
@@ -1105,11 +1252,13 @@ public class AppRepository(
         return prepareControl(action)
     }
 
-    /** Only known command bodies below are supported; no general arbitrary write API exists. */
-    public suspend fun prepareControl(action: String): AppControlTicket = operation {
+    /** Only known command bodies below are supported; no general arbitrary write API exists.
+     * Preparation is local and user-visible; a denied click must not clear another operation's
+     * loading/busy flags the way a failed network operation may. */
+    public suspend fun prepareControl(action: String): AppControlTicket {
         ensureLoaded()
         if (action !in setOf("horn","seat","loud","lock","unlock")) fail("UNSUPPORTED_ACTION")
-        mutex.withLock {
+        return mutex.withLock {
             val f=frameLocked(); val vehicle=f.vehicle ?: fail("NO_VEHICLE")
             val owner=f.owner ?: fail("VEHICLE_OWNER_MISSING")
             if (owner.id !in verifiedRoutes) fail("VEHICLE_VERIFICATION_REQUIRED")
@@ -1248,27 +1397,60 @@ public class AppRepository(
         return current.receivedAt <= 0 || incoming.receivedAt >= current.receivedAt
     }
 
+    // Under mutex, record rejections before releasing the response to any caller. A concurrent
+    // vehicle list must not reauthorize that same credential in the same refresh round.
+    private var rejectedWhileListing: MutableSet<String>? = null
+
+    private fun recordPublication(timing: StartupTiming, id: String, next: AppState) {
+        if (next.responses[id]?.live != true) return
+        when (id) {
+            "vehicle_home" -> timing.mark(StartupTiming.Stage.HOME_PUBLISHED)
+            "battery_info" -> timing.mark(StartupTiming.Stage.BATTERY_PUBLISHED)
+        }
+    }
+
     private suspend fun executeCaptured(request: AppRequest, f: Frame, guard: () -> Unit = {}, onDispatch: () -> Unit = {}): AppReply {
         currentCoroutineContext().ensureActive()
         mutex.withLock { requireCurrent(f); guard(); currentCoroutineContext().ensureActive(); onDispatch() }
         guard()
         val token=request.token
+        val timing = currentCoroutineContext()[StartupTiming]
+        if (timing != null) when (request.endpointId) {
+            "vehicle_list" -> timing.mark(StartupTiming.Stage.LIST_START)
+            "vehicle_home" -> timing.mark(StartupTiming.Stage.HOME_START)
+            "battery_info" -> timing.mark(StartupTiming.Stage.BATTERY_START)
+        }
         val result=try { transport.execute(request) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: AppFailure) { throw failure }
             catch (_: Exception) { AppReply(code="NETWORK",receivedAt=platform.nowMillis()) }
+        if (timing != null) when (request.endpointId) {
+            "vehicle_list" -> {
+                timing.mark(StartupTiming.Stage.LIST_END)
+                if (f.owner?.token == token) timing.mark(StartupTiming.Stage.OWNER_LIST_END)
+            }
+            "vehicle_home" -> timing.mark(StartupTiming.Stage.HOME_END)
+            "battery_info" -> timing.mark(StartupTiming.Stage.BATTERY_END)
+        }
         currentCoroutineContext().ensureActive()
-        mutex.withLock {
-            requireCurrent(f); guard(); currentCoroutineContext().ensureActive()
-            if (result.auth) {
+        if (result.auth) {
+            // Auth rejection mutates shared routing state and must be serialized with commits.
+            mutex.withLock {
+                requireCurrent(f); guard(); currentCoroutineContext().ensureActive()
                 val rejected=state.value.accounts.filter { it.token==token }.map { it.id }.toSet()
-                verifiedRoutes.removeAll(rejected)
+                rejectedWhileListing?.addAll(rejected)
+                verifiedRoutes -= rejected
                 settingsRouteState.value=settingsRouteState.value-rejected
                 controls.entries.removeAll { it.value.first.ownerAccountId in rejected }
                 if (rejected.isNotEmpty() && store is RetainedAccountSecureAppStore) withContext(NonCancellable) {
                     try { store.revokeVerifiedAccounts(rejected) } catch (_: Exception) { fail("AUTH_REVOCATION_FAILED") }
                 }
             }
+        } else {
+            // A normal reply only needs the immutable frame and refresh serial. Keeping this check
+            // lock-free lets completed responses finish while a long durable write holds the mutex;
+            // callers still revalidate under the mutex before publishing or changing state.
+            requireCurrent(f); guard(); currentCoroutineContext().ensureActive()
         }
         return result
     }

@@ -1,5 +1,6 @@
 package io.github.lswlc33.zeehocoui.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -244,8 +245,12 @@ internal fun androidDeviceNumber(value: Double?, digits: Int = 1, unit: String =
     return (if (digits == 0) rounded.toLong().toString() else rounded.toString()) + if (unit.isEmpty()) "" else " " + unit
 }
 
+internal val DeviceExternalSnapshot.hasHomeTelemetry: Boolean
+    get() = connected && vehicleAvailable && permissionGranted && bluetoothSupported && bluetoothEnabled &&
+        connection in setOf("WAITING_DATA", "CONNECTED") && telemetryDevice != null && telemetryDevice.id == remembered?.id
+
 @Composable
-internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot) {
+internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot, onClick: (() -> Unit)? = null) {
     val device = snapshot.telemetryDevice ?: return
     val values = listOf(
         Res.string.device_acceptance_cext_voltage to androidDeviceNumber(snapshot.voltage, 2),
@@ -259,12 +264,13 @@ internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot) {
             "IDLE" -> Res.string.device_acceptance_cext_idle
             else -> Res.string.device_wiring_unknown
         }))
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+    val surface = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)
+    MediaHomeSurfaceCard(surface.then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(device.name.ifBlank { stringResource(Res.string.device_parity_cext_unnamed_device) }, Modifier.weight(1f), style = COUITheme.textStyles.bodyM, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(if (snapshot.lastDataAtMs > 0 && snapshot.lastDataLabel.isNotBlank()) snapshot.lastDataLabel else stringResource(Res.string.device_wiring_unknown),
-                    style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary, textAlign = TextAlign.End, maxLines = 1)
+                Text(stringResource(externalConnectionLabel(snapshot.connection)), Modifier.weight(1f),
+                    style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary, textAlign = TextAlign.End, maxLines = 2)
             }
             Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 values.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,6 +280,14 @@ internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot) {
                     } }
                 } }
             }
+            val lastData = when {
+                snapshot.stale -> stringResource(Res.string.device_acceptance_cext_stale)
+                snapshot.lastDataAtMs <= 0 || snapshot.lastDataLabel.isBlank() -> stringResource(Res.string.device_acceptance_cext_no_data)
+                else -> stringResource(Res.string.device_acceptance_cext_last_data, snapshot.lastDataLabel)
+            }
+            Text(lastData, Modifier.padding(top = 12.dp), style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)
+            Text(stringResource(Res.string.device_acceptance_cext_sign_note), Modifier.padding(top = 4.dp),
+                style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelTertiary)
         }
     }
 }

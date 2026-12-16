@@ -371,7 +371,7 @@ public final class ZeehoCastBridge {
                 journal(projectionScope, "action", "投屏录屏授权", "requested", "info", "requestCode=" + REQUEST_PROJECTION);
                 projectionPending = true;
                 projectionWanted = true;
-                try { activity.startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_PROJECTION); }
+                try { activity.startActivityForResult(ZeehoCastShell.screenCaptureIntent(manager), REQUEST_PROJECTION); }
                 catch (RuntimeException error) { projectionPending = false; projectionWanted = false; return error(CastErrors.PROJECTION_UNAVAILABLE, error); }
                 JSONObject out = new JSONObject();
                 out.put("ok", true);

@@ -1,8 +1,6 @@
 package io.github.lswlc33.zeehocoui.ui
 
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import io.github.lswlc33.zeehocoui.vehicle.settings.VehicleSettingsPage
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.navigation.CouiRoute as AppRoute
@@ -115,7 +113,6 @@ internal fun SharedAndroidRoutePage(
         root == "app_settings" ->
             AndroidSecondaryAppSettingsPage(repository, state, onBack, onOpen, onUnsupported = onUnsupported,
                 nativeEntries = { openAfterDismiss -> SharedNativeSettingsEntries(false, openAfterDismiss) })
-        root == "carlife" -> AndroidMediaCarLifePage(state, onBack, Modifier.fillMaxSize())
         root in setOf("appearance", "theme") -> AppearancePage(preferences, onThemeChange, onBack, onOpen = onOpen)
         root == "catalog" -> AndroidSecondaryCatalogPage(state, onBack, onOpen)
         root in setOf("history", "battery", "battery_history") -> HistoryPage(repository, state, onBack, onOpen = onOpen)

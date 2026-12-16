@@ -326,7 +326,8 @@ const mocks = {
 'android/hardware/display/DisplayManager.java': `package android.hardware.display; public class DisplayManager {public static final int VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR=16;} `,
 'android/hardware/display/VirtualDisplay.java': `package android.hardware.display; public class VirtualDisplay {public int resized,released; public android.view.Surface surface; public void resize(int w,int h,int dpi){resized++;} public void setSurface(android.view.Surface s){surface=s;} public void release(){released++;} }`,
 'android/media/projection/MediaProjection.java': `package android.media.projection; import android.hardware.display.VirtualDisplay; public class MediaProjection { public int creates,stops,registers; public boolean rejectDisplay,rejectRegister; public Callback callback; public VirtualDisplay display; public static abstract class Callback { public void onStop(){} } public void registerCallback(Callback c,android.os.Handler h){if(rejectRegister)throw new SecurityException();registers++;callback=c;} public void unregisterCallback(Callback c){if(callback==c)callback=null;} public VirtualDisplay createVirtualDisplay(String n,int w,int h,int dpi,int flags,android.view.Surface s,VirtualDisplay.Callback c,android.os.Handler handler){if(++creates>1||callback==null||rejectDisplay)throw new SecurityException();display=new VirtualDisplay();display.surface=s;return display;} public void stop(){stops++;if(callback!=null)callback.onStop();} }`.replace('VirtualDisplay.Callback c','Object c'),
-'android/media/projection/MediaProjectionManager.java': `package android.media.projection; public class MediaProjectionManager {public MediaProjection next=new MediaProjection(); public boolean reject; public android.content.Intent createScreenCaptureIntent(){return new android.content.Intent();} public MediaProjection getMediaProjection(int code,android.content.Intent data){if(reject)throw new SecurityException();return next;} }`,
+'android/media/projection/MediaProjectionConfig.java': `package android.media.projection; public final class MediaProjectionConfig { private MediaProjectionConfig(){} public static MediaProjectionConfig createConfigForDefaultDisplay(){return new MediaProjectionConfig();} }`,
+'android/media/projection/MediaProjectionManager.java': `package android.media.projection; public class MediaProjectionManager {public MediaProjection next=new MediaProjection(); public boolean reject; public boolean fullDisplay;public android.content.Intent createScreenCaptureIntent(){return new android.content.Intent();} public android.content.Intent createScreenCaptureIntent(MediaProjectionConfig config){fullDisplay=config!=null;return new android.content.Intent();} public MediaProjection getMediaProjection(int code,android.content.Intent data){if(reject)throw new SecurityException();return next;} }`,
 'android/media/MediaFormat.java': `package android.media; import java.util.*; public class MediaFormat { public static final String KEY_COLOR_FORMAT="color",KEY_BIT_RATE="rate",KEY_FRAME_RATE="fps",KEY_I_FRAME_INTERVAL="interval",KEY_PROFILE="profile",KEY_LEVEL="level",KEY_BITRATE_MODE="mode",KEY_PRIORITY="priority",KEY_WIDTH="width",KEY_HEIGHT="height"; Map<String,Object> values=new HashMap<>(); public static MediaFormat createVideoFormat(String m,int w,int h){return new MediaFormat();} public void setInteger(String k,int v){values.put(k,v);} public void setFloat(String k,float v){values.put(k,v);} public boolean containsKey(String k){return values.containsKey(k);} public int getInteger(String k){return (Integer)values.get(k);} public void setByteBuffer(String k,java.nio.ByteBuffer v){values.put(k,v);} public java.nio.ByteBuffer getByteBuffer(String k){return (java.nio.ByteBuffer)values.get(k);} }`,
 'android/media/MediaCodecList.java': `package android.media; public class MediaCodecList {public static final int REGULAR_CODECS=0; public MediaCodecList(int n){} public String findEncoderForFormat(MediaFormat f){return "offline-avc";} public MediaCodecInfo[] getCodecInfos(){return new MediaCodecInfo[0];} }`,
 'android/media/MediaCodecInfo.java': `package android.media; public class MediaCodecInfo {public boolean isEncoder(){return true;} public String[] getSupportedTypes(){return new String[]{"video/avc"};} public String getName(){return "offline";} public boolean isHardwareAccelerated(){return true;} public static class CodecProfileLevel {public static final int AVCProfileBaseline=1;} }`,
@@ -566,8 +567,10 @@ public class CastLifecycleCase {
  static void wifiPermissionCases()throws Exception {
    int originalSdk=Build.VERSION.SDK_INT;boolean originalWifiDirect=android.content.pm.PackageManager.wifiDirect;
    try {
-     for(int sdk:new int[]{26,31,33,35}) {
+     for(int sdk:new int[]{26,31,33,34,35}) {
        Build.VERSION.SDK_INT=sdk;Activity activity=new Activity();
+       MediaProjectionManager projectionManager=new MediaProjectionManager();
+       check(ZeehoCastShell.screenCaptureIntent(projectionManager)!=null&&projectionManager.fullDisplay==(sdk>=34),"system default-display request gated by API level "+sdk);
        activity.deniedPermissions.add(android.Manifest.permission.ACCESS_FINE_LOCATION);
        activity.deniedPermissions.add(android.Manifest.permission.ACCESS_COARSE_LOCATION);
        check(!ZeehoCastShell.hasPermissions(activity),"nearby-only permission never implies precise SSID permission on API "+sdk);
@@ -978,11 +981,16 @@ try {
   if (existsSync(instrumentDiagnostics)) production.push(instrumentDiagnostics);
   const resource = put('sdk/io/github/lswlc33/zeehowebnext/R.java', mocks['io/github/lswlc33/zeehowebnext/R.java']);
   const observer = put('observer/io/github/lswlc33/zeehowebnext/AppLog.java', appLogTestBoundary);
+  const notificationHistory = put('observer/io/github/lswlc33/zeehowebnext/AppNotificationHistory.java', `package io.github.lswlc33.zeehowebnext;
+    public final class AppNotificationHistory {
+      public static void record(android.content.Context context, AppLog.Scope scope, String kind, String tag, int id,
+          android.app.Notification notification, boolean success, String reason) { }
+    }`);
   const observerStore = put('observer/io/github/lswlc33/zeehowebnext/NativeStore.java', appLogNativeStoreBoundary);
-  run(env.javac, ['-J-Duser.language=en', '-J-Duser.country=US', '-encoding', 'UTF-8', '-cp', env.androidJar, '-d', join(temp, 'sdk'), resource, observer, observerStore, ...production]);
+  run(env.javac, ['-J-Duser.language=en', '-J-Duser.country=US', '-encoding', 'UTF-8', '-cp', env.androidJar, '-d', join(temp, 'sdk'), resource, observer, observerStore, notificationHistory, ...production]);
   console.log("PASS full production cast SDK signature compilation");
   if (!process.argv.includes("--sdk-only")) {
-  const sources = [observer, observerStore];
+  const sources = [observer, observerStore, notificationHistory];
   for (const [path, source] of Object.entries(nativeReviewJsonSources())) sources.push(put(path, source));
   for (const [path, source] of Object.entries(mocks)) {
     const extended = path.endsWith('/WifiP2pManager.java') ? source

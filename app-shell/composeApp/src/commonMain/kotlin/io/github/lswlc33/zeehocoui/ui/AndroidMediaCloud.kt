@@ -103,8 +103,9 @@ internal class AndroidMediaSession(
         val captured = identity ?: throw AppFailure("MEDIA_IDENTITY_MISSING")
         val reply = repo.callFeature(captured, id, params, body)
         requireCurrent()
-        if (reply.ok) records = records + (id to reply.data)
-        else if (!confirmingReview) feedback(Res.string.media_host_failed)
+        if (reply.ok) {
+            if (!isAudioChoiceRequest(id, params)) records = records + (id to reply.data)
+        } else if (!confirmingReview) feedback(Res.string.media_host_failed)
         return reply
     }
     fun rows(id: String): List<JsonObject> = androidMediaRows(records[id])

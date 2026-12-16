@@ -83,13 +83,6 @@ internal fun DashboardPage(
 
     fun open(path: String) = onOpen(parseCouiRoute(path))
     LaunchedEffect(pendingControl?.id) { if (pendingControl != null) tab = 0 }
-    // Silently prefetch vehicle settings on startup so switching to the settings tab is instant and jump-free.
-    LaunchedEffect(state.accountsLoaded, state.currentAccountId, state.selectedVehicleAccountId, state.selectedVin, state.accountEpoch, state.vehicleEpoch) {
-        if (!state.accountsLoaded || state.accounts.isEmpty() || state.vehicle == null) return@LaunchedEffect
-        val id = settingsPort.state.value.identity
-        if (id.vin.isBlank()) return@LaunchedEffect
-        runCatching { settingsPort.read(id, force = false) }
-    }
     LaunchedEffect(tab) {
         if (pagerState.currentPage != tab) {
             programmaticTarget = tab
@@ -146,6 +139,7 @@ internal fun DashboardPage(
                 when {
                     page == 0 -> HomePage(repository, state, initialTask, pendingControl, surfaceError, onDismissPending,
                         modifier = Modifier.fillMaxSize(), onOpen = onOpen, iosDiagnosticsEnabled = iosDiagnosticsEnabled,
+                        pageActive = tab == 0 && pagerState.currentPage == 0 && pagerState.settledPage == 0 && !pagerState.isScrollInProgress,
                         actions = header, overlays = overlays)
                     page == 1 -> VehicleSettingsPage(settingsPort, modifier = Modifier.fillMaxSize(), actions = header,
                         pageActive = tab == 1 && pagerState.currentPage == 1 && pagerState.settledPage == 1 && !pagerState.isScrollInProgress,

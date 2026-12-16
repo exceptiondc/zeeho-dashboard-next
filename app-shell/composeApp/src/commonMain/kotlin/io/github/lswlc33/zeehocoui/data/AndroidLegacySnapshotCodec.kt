@@ -12,6 +12,8 @@ public interface AndroidStorageBridge {
     public fun prepare(transactionId: String, previousSnapshot: String?, nextSnapshot: String): String
     public fun commit(transactionId: String, nextSnapshot: String)
     public fun rollback(transactionId: String, previousSnapshot: String?)
+    /** True only when this participant has durably published exactly this canonical snapshot. */
+    public fun isReconciled(snapshot: String): Boolean = false
 }
 
 /** Fresh server verification is a call argument, never a restorable field in snapshot JSON. */
@@ -84,13 +86,10 @@ public object AndroidLegacySnapshotCodec {
     }
 
     /** Strips the obsolete JSON evidence format. Only the typed live-verification call is trusted. */
-    public fun withoutVerificationClaims(value: String): String = JsonObject(snapshot(value) - OBSOLETE_VERIFICATION_KEY).toString()
+    public fun withoutVerificationClaims(value: String): String = Checks().stripClaims(value)
 
-    public fun validateVerifiedAccounts(value: String, verifiedAccountIds: Set<String>): Set<String> {
-        val ids = AppSnapshotCodec.decode(value).accounts.map { it.id }.toSet()
-        if (!ids.containsAll(verifiedAccountIds)) fail("STORAGE_VERIFICATION")
-        return verifiedAccountIds.toSet()
-    }
+    public fun validateVerifiedAccounts(value: String, verifiedAccountIds: Set<String>): Set<String> =
+        Checks().verifiedAccounts(value, verifiedAccountIds)
 
     public fun validateRevocationAccounts(value: String, accountIds: Set<String>): Set<String> {
         val ids = AppSnapshotCodec.decode(value).accounts.map { it.id }.toSet()
@@ -112,30 +111,27 @@ public object AndroidLegacySnapshotCodec {
     /** Native JSON serializers may rewrite numeric spellings (48.0 -> 48) or lose opaque precision.
      * Merge only native-owned metadata into the strict requested tree; never round-trip its fields through org.json. */
     public fun enrichPreparedSnapshot(requested: String, retiredJson: String, proofsJson: String): String {
-        val candidate = withoutVerificationClaims(requested)
-        val root = snapshot(candidate)
+        val checks = Checks()
+        val candidate = checks.stripClaims(requested)
+        val root = checks.document(candidate).root
         val retired = StrictJson.parse(retiredJson, AppSnapshotCodec.MAX_BYTES) as? JsonArray ?: fail("RETENTION_FIELDS")
         val proofs = StrictJson.parse(proofsJson, AppSnapshotCodec.MAX_BYTES) as? JsonArray ?: fail("RETENTION_FIELDS")
         val prepared = JsonObject(root + mapOf("retired" to retired, "proofs" to proofs)).toString()
-        validatePrepared(candidate, prepared)
+        checks.validate(candidate, prepared)
         return prepared
     }
 
     /** A participant may enrich retention metadata without changing the requested state or dropping content. */
-    public fun validatePrepared(candidate: String, prepared: String) {
-        val before = snapshot(candidate); val after = snapshot(prepared)
-        if (AppSnapshotCodec.decode(candidate) != AppSnapshotCodec.decode(prepared)) fail("STORAGE_BRIDGE")
-        for ((key, value) in before) {
-            if (key !in setOf("retired", "proofs") && after[key] != value) fail("STORAGE_BRIDGE")
-        }
-        if (!after.optionalArray("retired").containsAll(before.optionalArray("retired"))) fail("STORAGE_BRIDGE")
-    }
+    public fun validatePrepared(candidate: String, prepared: String) = Checks().validate(candidate, prepared)
 
     /** Keeps unsupported root metadata and row extensions when the repository re-encodes AppState. */
-    public fun preserve(previous: String?, next: String): String {
-        val incoming = snapshot(withoutVerificationClaims(next))
-        if (previous == null) return incoming.toString()
-        val old = snapshot(previous)
+    public fun preserve(previous: String?, next: String): String = preserve(previous, next, Checks())
+
+    internal fun preserve(previous: String?, next: String, checks: Checks): String {
+        val clean = checks.stripClaims(next)
+        val incoming = checks.document(clean).root
+        if (previous == null) return clean
+        val old = checks.document(previous).root
         val oldAccounts = old.array("accounts").associateBy { (it as JsonObject).string("id") }
         val accounts = incoming.array("accounts").map { item ->
             val row = item as JsonObject
@@ -149,8 +145,7 @@ public object AndroidLegacySnapshotCodec {
             else old[SOURCE_DIGEST_KEY]?.let { mapOf(SOURCE_DIGEST_KEY to it) } ?: emptyMap()
         val result = JsonObject(old.filterKeys { it !in managed } + incoming + retention(old, incoming) +
             ("accounts" to JsonArray(accounts)) + sourceDigestFallback)
-        snapshot(result.toString())
-        return result.toString()
+        return result.toString().also { checks.document(it) }
     }
 
     /** Completes metadata preservation for an installation that already wrote an earlier KMP projection.
@@ -184,13 +179,50 @@ public object AndroidLegacySnapshotCodec {
         return JsonObject(this.snapshot(snapshot) + (SOURCE_DIGEST_KEY to JsonPrimitive(digest))).toString().also { this.snapshot(it) }
     }
 
-    /** Validates the complete stored document. Archived proofs need not match current credentials. */
-    public fun snapshot(text: String): JsonObject = document(text).also {
-        AppSnapshotCodec.decode(text)
-        validateRetention(it)
-        it[SOURCE_DIGEST_KEY]?.let { value ->
+    /** Both views come from the same bounded, duplicate-key rejecting parse. */
+    public class CheckedSnapshot internal constructor(val root: JsonObject, val state: AppState) {
+        override fun toString(): String = "CheckedSnapshot(redacted)"
+    }
+
+    public fun inspect(text: String): CheckedSnapshot {
+        val root = document(text)
+        val state = AppSnapshotCodec.decodeRoot(root)
+        validateRetention(root)
+        root[SOURCE_DIGEST_KEY]?.let { value ->
             val primitive = value as? JsonPrimitive ?: fail("LEGACY_DIGEST")
             if (!primitive.isString || !digestPattern.matches(primitive.content)) fail("LEGACY_DIGEST")
+        }
+        return CheckedSnapshot(root, state)
+    }
+
+    public fun snapshot(text: String): JsonObject = inspect(text).root
+
+    /** Owned by one synchronous storage transaction. Never shared between calls or kept by the store. */
+    internal class Checks {
+        private val checked = mutableMapOf<String, CheckedSnapshot>()
+        fun document(text: String): CheckedSnapshot = checked.getOrPut(text) { inspect(text) }
+
+        fun stripClaims(text: String): String {
+            val root = document(text).root
+            // Canonicalize even when no field was removed. Android JSON can escape slashes.
+            val normalized = if (OBSOLETE_VERIFICATION_KEY in root) JsonObject(root - OBSOLETE_VERIFICATION_KEY) else root
+            return normalized.toString()
+        }
+
+        fun verifiedAccounts(text: String, ids: Set<String>): Set<String> {
+            val accounts = document(text).state.accounts
+            if (!ids.all { id -> accounts.any { it.id == id } }) fail("STORAGE_VERIFICATION")
+            return ids.toSet()
+        }
+
+        fun validate(candidate: String, prepared: String) {
+            val before = document(candidate)
+            val after = document(prepared)
+            if (before.state != after.state) fail("STORAGE_BRIDGE")
+            for ((key, value) in before.root) {
+                if (key != "retired" && key != "proofs" && after.root[key] != value) fail("STORAGE_BRIDGE")
+            }
+            if (!after.root.optionalArray("retired").containsAll(before.root.optionalArray("retired"))) fail("STORAGE_BRIDGE")
         }
     }
 
@@ -198,9 +230,12 @@ public object AndroidLegacySnapshotCodec {
         override fun toString(): String = "AndroidStorageTransaction(redacted)"
     }
 
-    public fun encodeTransaction(value: Transaction): String {
+    public fun encodeTransaction(value: Transaction): String = encodeTransaction(value, Checks())
+
+    internal fun encodeTransaction(value: Transaction, checks: Checks): String {
         if (!Regex("[A-Za-z0-9_-]{1,80}").matches(value.id) || value.phase !in setOf("prepare", "commit", "rollback")) fail("STORAGE_JOURNAL")
-        value.previous?.let { snapshot(it) }; snapshot(value.next)
+        value.previous?.let { checks.document(it) }
+        checks.document(value.next)
         return buildJsonObject {
             put("v", 1); put("id", value.id); put("phase", value.phase)
             put("previous", value.previous?.let(::JsonPrimitive) ?: JsonNull); put("next", value.next)

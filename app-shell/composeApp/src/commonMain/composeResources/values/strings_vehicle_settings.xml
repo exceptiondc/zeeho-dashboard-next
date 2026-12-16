@@ -85,7 +85,7 @@
     <string name="vs_cf_inductive_3">Inductive unlock (3.0)</string>
     <string name="vs_cf_widgets">Home-screen widgets</string>
     <string name="vs_cf_widgets_hint">Existing widgets and the system pin flow</string>
-    <string name="vs_cl_title">CarLife</string>
+    <string name="vs_cl_title">Vehicle Link</string>
     <string name="vs_cm_cast_title">Vehicle casting</string>
     <string name="vs_coui_cancel">Cancel</string>
     <string name="vs_coui_confirm">Confirm</string>

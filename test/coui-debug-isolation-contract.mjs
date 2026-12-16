@@ -24,7 +24,7 @@ function files(path) {
 }
 
 function checkSources() {
-  const published = [main, ...['debug', 'isolated-debug-disabled', 'ship', 'release'].map(v => `app-shell/webnext/src/${v}`)];
+  const published = [main, ...['debug', 'isolated-debug-disabled', 'profile', 'ship', 'release'].map(v => `app-shell/webnext/src/${v}`)];
   const localProbes = new RegExp(`(?:${classes.join('|')})\\.(?:kt|java)$|/(?:${demoAsset}|${zipAsset})$`);
   for (const path of published.flatMap(files)) {
     assert.doesNotMatch(path, localProbes);
@@ -40,11 +40,18 @@ function checkSources() {
   assert.match(debugBlock[1], /applicationIdSuffix\s*=\s*"\.test"/, 'KMP Debug must coexist with the standard package');
   assert.doesNotMatch(debugBlock[1], /isDebuggable\s*=\s*false/, 'Standard Debug must remain debuggable');
   assert.match(debugBlock[1], /resValue\("string",\s*"app_name_variant",\s*"几何面板 KMP Test"\)/);
+  const profileBlock = appBuild.match(/create\("profile"\)\s*\{([^}]*)\}/);
+  assert.ok(profileBlock, 'Isolated release-like profile build type must exist');
+  assert.match(profileBlock[1], /initWith\(getByName\("ship"\)\)/, 'Profile reuses the R8 test build configuration');
+  assert.match(profileBlock[1], /applicationIdSuffix\s*=\s*"\.test"/, 'Profile must keep the isolated test package');
+  assert.match(profileBlock[1], /isDebuggable\s*=\s*false/, 'Profile must stay non-debuggable for real rendering speed');
+  assert.match(profileBlock[1], /resValue\("string",\s*"app_name_variant",\s*"几何面板 KMP Profile"\)/);
   assert.match(appBuild, /applicationId\s*=\s*"io\.github\.lswlc33\.zeehocoui"/);
   assert.match(appBuild, /resValue\("string",\s*"app_name_variant",\s*"几何面板"\)/);
   const ordinaryDebugGuard = /androidComponents\.finalizeDsl\s*\{\s*dsl\s*->\s*dsl\.sourceSets\.getByName\("debug"\)\.setRoot\("src\/isolated-debug-disabled"\)\s*\}/;
   assert.match(appBuild, ordinaryDebugGuard, 'Debug source isolation must not depend on whether a package suffix exists');
-  assert.doesNotMatch(appBuild.replace(debugBlock[0], ''), /applicationIdSuffix|coui-ui-polish|coui-legacy-probe/);
+  // Only the debug and isolated profile verification builds may carry a test suffix.
+  assert.doesNotMatch(appBuild.replace(debugBlock[0], '').replace(profileBlock[0], ''), /applicationIdSuffix|coui-ui-polish|coui-legacy-probe/);
   assert.match(text(`${main}/res/values/strings.xml`), /<string name="app_name" translatable="false">@string\/app_name_variant<\/string>/);
   assert.match(text(`${main}/AndroidManifest.xml`), /android:authorities="\$\{applicationId\}\.update"/);
   assert.match(appBuild, /variant\.applicationId\.map\s*\{\s*ResValue\(/);
@@ -77,6 +84,7 @@ function checkSources() {
 
 const modes = {
   debug: { suffix: '.test', debug: true, label: '几何面板 KMP Test' },
+  profile: { suffix: '.test', debug: false, label: '几何面板 KMP Profile' },
   ship: { suffix: '' },
   release: { suffix: '' },
   ui: { suffix: '.uiprobe', debug: true, expected: uiClasses, assets: [demoAsset], activities: uiClasses.slice(0, 1) },
@@ -121,6 +129,6 @@ function checkApk(mode, apk) {
 const args = process.argv.slice(2);
 if (args.length === 0) checkSources();
 else {
-  assert.ok(args.length === 3 && args[0] === '--apk', 'Usage: node test/coui-debug-isolation-contract.mjs [--apk <debug|ship|release|ui|ui-test|legacy> <path>]');
+  assert.ok(args.length === 3 && args[0] === '--apk', 'Usage: node test/coui-debug-isolation-contract.mjs [--apk <debug|profile|ship|release|ui|ui-test|legacy> <path>]');
   checkApk(args[1], args[2]);
 }

@@ -7,15 +7,16 @@ internal object AppFeatureUploadJournal {
     const val KEY = "feature.upload-attempts.v1"
     private const val MAX = 4096
 
-    fun decode(snapshot: String?): Set<String> {
-        if (snapshot == null) return emptySet()
-        val root = StrictJson.parse(snapshot, AppSnapshotCodec.MAX_BYTES) as? JsonObject ?: fail("SNAPSHOT_FIELDS")
-        val value = root[KEY] ?: return emptySet()
+    fun decode(snapshot: String?): Set<String> = decodeRoot(snapshot?.let(AppSnapshotCodec::parseRoot))
+
+    private val fingerprintPattern = Regex("[0-9a-f]{64}")
+    fun decodeRoot(root: JsonObject?): Set<String> {
+        val value = root?.get(KEY) ?: return emptySet()
         val rows = value as? JsonArray ?: fail("FEATURE_UPLOAD_JOURNAL")
         if (rows.size > MAX) fail("FEATURE_UPLOAD_JOURNAL")
         return rows.map { element ->
             val primitive = element as? JsonPrimitive ?: fail("FEATURE_UPLOAD_JOURNAL")
-            primitive.takeIf { it.isString && Regex("[0-9a-f]{64}").matches(it.content) }?.content ?: fail("FEATURE_UPLOAD_JOURNAL")
+            primitive.takeIf { it.isString && fingerprintPattern.matches(it.content) }?.content ?: fail("FEATURE_UPLOAD_JOURNAL")
         }.toSet()
     }
 

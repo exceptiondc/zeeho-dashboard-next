@@ -126,6 +126,14 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // Release-like startup diagnostics under the isolated test id and debug signature.
+        // R8 + non-debuggable matches real rendering speed; the official package is untouched.
+        create("profile") {
+            initWith(getByName("ship"))
+            applicationIdSuffix = ".test"
+            isDebuggable = false
+            resValue("string", "app_name_variant", "几何面板 KMP Profile")
+        }
         release {
             if (hasSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true

@@ -29,7 +29,7 @@ assert.match(page, /endActions = \{\s*IconButton\(onClick = copy\)[\s\S]+COUIIco
 assert.match(page, /ClipDescription.EXTRA_IS_SENSITIVE/);
 assert.match(start, /LoadingButton\([\s\S]+onClick = \{ requestStart\(tier\) \}[\s\S]+enabled = controlsEnabled && !autoPending && autoAfterLookup == null[\s\S]+isLoading = startBusy \|\| pendingConsent/);
 assert.match(start, /SegmentButton\([\s\S]+enabled = controlsEnabled/);
-assert.match(start, /if \(startBusy && confirmation == null\) Button\([\s\S]+onClick = \{[\s\S]+cancelStart\(\)[\s\S]+Text\(stringResource\(R.string.cm_cancel\)/);
+assert.match(start, /if \(startBusy\) Button\([\s\S]+onClick = \{[\s\S]+cancelStart\(\)[\s\S]+Text\(stringResource\(R.string.cm_cancel\)/);
 assert.match(page, /val controlsEnabled = !active && !startBusy && !pendingConsent/);
 assert.match(page, /item\(key = "diagnostics"\)[\s\S]*SelectionContainer/);
 assert.match(page, /CastProfile.redact\(it\)/);
@@ -63,8 +63,10 @@ assert.doesNotMatch(cancellation, /pendingConsent = false/); // Old system callb
 const begin = between(page, 'private fun beginCast(', 'private fun copyCredential(');
 assert.match(begin, /val captured = request.owner[\s\S]+startFlow.isCurrent\(request\)[\s\S]+checkStart\(requestPermissions = false\)/);
 assert.match(begin, /"requireConnectedTarget", true[\s\S]+"tier", request.tier[\s\S]+NativeStore.receiptState\(captured\) == 1/);
-assert.match(page, /confirmation\?\.let\(::confirmStart\)/);
-assert.match(page, /onDismissRequest = \{ confirmation\?\.let\(::cancelStart\) \}/);
+assert.match(requestStart, /startFlow\.begin\(it, tier\) \}\?\.let\(::confirmStart\)/);
+assert.doesNotMatch(page, /CouiOverlayDialog\(|cm_cast_confirm/);
+assert.match(requestProjection, /ZeehoCastShell\.screenCaptureIntent\(manager\)/);
+assert.match(automatic, /enabled = controlsEnabled && !wifiReady && !autoPending/);
 assert.match(page, /if \(ready\) \{\s*observedProjection = true\s*continueStart\(\)/);
 assert.match(page, /SystemClock.elapsedRealtime\(\) - deliveredAt > 8_000[\s\S]+cancelStart\(\)/);
 assert.match(page, /override fun onDestroy\(\) \{\s*startFlow.cancel\(\)[\s\S]+consentRequest = null/);

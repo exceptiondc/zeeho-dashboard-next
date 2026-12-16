@@ -83,7 +83,47 @@ private class AndroidDeviceHostPort(val context: Context, val repository: AppRep
     private val sessions = mutableSetOf<AndroidDeviceHostSession>()
     override fun open(identity: AppFeatureIdentity, route: String): DeviceHostSession =
         AndroidDeviceHostSession(this, identity, route).also { sessions.add(it) }
-    fun updateForeground(value: Boolean) { if (foreground == value) return; foreground = value; sessions.toList().forEach { it.foreground(value) } }
+    private var externalLink: ExternalDeviceLink? = null
+    private var discoveryOwner: AndroidDeviceHostSession? = null
+
+    fun external(identity: AppFeatureIdentity): ExternalDeviceLink? {
+        if (!repository.featureIdentityCurrent(identity) || identity.accountId.isBlank() ||
+            identity.ownerAccountId.isBlank() || identity.vin.isBlank()) return null
+        externalLink?.let { previous ->
+            if (previous.identity == identity && previous.current()) return previous
+            previous.close()
+            discoveryOwner = null
+        }
+        val link = ExternalDeviceLink(app, repository, identity, foreground) { retired ->
+            if (externalLink === retired) {
+                externalLink = null
+                discoveryOwner = null
+            }
+        }
+        if (!link.current()) { link.close(); return null }
+        externalLink = link
+        return link
+    }
+
+    override fun homeExternal(identity: AppFeatureIdentity): StateFlow<DeviceExternalSnapshot>? {
+        val now = repository.state.value
+        if (!foreground || now.busy || now.vehicleListRefreshing) return null
+        val link = external(identity) ?: return null
+        link.fromHome()
+        return link.state
+    }
+
+    fun discover(session: AndroidDeviceHostSession, held: ExternalDeviceController) {
+        discoveryOwner = session
+        held.setPageVisible(true)
+    }
+
+    fun updateForeground(value: Boolean) {
+        if (foreground == value) return
+        foreground = value
+        externalLink?.foreground(value)
+        sessions.toList().forEach { it.foreground(value) }
+    }
     private var gpsPermissionOwner: AndroidDeviceHostSession? = null
     fun requestGpsPermission(session: AndroidDeviceHostSession): Boolean {
         if (gpsPermissionOwner != null) return false
@@ -96,8 +136,20 @@ private class AndroidDeviceHostPort(val context: Context, val repository: AppRep
         val owner = gpsPermissionOwner; gpsPermissionOwner = null
         owner?.gpsPermissionResult()
     }
-    fun remove(session: AndroidDeviceHostSession) { sessions.remove(session); if (gpsPermissionOwner === session) gpsPermissionOwner = null }
-    fun close() { sessions.toList().forEach { it.close() }; sessions.clear() }
+    fun remove(session: AndroidDeviceHostSession) {
+        sessions.remove(session)
+        if (gpsPermissionOwner === session) gpsPermissionOwner = null
+        if (discoveryOwner === session) {
+            discoveryOwner = null
+            externalLink?.endDiscovery()
+        }
+    }
+    fun close() {
+        sessions.toList().forEach { it.close() }
+        sessions.clear()
+        externalLink?.close()
+        externalLink = null
+    }
 }
 
 private class AndroidDeviceHostSession(
@@ -126,7 +178,7 @@ private class AndroidDeviceHostSession(
     private var awaitingGpsPermission = false
     private var pendingGpsMode = CouiGaugePowerPolicy.GPS_MODE_OFF
     private var pairing: DevicePairingActor? = null
-    private var external: ExternalDeviceController? = null
+    private var external: ExternalDeviceLink? = null
     private var externalJob: Job? = null
     private var gpsManager: LocationManager? = null
     private var gpsListener: LocationListener? = null
@@ -168,7 +220,9 @@ private class AndroidDeviceHostSession(
             }
         }
         if (otaPage) publishMeterLink()
-        if (route in setOf("external_devices", "gauge") && identityCurrent()) ensureExternal()
+        if (route in setOf("external_devices", "gauge") && identityCurrent()) {
+            host.external(identity)?.let { observeExternal(it) }
+        }
     }
 
     private fun identityCurrent(): Boolean = !closed.get() && identity.accountId.isNotBlank() && identity.ownerAccountId.isNotBlank() && identity.vin.isNotBlank() &&
@@ -270,7 +324,7 @@ private class AndroidDeviceHostSession(
                 bluetooth(true)?.let { return DeviceHostResult(it) }
                 val held = ensureExternal()
                 when (command.action) {
-                    DeviceHostAction.ExternalScan -> { held.setPageVisible(true); held.startScan() }
+                    DeviceHostAction.ExternalScan -> host.discover(this, held)
                     DeviceHostAction.ExternalRetry -> held.retry()
                     else -> {
                         val found = held.state.value.devices.firstOrNull { it.id == p["id"] } ?: throw AppFailure("STALE_RESULT")
@@ -289,8 +343,8 @@ private class AndroidDeviceHostSession(
                 if (p["model"] != expected) throw AppFailure("STALE_RESULT")
                 host.activity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wintsa123.github.io/zeeho-3d-models/firmware/?model=$expected")))
             }
-            DeviceHostAction.ExternalStopScan -> external?.stopScan()
-            DeviceHostAction.ExternalDisconnect -> external?.disconnect()
+            DeviceHostAction.ExternalStopScan -> ensureExternal().stopScan()
+            DeviceHostAction.ExternalDisconnect -> ensureExternal().disconnect()
             DeviceHostAction.ExternalForget -> {
                 val held = ensureExternal()
                 if (p["id"] != held.state.value.remembered?.id) throw AppFailure("STALE_RESULT")
@@ -388,36 +442,24 @@ private class AndroidDeviceHostSession(
         updateGps(); publishGauge()
     }
 
-    private fun ensureExternal(): ExternalDeviceController {
-        external?.let { return it }
-        if (!identityCurrent()) throw AppFailure("STALE_RESULT")
-        val controller = ExternalDeviceController(app, identity.vin) { identityCurrent() }
-        external = controller
+    private fun observeExternal(link: ExternalDeviceLink) {
+        if (external === link) return
+        externalJob?.cancel()
+        external = link
+        // The detail page needs permission and remembered-device state before any user action.
+        if (route == "external_devices") link.transport()
         externalJob = scope.launch {
-            controller.state.collect { value ->
-                if (identityCurrent()) {
-                    val valid = value.telemetryDevice != null && host.foreground
-                    val reading = value.reading.takeIf { valid }
-                    mutable.update { it.copy(external = DeviceExternalSnapshot(
-                        devices = value.devices.map { DeviceExternalDevice(it.id, it.name, DeviceExternalFamily.valueOf(it.family.name), it.rssi) },
-                        remembered = value.remembered?.let { DeviceExternalDevice(it.id, it.name, DeviceExternalFamily.valueOf(it.family.name)) },
-                        connected = value.telemetryDevice != null, scanning = value.scanning,
-                        busy = value.connection in setOf(ExternalConnectionState.CONNECTING, ExternalConnectionState.DISCOVERING, ExternalConnectionState.SUBSCRIBING),
-                        permissionGranted = value.permissionGranted, bluetoothEnabled = value.bluetoothEnabled, locationEnabled = value.locationEnabled,
-                        voltage = reading?.voltage, current = reading?.current, power = reading?.power,
-                        deltaVoltage = reading?.deltaVoltage, temperature = reading?.temperature, chargeState = reading?.chargeState?.name.orEmpty(),
-                        error = value.error?.name.orEmpty(),
-                        telemetryDevice = value.telemetryDevice?.let { DeviceExternalDevice(it.id, it.name, DeviceExternalFamily.valueOf(it.family.name)) },
-                        connection = value.connection.name, vehicleAvailable = value.vehicleAvailable, bluetoothSupported = value.bluetoothSupported,
-                        locationRequired = Build.VERSION.SDK_INT < 31, stale = value.stale,
-                        lastDataAtMs = value.lastDataAtMs, lastDataLabel = if (value.lastDataAtMs > 0) java.text.SimpleDateFormat(
-                            "HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(value.lastDataAtMs)) else "")) }
-                }
+            link.state.collect { snapshot ->
+                if (identityCurrent()) mutable.update { it.copy(external = snapshot) }
             }
         }
-        // Previously remembered device may reconnect; discovery and permissions still require a page click.
-        controller.setForeground(host.foreground)
-        return controller
+    }
+
+    private fun ensureExternal(): ExternalDeviceController {
+        if (!identityCurrent() || route != "external_devices") throw AppFailure("STALE_RESULT")
+        val link = host.external(identity) ?: throw AppFailure("STALE_RESULT")
+        observeExternal(link)
+        return link.transport()
     }
 
     private fun publishGauge() {
@@ -501,7 +543,6 @@ private class AndroidDeviceHostSession(
     fun foreground(value: Boolean) {
         if (closed.get()) return
         mutable.update { it.copy(foreground = value) }
-        external?.setForeground(value)
         if (!value) {
             generation.incrementAndGet(); controller?.close(); controller = null; gauge?.close(); gauge = null
             pairing?.close(); pairing = null; rawGauge = null; stopGps(); meterTask?.cancel()
@@ -515,7 +556,7 @@ private class AndroidDeviceHostSession(
     }
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        generation.incrementAndGet(); controller?.close(); gauge?.close(); pairing?.close(); external?.close(); externalJob?.cancel()
+        generation.incrementAndGet(); controller?.close(); gauge?.close(); pairing?.close(); externalJob?.cancel()
         stopGps(); meterTask?.cancel(); p2p?.close()
         synchronized(sockets) { sockets.toList().forEach { runCatching { it.close() } } }; sockets.clear()
         packageFile?.delete(); packageFile = null; audio?.fill(0); audio = null

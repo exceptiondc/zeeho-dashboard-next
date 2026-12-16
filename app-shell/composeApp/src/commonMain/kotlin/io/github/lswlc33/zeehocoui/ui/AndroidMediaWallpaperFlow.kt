@@ -18,7 +18,7 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.ktor.http.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
@@ -83,30 +83,82 @@ internal fun mediaWallpaperMainUrl(row:JsonObject):String =
         .ifBlank { mediaWallpaperThumbnail(row) }
 internal fun mediaWallpaperSpeedUrl(row:JsonObject):String =
     mediaWallpaperAreas(row).firstOrNull { it.text("type","areaType")=="1" }?.text("url","subjectUrl").orEmpty()
-internal suspend fun AndroidMediaSession.waitWallpaper(spec:JsonObject,stage:String):JsonObject = withTimeout(120_000) {
-    val captured=checkNotNull(identity)
-    while(true) {
-        requireCurrent();host.wallpaper(captured,"poll",spec)
-        val status=host.snapshot.value.wallpaper
-        if(status.text("error").isNotBlank()) return@withTimeout status
-        if(stage=="prepare" && status.text("packageReady")=="true" || stage=="apply" && status.text("status")=="done") return@withTimeout status
-        delay(200)
+internal fun wallpaperTransferError(code: String): StringResource = when (code) {
+    "permission_denied" -> Res.string.media_cwt_error_permission
+    "auto_unavailable" -> Res.string.media_cwt_auto_unavailable
+    "not_connected", "connection_failed", "route_missing", "route_lost" -> Res.string.media_cwt_error_connection
+    "timeout" -> Res.string.media_cwt_error_timeout
+    "result_unknown", "result_locked" -> Res.string.media_cwt_error_unknown
+    "stale_navigation", "stale_session", "invalid_ticket" -> Res.string.media_cwt_error_stale
+    "target_changed" -> Res.string.media_cwt_target_changed
+    "download_failed" -> Res.string.media_cwt_error_download
+    "internet_unavailable" -> Res.string.media_cwt_error_internet
+    "preparation_failed" -> Res.string.media_cwt_error_build
+    else -> Res.string.media_cwt_error_generic
+}
+
+/** A job being accepted only means it was queued. Wait for the same native ticket to finish. */
+internal suspend fun AndroidMediaSession.waitWallpaper(spec: JsonObject, stage: String): JsonObject {
+    val captured = checkNotNull(identity)
+    val ticket = host.snapshot.value.wallpaper.text("ticket")
+    val timeout = if (stage == "connect") 40_000L else 125_000L
+    val result = withTimeoutOrNull(timeout) {
+        while (true) {
+            requireCurrent()
+            if (!host.wallpaper(captured, "poll", spec)) return@withTimeoutOrNull mediaJson("error" to "invalid_ticket")
+            requireCurrent()
+            val status = host.snapshot.value.wallpaper
+            if (ticket.isNotEmpty() && status.text("ticket") != ticket) return@withTimeoutOrNull mediaJson("error" to "invalid_ticket")
+            if (status.text("error").isNotBlank() || status.text("status") in setOf("error", "rejected")) return@withTimeoutOrNull status
+            if (status.text("busy") != "true" && when (stage) {
+                    "prepare" -> status.text("packageReady") == "true"
+                    "connect" -> status.text("status") == "ready" && status.text("connected") == "true"
+                    "apply" -> status.text("status") == "done"
+                    else -> error("Unknown wallpaper stage")
+                }) return@withTimeoutOrNull status
+            delay(200)
+        }
+        @Suppress("UNREACHABLE_CODE") JsonObject(emptyMap())
     }
-    @Suppress("UNREACHABLE_CODE") JsonObject(emptyMap())
+    return result ?: mediaJson("error" to if (stage == "apply") "result_unknown" else "timeout")
 }
 internal suspend fun AndroidMediaSession.prepareWallpaper(spec:JsonObject,main:MediaAsset?=null,speed:MediaAsset?=null):Boolean {
     val captured=checkNotNull(identity);check(host.wallpaper(captured,"prepare",spec,main,speed))
-    return waitWallpaper(spec,"prepare").text("packageReady")=="true"
+    val ready = waitWallpaper(spec, "prepare")
+    return ready.text("packageReady") == "true" && ready.text("error").isBlank()
 }
 internal suspend fun AndroidMediaSession.offerWallpaperSend(title:String,summary:String,spec:JsonObject,wallpaperId:String="",manual:Boolean=false,stillPrepared:()->Boolean={ true }) {
     val captured=checkNotNull(identity)
     offer(title,summary) {
         requireCurrent();check(stillPrepared()) { "WALLPAPER_PREPARATION_STALE" }
         if(spec.text("fileName")=="local-wallpaper.zip") check(host.wallpaper(captured,"confirm-preparation",spec))
+        // A downloaded file says nothing about the Wi-Fi link. The native connect action first
+        // verifies an existing route, then discovers the selected meter if it is not connected.
+        if (!manual) {
+            if (host.snapshot.value.wallpaper.text("autoAvailable") == "false") {
+                feedback(Res.string.media_cwt_auto_unavailable)
+                return@offer false
+            }
+            if (!host.wallpaper(captured, "connect", spec)) {
+                feedback(Res.string.media_cwt_error_connection)
+                return@offer false
+            }
+            val link = waitWallpaper(spec, "connect")
+            if (link.text("error").isNotEmpty() || link.text("connected") != "true" || link.text("status") != "ready") {
+                feedback(wallpaperTransferError(link.text("error")))
+                return@offer false
+            }
+        }
+        requireCurrent()
+        check(stillPrepared()) { "WALLPAPER_PREPARATION_STALE" }
         check(host.wallpaper(captured,"apply",spec,manual=manual))
         val status=waitWallpaper(spec,"apply")
         val verified=status.text("status")=="done" && status.text("error").isBlank()
-        if(!verified || wallpaperId.isBlank()) verified else {
+        if (!verified) {
+            feedback(wallpaperTransferError(status.text("error")))
+            return@offer false
+        }
+        if (wallpaperId.isBlank()) true else {
             // This continuation is covered by the same explicit send confirmation; no native cloud call.
             val use=ticket("wallpaper_use",body=androidMediaWallpaperUseBody(captured.vin,wallpaperId));val used=send(use)
             val record=used.obj().text("jobId","recordId","id").ifBlank { (used.data as? JsonPrimitive)?.content.orEmpty() }
@@ -115,7 +167,8 @@ internal suspend fun AndroidMediaSession.offerWallpaperSend(title:String,summary
                 val back=read("vehicle_home")
                 // 应用后必须回读云端列表：使用中标记只可能来自服务端；云端显式回答“没有自定义壁纸”时不能算成功。
                 val list=read("wallpaper_page",mapOf("pageNum" to "1","pageSize" to "50"))
-                mediaMutationAccepted(reported) && back.ok && androidMediaWallpaperListInUse(list.data) != false
+                mediaMutationAccepted(reported) && back.ok && list.ok && androidMediaWallpaperListInUse(list.data) != false &&
+                    androidMediaWallpaperTargetInUse(list.data, wallpaperId) == true
             }
         }
     }

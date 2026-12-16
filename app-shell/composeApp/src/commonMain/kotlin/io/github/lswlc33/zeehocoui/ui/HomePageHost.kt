@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,6 +20,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.navigation.CouiRoute as AppRoute
+import io.github.lswlc33.zeehocoui.platform.DeviceExternalSnapshot
+import io.github.lswlc33.zeehocoui.platform.LocalDeviceHostPort
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.ui.home.*
 import io.github.suqi8.coui.kmp.basic.*
@@ -37,14 +40,67 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jetbrains.compose.resources.stringResource
+
+/** Debug host only. Time the draw of the actual page, including the skeleton when present. */
+public val LocalStartupTiming = staticCompositionLocalOf<StartupTiming?> { null }
 
 /** Use the selected local range readout only for its captured account, owner, VIN and epochs. */
 internal fun homeRangeKmForHero(readout: BatteryRangeReadout?, identity: AppFeatureIdentity?): Double? {
     if (identity == null || readout == null || readout.identity != identity || !readout.preferences.valid) return null
     return readout.remainingKm?.takeIf { it.isFinite() && it >= 0.0 }
+}
+
+/** Empty, retained or unrelated replies can advance updatedAt without putting data on the dashboard. */
+internal fun AppState.externalHomeReady(identity: AppFeatureIdentity): Boolean {
+    if (!accountsLoaded || busy || vehicleListRefreshing || updatedAt <= 0 || !androidDeviceIdentityAvailable(this, identity)) return false
+    val selected = vehicle ?: return false
+    if (selected.retained || selected.stale || identity.accountId in failedAccountIds || identity.ownerAccountId in failedAccountIds) return false
+    val home = responses["vehicle_home"]?.takeIf { it.live }?.obj()
+    val battery = responses["battery_info"]?.takeIf { it.live }?.obj()
+    if (home == null && battery == null) return false
+    if (!home?.text("onlineStatus", "chargeState", "headLock", "headLockState", "seatLockState", "seatLock",
+            "signalLevel", "signal").isNullOrBlank()) return true
+    if (home?.number("voltage", "bmsVoltage")?.let { it > 0 && it <= 300 } == true ||
+        battery?.number("voltage", "bmsVoltage")?.let { it > 0 && it <= 300 } == true) return true
+    // SOC, mileage and nested-pack voltage reach the hero only through the normalized status.
+    val displayed = status?.takeUnless { it.stale } ?: return false
+    val pack = (battery?.get("batteryInfoList") as? JsonArray)?.firstOrNull() as? JsonObject
+    return (displayed.mileageKm != null && home?.number("totalRideMile", "totalMileage", "mileage") == displayed.mileageKm) ||
+        (displayed.voltage != null && pack?.number("voltage") == displayed.voltage) ||
+        (displayed.soc != null && displayed.soc in listOf(home?.number("bmssoc"), battery?.number("bmssoc", "soc"), pack?.number("soc")))
+}
+
+@Composable
+private fun rememberHomeExternal(
+    repository: AppRepository, state: AppState, identity: AppFeatureIdentity?, active: Boolean, initialTask: UiTask,
+): State<DeviceExternalSnapshot>? {
+    val port = LocalDeviceHostPort.current ?: return null
+    if (identity == null || !androidDeviceIdentityAvailable(state, identity)) return null
+    val vehicle = state.vehicle ?: return null
+    if (vehicle.stale || vehicle.retained || identity.accountId in state.failedAccountIds || identity.ownerAccountId in state.failedAccountIds) return null
+    val ready = active && !initialTask.busy && state.externalHomeReady(identity)
+    val latestReady by rememberUpdatedState(ready)
+    val account = state.account
+    val owner = state.accounts.firstOrNull { it.id == identity.ownerAccountId }
+    val subscription = remember(port, identity, account, owner) { mutableStateOf<StateFlow<DeviceExternalSnapshot>?>(null) }
+    var feed by subscription
+    LaunchedEffect(subscription, ready) {
+        if (!ready || feed != null) return@LaunchedEffect
+        // Frame callbacks run before drawing. Cross a full frame with the real dashboard composed.
+        withFrameNanos { }
+        withFrameNanos { }
+        val current = repository.state.value
+        if (latestReady && !initialTask.busy && repository.featureIdentityCurrent(identity) && current.account == account &&
+            current.accounts.firstOrNull { it.id == identity.ownerAccountId } == owner && current.externalHomeReady(identity)) {
+            feed = port.homeExternal(identity)
+        }
+    }
+    // Collection belongs to this page. BLE belongs to the host so navigation cannot restart it.
+    return key(feed) { feed?.collectAsState() }
 }
 
 /** Shared host wiring; preview values never enter repository state or persistent history. */
@@ -60,11 +116,15 @@ internal fun HomePage(
     bottomBar: @Composable () -> Unit = {},
     onOpen: (AppRoute) -> Unit,
     iosDiagnosticsEnabled: Boolean = false,
+    pageActive: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
     overlays: @Composable () -> Unit = {},
 ) {
     val task = rememberUiTask(replies = state.responses)
+    // Only a confirmed command in flight gates quick controls. Loading/refresh never touch it.
     val controlTask = rememberUiTask()
+    // Preparing a review ticket is local and unsent; a newer control tap supersedes it.
+    val prepareTask = rememberUiTask()
     val selectionTask = rememberUiTask()
     val previewMode = couiPreviewMode(state.accountsLoaded, state.accounts.size)
     val readOnlyPreview = previewMode == CouiPreviewMode.FirstRun
@@ -76,7 +136,7 @@ internal fun HomePage(
     val previewStartedAt = remember(readOnlyPreview) { Clock.System.now().toEpochMilliseconds() }
     val displayUpdatedAt = if (readOnlyPreview) previewStartedAt else state.updatedAt.takeIf { it > 0 }
     val updatedClock = displayUpdatedAt?.let { formatHomeLocalDateTime(it, "HH:mm") }
-    LaunchedEffect(state.accountEpoch, state.vehicleEpoch) { control = null; vehiclePicker = false }
+    LaunchedEffect(state.accountEpoch, state.vehicleEpoch) { prepareTask.cancel(); control = null; vehiclePicker = false }
     val busy = task.busy || state.busy || initialTask.busy
     val currentTicket = (if (readOnlyPreview) null else control ?: pendingControl)?.takeIf { ticket ->
         ticket.accountEpoch == state.accountEpoch && ticket.vehicleEpoch == state.vehicleEpoch &&
@@ -89,6 +149,11 @@ internal fun HomePage(
     val historyHost = LocalHistoryHostPort.current
     val parkingIdentity = state.historyIdentity()
     val homeWindowFocused = LocalWindowInfo.current.isWindowFocused
+    val external = rememberHomeExternal(repository, state, parkingIdentity,
+        active = pageActive && homeWindowFocused && !readOnlyPreview && !busy && !selectionTask.busy,
+        initialTask = initialTask)
+    // Only insert/remove the list item here. Read high-frequency metrics inside the visible card.
+    val showExternal by remember(external) { derivedStateOf { external?.value?.hasHomeTelemetry == true } }
     val currentHomeWindowFocused = rememberUpdatedState(homeWindowFocused)
     val latestHomeState = rememberUpdatedState(state)
     var heroRangeReadout by remember(parkingIdentity) { mutableStateOf<BatteryRangeReadout?>(null) }
@@ -136,8 +201,12 @@ internal fun HomePage(
     val battery = state.responses["battery_info"]?.takeIf { it.ok }?.obj()
     val ride = state.responses["ride_home"]?.takeIf { it.ok }?.obj()
     val rideToday = formatHomeLocalDateTime(Clock.System.now().toEpochMilliseconds(), "yyyy-MM-dd")
-    LaunchedEffect(state.accountEpoch, state.vehicleEpoch, state.updatedAt, rideToday) {
-        if (!readOnlyPreview && state.vehicle != null && state.updatedAt > 0) {
+    // A cached time, then the home and battery responses, may all arrive during one refresh.
+    // Request the chart once the core data is on screen. Silent updates retain the month cache.
+    val rideRefreshAt = state.updatedAt.takeIf { it > 0 && !state.busy && !state.vehicleListRefreshing &&
+        state.vehicle != null && !readOnlyPreview && pageActive && state.status?.stale == false }
+    LaunchedEffect(state.accountEpoch, state.vehicleEpoch, rideRefreshAt, rideToday) {
+        if (rideRefreshAt != null) {
             try { repository.refreshHomeRideMonths(rideToday) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { /* Unavailable months remain missing, never fabricated zeroes. */ }
@@ -162,6 +231,7 @@ internal fun HomePage(
             HomePageIdentity(state.currentAccountId, it.ownerAccountId, it.vin)
         },
         accountEpoch = state.accountEpoch, vehicleEpoch = state.vehicleEpoch,
+        // Only a real command awaiting dispatch/readback sets busy; loading or refresh cannot disable controls.
         busy = controlTask.busy, readOnly = readOnlyPreview, locationVisible = !readOnlyPreview && state.mapVisible,
         onlineStatus = display.onlineStatus, chargeState = display.chargeState,
         headLock = display.headLock, seatLock = display.seatLock, soc = display.soc,
@@ -236,8 +306,12 @@ internal fun HomePage(
         if (readOnlyPreview || controlTask.busy) return
         val capture = vehicleModel
         val identity = capture.identity ?: return
-        controlTask.run {
+        // A newer click replaces an older unsent preparation. No write is sent before the
+        // confirmation dialog, so cancelling preparation cannot leave a vehicle command half-sent.
+        prepareTask.cancel()
+        prepareTask.run {
             val ticket = repository.prepareControlForUser(action)
+            currentCoroutineContext().ensureActive()
             val current = repository.state.value
             if (current.currentAccountId == identity.accountId &&
                 current.selectedVehicleAccountId == identity.vehicleOwnerAccountId && current.selectedVin == identity.vin &&
@@ -284,8 +358,22 @@ internal fun HomePage(
     var topBarTopPx by remember { mutableIntStateOf(0) }
     var topBarActionsMeasured by remember { mutableStateOf(false) }
     val startupUpdate = rememberHomeStartupUpdate(homeWindowFocused)
+    val startup = LocalStartupTiming.current
+    val homeModifier = if (startup == null || !pageActive) modifier else {
+        val actual = !readOnlyPreview && state.accountsLoaded && state.vehicle != null
+        val liveHome = actual && state.responses["vehicle_home"]?.live == true
+        val liveBattery = actual && state.responses["battery_info"]?.live == true
+        val cached = actual && state.status?.stale == true
+        modifier.drawWithContent {
+            drawContent()
+            startup.mark(StartupTiming.Stage.FIRST_DRAW)
+            if (cached) startup.mark(StartupTiming.Stage.CACHE_DRAW)
+            if (liveHome || liveBattery) startup.mark(StartupTiming.Stage.LIVE_DRAW)
+            if (liveHome && liveBattery) startup.mark(StartupTiming.Stage.COMPLETE_DRAW)
+        }
+    }
     HomeSharedPage(
-        title = "", modifier = modifier, topBarStyle = CouiTopBarStyle.Small,
+        title = "", modifier = homeModifier, topBarStyle = CouiTopBarStyle.Small,
         topBarContainer = { topBar -> BoxWithConstraints(Modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
             val origin = coordinates.positionInRoot()
             topBarLeftPx = origin.x.roundToInt()
@@ -404,7 +492,18 @@ internal fun HomePage(
                 parkingIdentity, Modifier.fillMaxSize(), onDoubleTap = openGaugeFromArt,
             ) { fallback -> HomeOriginalVehicleArtwork(
                 fallback.homeArtworkDoubleTap(homeArtGestureIdentity, openGaugeFromArt), contentDescription = dashboard.vehicleName) }
-        }, platform = HomeDashboardPlatformSlots(afterDuo = {
+        }, platform = HomeDashboardPlatformSlots(afterControls = {
+            if (!readOnlyPreview && external != null && showExternal && parkingIdentity != null) item(key = "external_device") {
+                val snapshot = external.value
+                if (snapshot.hasHomeTelemetry) AndroidDeviceExternalTelemetry(snapshot, onClick = {
+                    if (pageActive && currentHomeWindowFocused.value && repository.featureIdentityCurrent(parkingIdentity) &&
+                        external.value.hasHomeTelemetry && external.value.telemetryDevice?.id == snapshot.telemetryDevice?.id) {
+                        haptic(CouiHapticEffect.Switch)
+                        onOpen(AppRoute.ExternalDevices)
+                    }
+                })
+            }
+        }, afterDuo = {
             if (!readOnlyPreview && !vehicleModel.charging && state.vehicle != null) item(key = "last_charge") {
                 HomeRecentChargeCard(repository, state, onOpenHistory = { chargeRecords = true; chargeSheet = true })
             }

@@ -27,7 +27,10 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** 所有状态在主线程串行变更；每轮 GATT/扫描都以对象身份隔离迟到回调。 */
 @SuppressLint("MissingPermission")
-class ExternalDeviceController internal constructor(context: Context, vin: String?, private val ownerCurrent: () -> Boolean) {
+class ExternalDeviceController internal constructor(
+    context: Context, vin: String?, private var reconnectEnabled: Boolean = true,
+    private val ownerCurrent: () -> Boolean,
+) {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -41,6 +44,7 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
     private var closed = false
     private var manuallyDisconnected = false
     private var scanCallback: ScanCallback? = null
+    private var scanTarget: String? = null
     private var scanStartedAt = 0L
     private var nextScanAt = 0L
     private var scanWanted = true
@@ -88,7 +92,7 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
                 } else if (s.connection == ExternalConnectionState.WAITING_DATA && now - waitingSince > 15_000) {
                     fail(ExternalError.DATA_TIMEOUT)
                 }
-                if (gatt == null && !manuallyDisconnected && reconnectAt > 0 && now >= reconnectAt && canConnect()) {
+                if (canReconnect() && reconnectAt > 0 && now >= reconnectAt && canScan()) {
                     state.value.remembered?.let { beginConnection(it, retrying = true) }
                 }
                 if (scanCallback != null && now - scanStartedAt >= ExternalScanPolicy.WINDOW_MS) {
@@ -101,10 +105,19 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
         }
     }
 
+    /** Only the home data/display barrier opens this gate. Never undo an explicit disconnect. */
+    internal fun enableRememberedReconnect() {
+        if (!current() || reconnectEnabled) return
+        reconnectEnabled = true
+        refreshEnvironment()
+        if (canReconnect() && canScan()) state.value.remembered?.let { beginConnection(it, retrying = true) }
+    }
+
     fun setForeground(value: Boolean) {
         if (!current() || foreground == value) return
         foreground = value
         if (!value) {
+            reconnectAt = 0; pageScanRequested = false
             stopScanner()
             records.clear(); publishDevices()
             closeGatt()
@@ -112,16 +125,17 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
                 activeDevice = null, reading = ExternalReading(), lastDataAtMs = 0, stale = false)
         } else {
             refreshEnvironment()
-            if (!manuallyDisconnected && canConnect()) state.value.remembered?.let { beginConnection(it, retrying = true) }
-            if (pageVisible && scanWanted && canScan()) startScanner()
+            if (canReconnect() && canScan()) state.value.remembered?.let { beginConnection(it, retrying = true) }
         }
     }
 
     fun setPageVisible(value: Boolean) {
         if (!current()) return
         pageVisible = value
-        if (!value) stopScanner()
-        else { scanWanted = true; pageScanRequested = true; refreshEnvironment(); if (foreground && canScan() && !handshaking()) startScanner() }
+        if (!value) {
+            pageScanRequested = false
+            if (scanTarget == null) stopScanner()
+        } else startScan()
     }
 
     fun refreshEnvironment() {
@@ -148,11 +162,12 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
                     activeDevice = null, reading = ExternalReading(), lastDataAtMs = 0, stale = false)
             }
         }
-        if (foreground && !manuallyDisconnected && gatt == null && state.value.remembered != null && canConnect() && reconnectAt == 0L) reconnectAt = SystemClock.elapsedRealtime() + 500
+        if (canReconnect() && canScan() && reconnectAt == 0L) reconnectAt = SystemClock.elapsedRealtime() + 500
     }
 
     fun startScan() {
         if (!current()) return
+        if (scanTarget != null) stopScanner()
         scanWanted = true; pageScanRequested = true
         refreshEnvironment()
         when {
@@ -176,7 +191,7 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
         try { store.save(remembered, code.takeIf { family == ExternalFamily.LANBAO }) }
         catch (_: Exception) { setError(ExternalError.STORAGE_FAILED); return }
         this.secret = code.takeIf { family == ExternalFamily.LANBAO }
-        manuallyDisconnected = false; scanWanted = true; failures = 0; profileIndex = 0
+        reconnectEnabled = true; manuallyDisconnected = false; scanWanted = true; failures = 0; profileIndex = 0
         closeGatt()
         mutableState.value = state.value.copy(remembered = remembered, error = null)
         refreshEnvironment()
@@ -185,8 +200,8 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
 
     fun disconnect() {
         if (!current()) return
-        manuallyDisconnected = true; reconnectAt = 0
-        closeGatt()
+        manuallyDisconnected = true; reconnectAt = 0; pageScanRequested = false
+        stopScanner(); closeGatt()
         mutableState.value = state.value.copy(connection = ExternalConnectionState.DISCONNECTED, activeDevice = null,
             reading = ExternalReading(), lastDataAtMs = 0, stale = false, error = null)
     }
@@ -199,7 +214,7 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
     }
     fun retry() {
         if (!current()) return
-        manuallyDisconnected = false; scanWanted = true; failures = 0; profileIndex = 0
+        reconnectEnabled = true; manuallyDisconnected = false; scanWanted = true; failures = 0; profileIndex = 0
         refreshEnvironment()
         if (foreground && canConnect()) state.value.remembered?.let { beginConnection(it, retrying = true) }
     }
@@ -220,8 +235,9 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
     }
     private fun canConnect() = current() && state.value.vehicleAvailable && foreground && state.value.permissionGranted && state.value.bluetoothEnabled
     private fun canScan() = canConnect() && state.value.locationEnabled
-    private fun wantsScanner() = scanWanted && (pageVisible && pageScanRequested ||
-        (!manuallyDisconnected && gatt == null && state.value.remembered != null))
+    private fun canReconnect() = reconnectEnabled && scanWanted && !manuallyDisconnected && gatt == null &&
+        state.value.remembered?.family?.supportsConnection == true
+    private fun wantsScanner() = (pageVisible && pageScanRequested && scanWanted) || canReconnect()
     private fun handshaking() = gatt != null && state.value.connection in listOf(ExternalConnectionState.CONNECTING,
         ExternalConnectionState.DISCOVERING, ExternalConnectionState.SUBSCRIBING, ExternalConnectionState.RECONNECTING)
     private fun setError(error: ExternalError) { mutableState.value = state.value.copy(error = error) }
@@ -233,6 +249,8 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
     }
     private fun startScanner() {
         if (!current() || scanCallback != null || !foreground || !wantsScanner() || !canScan() || handshaking() || SystemClock.elapsedRealtime() < nextScanAt) return
+        // Only explicit discovery on the devices page can scan beyond the saved address.
+        val target = if (pageVisible && pageScanRequested) null else state.value.remembered?.id ?: return
         val scanner = runCatching { adapter?.bluetoothLeScanner }.getOrNull() ?: return
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) { main.post { acceptScan(this, result) } }
@@ -242,20 +260,22 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
             } }
         }
         records.clear(); publishDevices()
-        scanCallback = callback
+        scanCallback = callback; scanTarget = target
         try {
-            scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), callback)
+            val filters = target?.let { listOf(ScanFilter.Builder().setDeviceAddress(it).build()) }
+            scanner.startScan(filters, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), callback)
             scanStartedAt = SystemClock.elapsedRealtime()
             mutableState.value = state.value.copy(scanning = true, error = state.value.error?.takeUnless { it == ExternalError.SCAN_FAILED || it == ExternalError.LOCATION_OFF })
-        } catch (_: SecurityException) { scanCallback = null; setError(ExternalError.PERMISSION) }
-        catch (_: Exception) { scanCallback = null; nextScanAt = SystemClock.elapsedRealtime() + 30_000; setError(ExternalError.SCAN_FAILED) }
+        } catch (_: SecurityException) { scanCallback = null; scanTarget = null; setError(ExternalError.PERMISSION) }
+        catch (_: Exception) { scanCallback = null; scanTarget = null; nextScanAt = SystemClock.elapsedRealtime() + 30_000; setError(ExternalError.SCAN_FAILED) }
     }
     private fun acceptScan(callback: ScanCallback, result: ScanResult) {
         if (!current() || scanCallback !== callback || !foreground || !wantsScanner() || !state.value.permissionGranted) return
         try {
+            val id = result.device.address
+            if (scanTarget != null && (id != scanTarget || id != state.value.remembered?.id)) return
             val record = result.scanRecord
             val name = externalScanName(record?.deviceName, result.device.name) ?: return
-            val id = result.device.address
             val old = records[id]
             val services = record?.serviceUuids?.map { it.uuid.toString().uppercase() }.orEmpty().ifEmpty { old?.serviceUuids.orEmpty() }
             val manufacturers = record?.manufacturerSpecificData?.let { data -> (0 until data.size()).map { data.keyAt(it) } }.orEmpty().ifEmpty { old?.manufacturerIds.orEmpty() }
@@ -269,7 +289,7 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
     }
     private fun stopScanner() {
         val callback = scanCallback ?: return
-        scanCallback = null
+        scanCallback = null; scanTarget = null
         runCatching { adapter?.bluetoothLeScanner?.stopScan(callback) }
         nextScanAt = maxOf(nextScanAt, scanStartedAt + ExternalScanPolicy.COOLDOWN_MS)
         mutableState.value = state.value.copy(scanning = false)
@@ -284,7 +304,7 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
             if (canScan()) startScanner()
             return
         }
-        closeGatt(); stopScanner(); reconnectAt = 0
+        closeGatt(); stopScanner(); reconnectAt = 0; pageScanRequested = false
         val token = generation
         val loadedSecret = try { if (device.family == ExternalFamily.LANBAO) secret ?: store.secret(device.id) else null }
             catch (_: Exception) { manuallyDisconnected = true; setError(ExternalError.STORAGE_FAILED); return }
@@ -504,7 +524,7 @@ class ExternalDeviceController internal constructor(context: Context, vin: Strin
         closeGatt()
         failures++
         val delayMs = listOf(2_000L, 5_000L, 10_000L, 30_000L)[(failures - 1).coerceIn(0, 3)]
-        reconnectAt = if (foreground && !manuallyDisconnected && state.value.remembered != null) SystemClock.elapsedRealtime() + delayMs else 0
+        reconnectAt = if (foreground && canReconnect()) SystemClock.elapsedRealtime() + delayMs else 0
         mutableState.value = state.value.copy(connection = if (reconnectAt > 0) ExternalConnectionState.RECONNECTING else ExternalConnectionState.DISCONNECTED,
             reading = ExternalReading(), lastDataAtMs = 0, error = error, stale = error == ExternalError.DATA_TIMEOUT)
     }

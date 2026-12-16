@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.media.projection.MediaProjectionConfig;
+import android.media.projection.MediaProjectionManager;
 import android.webkit.WebView;
 
 import java.util.ArrayList;
@@ -73,8 +75,17 @@ public final class ZeehoCastShell {
                 : "http".equalsIgnoreCase(uri.getScheme()) ? 80 : -1;
     }
 
+    /** Mirroring needs the whole display even after the user switches to a navigation app. */
+    public static Intent screenCaptureIntent(MediaProjectionManager manager) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            return manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay());
+        }
+        return manager.createScreenCaptureIntent();
+    }
+
     /** 投屏目标 SSID 要求精确位置；Android 12+ 必须同时申请粗略位置。通知可拒绝。 */
     public static String[] castPermissions() {
+        // Notification visibility is independent of Wi-Fi and screen consent.
         List<String> permissions = new ArrayList<String>();
         permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);
         if (Build.VERSION.SDK_INT >= 31) permissions.add(Manifest.permission.ACCESS_COARSE_LOCATION);

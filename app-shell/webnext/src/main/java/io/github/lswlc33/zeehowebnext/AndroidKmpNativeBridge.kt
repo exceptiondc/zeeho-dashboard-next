@@ -8,7 +8,6 @@ import io.github.lswlc33.zeehocoui.data.AndroidVerifiedStorageBridge
 import io.github.lswlc33.zeehocoui.data.AndroidRetainedStorageBridge
 import io.github.lswlc33.zeehocoui.data.AppFailure
 import io.github.lswlc33.zeehocoui.data.AppRepository
-import io.github.lswlc33.zeehocoui.data.AppSnapshotCodec
 import io.github.lswlc33.zeehocoui.data.AppState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -93,7 +92,8 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
     ): String = safe(NativeBridgeDiagnosticStage.PREPARE_FAILED) {
         synchronized(lock) {
             transactionId(transactionId)
-            val nextState = AppSnapshotCodec.decode(nextSnapshot)
+            val requested = AndroidLegacySnapshotCodec.inspect(nextSnapshot)
+            val nextState = requested.state
             check((verifiedAccountIds + revokedAccountIds).all { id -> nextState.accounts.any { it.id == id } }) { "NATIVE_VERIFIED_ACCOUNT" }
             check(verifiedAccountIds.intersect(revokedAccountIds).isEmpty()) { "NATIVE_VERIFIED_ACCOUNT" }
             val existing = readJournal()
@@ -116,8 +116,11 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
             val accounts = nextState.accounts.map { CouiAccount(it.id, it.token, it.userid, it.name, it.confirmedName) }
             check(accounts.none { account -> previous.accounts.any { it.id == account.id && it.userid != account.userid } }) { "NATIVE_ACCOUNT_NAMESPACE" }
             val removed = previous.accounts.filter { old -> accounts.none { it.id == old.id && it.userid == old.userid } }
-            baseline.put("removed", JSONArray(removed.map { it.id }))
-            writeAtomic(journal, baseline.toString(), MAX_JOURNAL_BYTES)
+            // The initial before-image already records an empty removal set.
+            if (removed.isNotEmpty()) {
+                baseline.put("removed", JSONArray(removed.map { it.id }))
+                writeAtomic(journal, baseline.toString(), MAX_JOURNAL_BYTES)
+            }
             removed.forEach { CouiAccountRetention.beginRemoval(app, it.id) }
             val retired = previous.retired.toMutableList()
             if (removed.isNotEmpty()) NativeStore.retentionLocked(app) {
@@ -131,11 +134,8 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
                 }
             }
             baseline.put("authNext", AndroidKmpNativeAuth.prepare(app, accounts, verifiedAccountIds, revokedAccountIds))
-            val root = JSONObject(nextSnapshot)
-            // org.json reads only native-owned metadata; keep requested snapshot fields lossless below.
-            val incomingRetired = root.optJSONArray("retired")?.let { rows ->
-                (0 until rows.length()).map { CouiAccountRetention.decodeRetired(rows.getJSONObject(it)) }
-            }.orEmpty()
+            // Keep the history tree out of org.json. Only the native-owned metadata needs conversion.
+            val incomingRetired = requested.metadataRows("retired").map(CouiAccountRetention::decodeRetired)
             val retiredJson = JSONArray((retired + incomingRetired).distinctBy { it.archiveId }.map(CouiAccountRetention::retiredJson)).toString()
             val proofs = previous.proofs.filter { proof -> proof.id !in verifiedAccountIds && proof.id !in revokedAccountIds &&
                 accounts.any { CouiAccountRetention.matches(proof, it) } }.toMutableList()
@@ -147,9 +147,9 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
             }
             val proofsJson = JSONArray(proofs.map(CouiAccountRetention::proofJson)).toString()
             val final = AndroidLegacySnapshotCodec.enrichPreparedSnapshot(nextSnapshot, retiredJson, proofsJson)
-            check(AppSnapshotCodec.decode(final) == nextState) { "NATIVE_PROJECTION_CHANGED" }
-            AndroidLegacySnapshotCodec.snapshot(final)
-            snapshot(final) // Cross-check credential-bound retention metadata before shared commit.
+            val checked = AndroidLegacySnapshotCodec.inspect(final)
+            check(checked.state == nextState) { "NATIVE_PROJECTION_CHANGED" }
+            snapshot(checked) // Cross-check credential-bound retention metadata before shared commit.
             baseline.put("final", final).put("phase", "prepared")
             writeAtomic(journal, baseline.toString(), MAX_JOURNAL_BYTES)
             final
@@ -175,20 +175,37 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
                 error("NATIVE_TRANSACTION_MISMATCH")
             }
             val removed = saved.getJSONArray("removed")
+            // The shared store's durable canonical text is what a future cold start will read.
+            val committedDigest = digest(nextSnapshot)
             if (saved.optString("phase") == "committed") {
                 syncLocked(nextSnapshot, saved.getJSONArray("authNext"))
                 for (i in 0 until removed.length()) CouiAccountRetention.endRemoval(app, removed.getString(i))
+                if (saved.optString("committedDigest") != committedDigest) {
+                    saved.put("committedDigest", committedDigest)
+                    writeAtomic(journal, saved.toString(), MAX_JOURNAL_BYTES)
+                }
                 return@synchronized
             }
             for (i in 0 until removed.length()) CouiAccountRetention.beginRemoval(app, removed.getString(i))
             syncLocked(nextSnapshot, saved.getJSONArray("authNext"))
             // Revocation happens after canonical publication, so stale routes cannot authorize a request.
             for (i in 0 until removed.length()) NativeStore.revokeRemovedAccount(app, removed.getString(i))
-            projectSession(snapshot(nextSnapshot))
-            saved.put("phase", "committed")
+            // syncLocked already projected and checked this exact session unless revocation changed it.
+            if (removed.length() > 0) projectSession(snapshot(nextSnapshot))
+            saved.put("phase", "committed").put("committedDigest", committedDigest)
             writeAtomic(journal, saved.toString(), MAX_JOURNAL_BYTES)
             for (i in 0 until removed.length()) CouiAccountRetention.endRemoval(app, removed.getString(i))
         }
+    }
+
+    override fun isReconciled(snapshot: String): Boolean = synchronized(lock) {
+        val saved = try { readJournal() } catch (_: Exception) { null } ?: return@synchronized false
+        if (saved.optString("phase") != "committed" || saved.isNull("final")) return@synchronized false
+        val committed = saved.optString("committedDigest", "")
+        if (committed.isNotEmpty()) return@synchronized committed == digest(snapshot)
+        // Journals from builds before the digest existed still hold the full prepared snapshot.
+        try { nativeSnapshotJsonEquals(saved.getString("final"), snapshot) }
+        catch (_: Exception) { false }
     }
 
     override fun rollback(transactionId: String, previousSnapshot: String?) = safe(NativeBridgeDiagnosticStage.ROLLBACK_FAILED) {
@@ -218,14 +235,22 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
 
     /** State observer only refreshes an already-durable, identity-matching native projection. */
     fun bind(repository: AppRepository, scope: CoroutineScope): Job = scope.launch(Dispatchers.IO) {
+        var projected: AppState? = null
         repository.state.collect { state ->
-            if (!state.accountsLoaded) return@collect
+            if (!state.accountsLoaded) { projected = null; return@collect }
+            // Do not reload the account file and commit preferences for every transient card or
+            // progress emission. Keep no replies/history, and retry after a failed projection.
+            val identity = AppState(accounts = state.accounts, currentAccountId = state.currentAccountId,
+                selectedVin = state.selectedVin, selectedVehicleAccountId = state.selectedVehicleAccountId,
+                vehicles = state.vehicles, accountEpoch = state.accountEpoch, vehicleEpoch = state.vehicleEpoch)
+            if (identity == projected) return@collect
             try {
                 synchronized(lock) {
                     val durable = storage.load()
                     if (!sameIdentity(state, durable)) return@synchronized
                     // failedAccountIds also includes timeouts; those must not revoke verified routes.
                     projectSession(durable)
+                    projected = identity
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Durable store transactions surface failures and retry; never invent success. */ }
@@ -234,7 +259,11 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
 
     private fun syncLocked(text: String, rejected: JSONArray? = null) {
         val next = snapshot(text)
-        if (rejected != null) AndroidKmpNativeAuth.write(app, rejected)
+        if (rejected != null) {
+            val desired = JSONObject().put("v", 1).put("accounts", rejected).toString()
+            val current = try { AndroidKmpNativeAuth.raw(app) } catch (_: Exception) { null }
+            if (current != desired) AndroidKmpNativeAuth.write(app, rejected)
+        }
         storage.save(next)
         check(storage.load().hasSameContentAs(next)) { "NATIVE_CANONICAL_READBACK" }
         projectPool(next)
@@ -275,9 +304,11 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
         }
         root.put("v", 1).put("active", next.activeId).put("accounts", rows)
         val value = root.toString()
-        check(PanelStore.put(app, AccountPool.KEY, value)) { "NATIVE_POOL_COMMIT" }
-        val read = PanelStore.readState(app, AccountPool.KEY)
-        check(read.available && read.value == value) { "NATIVE_POOL_READBACK" }
+        if (before.value != value) {
+            check(PanelStore.put(app, AccountPool.KEY, value)) { "NATIVE_POOL_COMMIT" }
+            val read = PanelStore.readState(app, AccountPool.KEY)
+            check(read.available && read.value == value) { "NATIVE_POOL_READBACK" }
+        }
     }
 
     private fun projectSession(saved: CouiAccountStorage.Snapshot) {
@@ -308,15 +339,18 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
             accepted.vehicleUid == doc.getString("vehicleUid")) { "NATIVE_SESSION_READBACK" }
     }
 
-    private fun snapshot(text: String): CouiAccountStorage.Snapshot {
-        AndroidLegacySnapshotCodec.snapshot(text)
-        val state = AppSnapshotCodec.decode(text)
-        val root = JSONObject(text)
+    private fun AndroidLegacySnapshotCodec.CheckedSnapshot.metadataRows(key: String): List<JSONObject> {
+        val rows = root[key] ?: return emptyList()
+        return (rows as kotlinx.serialization.json.JsonArray).map { JSONObject(it.toString()) }
+    }
+
+    private fun snapshot(text: String) = snapshot(AndroidLegacySnapshotCodec.inspect(text))
+
+    private fun snapshot(checked: AndroidLegacySnapshotCodec.CheckedSnapshot): CouiAccountStorage.Snapshot {
+        val state = checked.state
         val accounts = state.accounts.map { CouiAccount(it.id, it.token, it.userid, it.name, it.confirmedName) }
-        val retiredRows = root.optJSONArray("retired") ?: JSONArray()
-        val proofRows = root.optJSONArray("proofs") ?: JSONArray()
-        val retired = (0 until retiredRows.length()).map { CouiAccountRetention.decodeRetired(retiredRows.getJSONObject(it)) }
-        val proofs = (0 until proofRows.length()).map { CouiAccountRetention.decodeProof(proofRows.getJSONObject(it)) }
+        val retired = checked.metadataRows("retired").map(CouiAccountRetention::decodeRetired)
+        val proofs = checked.metadataRows("proofs").map(CouiAccountRetention::decodeProof)
         check(proofs.all { proof -> accounts.any { CouiAccountRetention.matches(proof, it) } }) { "NATIVE_RETENTION_PROOF" }
         check(retired.all { row -> accounts.none { it.id == row.id && CouiAccountRetention.uidDigest(it.userid) != row.uidDigest } }) { "NATIVE_RETENTION_RECORD" }
         return CouiAccountStorage.Snapshot(accounts, state.currentAccountId, state.selectedVin, state.selectedVehicleAccountId,
