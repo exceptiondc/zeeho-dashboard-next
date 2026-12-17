@@ -34,7 +34,7 @@ final class NativeCarPlayDelegate: NSObject, IosCarPlayDelegate {
     }
 
     @discardableResult
-    func action(_ action: String) -> Bool {
+    func action(action: String) -> Bool {
         controller.action(action)
     }
 }
