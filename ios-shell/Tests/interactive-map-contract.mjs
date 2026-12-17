@@ -45,7 +45,7 @@ for (const symbol of ['"start", "flag.fill"', '"end", "flag.checkered"', '"playh
 assert.match(host, /mapView\.showsPointsOfInterest = true/, 'Nearby map points remain visible');
 assert.match(update, /mapView\.showsUserLocation = request\.mode == HistoryMapMode\.Me \|\| request\.mode == HistoryMapMode\.Both/);
 assert.match(holder, /point\.latitude in -90\.0\.\.90\.0[\s\S]*point\.longitude in -180\.0\.\.180\.0/, 'Reject out-of-range track annotations');
-assert.match(delegate, /frame = CGRectMake\(0\.0, 0\.0, 24\.0, 24\.0\)/, 'Custom marker view stays small');
+assert.match(delegate, /view\.setFrame\(CGRectMake\(0\.0, 0\.0, 24\.0, 24\.0\)\)/, 'Custom marker view keeps the original frame size (MKAnnotationView has setFrame, not a Kotlin frame property)');
 assert.match(holder, /val carWgs = if \(lat != null && lon != null\) gcj02ToWgs84\(lat, lon\)/);
 assert.match(holder, /lastUserCoord = wgsLat to wgsLon/, 'CoreLocation remains WGS-84 for MapKit');
 assert.match(holder, /onResult = \{ wgsLat, wgsLon ->[\s\S]*?val \(gcjLat, gcjLon\) = wgs84ToGcj02\(wgsLat, wgsLon\)/, 'Only the shared location payload converts CoreLocation back to GCJ-02');

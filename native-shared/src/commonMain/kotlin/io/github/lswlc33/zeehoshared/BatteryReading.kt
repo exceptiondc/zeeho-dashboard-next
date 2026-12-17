@@ -62,7 +62,7 @@ internal object BatteryReading {
     }
 }
 
-internal data class BatteryRecord(
+data class BatteryRecord(
     val t: Long, val v: Double, val a: Double, val w: Double, val soc: Int,
     val temp: Int = -128, val state: Int = -1, val powered: Int = -1,
     val odo: Int = -1, val chargedMin: Int = -1

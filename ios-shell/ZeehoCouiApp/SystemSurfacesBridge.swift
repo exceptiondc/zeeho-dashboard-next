@@ -26,7 +26,7 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
                 "settings": ["showName": true, "showTime": true, "darkMode": -1, "stats": [],
                              "mediumStats": [], "statsHidden": false,
                              "chargingStats": [], "mediumChargingStats": []],
-                "liveVehicle": false, "liveCharging": false, "liveActivityKind": NSNull(),
+                "liveVehicle": true, "liveCharging": true, "liveActivityKind": NSNull(),
             ]
         }
         base["keepAliveMode"] = IosLocationKeepAliveManager.shared.mode.rawValue
@@ -338,6 +338,7 @@ fileprivate final class IosLocationKeepAliveManager: NSObject, CLLocationManager
     static let shared = IosLocationKeepAliveManager()
 
     private let modeKey = "zeehocoui.ios.keepalive.mode.v1"
+    private let pendingKey = "zeehocoui.ios.keepalive.pending.v1"
     private let lock = NSRecursiveLock()
     private var manager: CLLocationManager?
     private var refreshTimer: DispatchSourceTimer?
@@ -355,6 +356,9 @@ fileprivate final class IosLocationKeepAliveManager: NSObject, CLLocationManager
         let saved = UserDefaults.standard.string(forKey: modeKey) ?? IosKeepAliveMode.off.rawValue
         currentMode = IosKeepAliveMode(rawValue: saved) ?? .off
         super.init()
+        lock.lock()
+        restorePendingLocked()
+        lock.unlock()
     }
 
     var mode: IosKeepAliveMode {
@@ -400,6 +404,7 @@ fileprivate final class IosLocationKeepAliveManager: NSObject, CLLocationManager
         if newMode == .off {
             permissionUpgradeRequested = false
             pendingRefreshTicks.removeAll(keepingCapacity: true)
+            persistPendingLocked()
             runtimeStatusValue = "off"
             runtimeErrorValue = ""
         }
@@ -426,6 +431,26 @@ fileprivate final class IosLocationKeepAliveManager: NSObject, CLLocationManager
         }
     }
 
+    private func persistPendingLocked() {
+        let rows: [[String: Any]] = pendingRefreshTicks.map { tick in
+            ["id": tick.id, "ownerID": tick.ownerID, "epoch": tick.epoch,
+             "createdAt": tick.createdAt, "expiresAt": tick.expiresAt]
+        }
+        UserDefaults.standard.set(rows, forKey: pendingKey)
+    }
+
+    private func restorePendingLocked() {
+        let rows = UserDefaults.standard.array(forKey: pendingKey) as? [[String: Any]] ?? []
+        pendingRefreshTicks = rows.compactMap { row in
+            guard let id = row["id"] as? String, let ownerID = row["ownerID"] as? String,
+                  let epoch = row["epoch"] as? String,
+                  let createdAt = (row["createdAt"] as? NSNumber)?.int64Value,
+                  let expiresAt = (row["expiresAt"] as? NSNumber)?.int64Value else { return nil }
+            return IosKeepAliveTick(id: id, ownerID: ownerID, epoch: epoch, createdAt: createdAt, expiresAt: expiresAt)
+        }
+        pendingRefreshTicks = Array(pendingRefreshTicks.suffix(maxPendingRefreshTicks))
+    }
+
     private func enqueueRefreshTick() {
         lock.lock()
         let eligible = activeFlag
@@ -446,6 +471,7 @@ fileprivate final class IosLocationKeepAliveManager: NSObject, CLLocationManager
             pendingRefreshTicks.removeFirst()
         }
         pendingRefreshTicks.append(tick)
+        persistPendingLocked()
     }
 
     fileprivate func consumePendingRefreshTick() -> IosKeepAliveTick? {
@@ -454,8 +480,13 @@ fileprivate final class IosLocationKeepAliveManager: NSObject, CLLocationManager
         while let first = pendingRefreshTicks.first, first.expiresAt <= now {
             pendingRefreshTicks.removeFirst()
         }
-        guard !pendingRefreshTicks.isEmpty else { return nil }
-        return pendingRefreshTicks.removeFirst()
+        guard !pendingRefreshTicks.isEmpty else {
+            persistPendingLocked()
+            return nil
+        }
+        let tick = pendingRefreshTicks.removeFirst()
+        persistPendingLocked()
+        return tick
     }
 
     private func ensureManagerOnMain() -> CLLocationManager {
@@ -558,6 +589,7 @@ fileprivate final class IosLocationKeepAliveManager: NSObject, CLLocationManager
         lock.lock()
         activeFlag = false
         pendingRefreshTicks.removeAll(keepingCapacity: true)
+        persistPendingLocked()
         refreshTimer?.cancel()
         refreshTimer = nil
         refreshIntervalSeconds = nil

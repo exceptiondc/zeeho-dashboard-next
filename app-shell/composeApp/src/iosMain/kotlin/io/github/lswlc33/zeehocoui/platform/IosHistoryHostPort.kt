@@ -18,6 +18,10 @@ import androidx.compose.ui.viewinterop.UIKitView
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.ui.*
 import io.github.lswlc33.zeehoshared.BatteryAnalysis
+import io.github.lswlc33.zeehoshared.BatteryHistory
+import io.github.lswlc33.zeehoshared.BatteryRecord
+import io.github.lswlc33.zeehoshared.SharedChargeLog
+import io.github.lswlc33.zeehoshared.batteryNumber
 import kotlinx.cinterop.*
 import kotlinx.serialization.json.*
 import platform.CoreLocation.*
@@ -43,254 +47,429 @@ public class IosHistoryHostPort(
 ) : HistoryHostPort {
     private val defaults = NSUserDefaults.standardUserDefaults
     private val json = Json { ignoreUnknownKeys = true }
+    private val chargeLog = SharedChargeLog()
 
-    private fun normVin(vin: String): String = vin.trim().uppercase()
-    private fun samplesKey(vin: String): String = "zeehocoui.ios.samples.v1." + normVin(vin)
-    private fun specKey(vin: String): String = "zeehocoui.ios.battery_spec.v1." + normVin(vin)
-    private fun rangeKey(vin: String): String = "zeehocoui.ios.range_pref.v1." + normVin(vin)
-
-    private data class IosSampleRow(
-        val timeMs: Long,
-        val soc: Double?,
-        val charging: Boolean?,
-        val voltage: Double?,
-        val currentA: Double?,
-        val temperatureC: Double?,
-    )
-
-    /** Record a fresh vehicle observation into the local iOS ledger (called on foreground & background refreshes). */
-    public fun recordObservation(state: AppState) {
-        val vehicle = state.vehicle ?: return
-        val status = state.status ?: return
-        val vin = normVin(vehicle.vin)
-        if (vin.isEmpty() || status.observedAt < 946_684_800_000L) return
-        val bat = state.responses["battery_info"]?.takeIf { it.ok }?.obj()
-        val cell = (bat?.get("batteryInfoList") as? JsonArray)?.firstOrNull() as? JsonObject ?: bat
-        val home = state.responses["vehicle_home"]?.takeIf { it.ok }?.obj()
-        val charging = parseCharging(cell) ?: parseCharging(home)
-        val currentA = (cell?.get("current") as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
-        val existing = loadSamples(vin).toMutableList()
-        val last = existing.lastOrNull()
-        if (last != null && abs(status.observedAt - last.timeMs) < 25_000L &&
-            last.soc == status.soc && last.charging == charging &&
-            last.voltage == status.voltage && last.currentA == currentA
-        ) return
-        existing.add(
-            IosSampleRow(
-                timeMs = status.observedAt,
-                soc = status.soc,
-                charging = charging,
-                voltage = status.voltage,
-                currentA = currentA,
-                temperatureC = status.temperatureC,
-            )
-        )
-        val trimmed = if (existing.size > 720) existing.takeLast(720) else existing
-        saveSamples(vin, trimmed)
+    /** One local ledger per verified account, vehicle membership owner and VIN. Legacy VIN-only rows never migrate. */
+    private data class IosLedgerScope(val accountId: String, val ownerAccountId: String, val vin: String) {
+        val key: String = JsonArray(listOf(JsonPrimitive(accountId), JsonPrimitive(ownerAccountId), JsonPrimitive(vin))).toString()
     }
 
-    private fun parseCharging(obj: JsonObject?): Boolean? {
+    /** Only values confirmed in the current repository state are recorded; the model never supplies them. */
+    private data class IosObservation(
+        val timeMs: Long, val soc: Int?, val voltage: Double?, val currentA: Double?, val temperatureC: Int?,
+        val charging: Int, val powered: Int, val odo: Int,
+    )
+
+    private data class IosTelemetry(
+        val timeMs: Long, val soc: Double?, val voltage: Double?, val temperatureC: Double?,
+    )
+
+    private fun normVin(vin: String): String = vin.trim().uppercase()
+    private fun nowMillis(): Long = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
+    private fun ledgerKey(scope: IosLedgerScope): String = "zeehocoui.ios.ledger.v2." + scope.key
+    private fun specKey(scope: IosLedgerScope): String = "zeehocoui.ios.battery_spec.v2." + scope.key
+    private fun legacySpecKey(vin: String): String = "zeehocoui.ios.battery_spec.v1." + normVin(vin)
+    private fun rangeKey(scope: IosLedgerScope): String = "zeehocoui.ios.range_pref.v2." + scope.key
+    private fun legacyRangeKey(vin: String): String = "zeehocoui.ios.range_pref.v1." + normVin(vin)
+    private fun samplesKey(vin: String): String = "zeehocoui.ios.samples.v1." + normVin(vin)
+    private fun chargeLedgerKey(scope: IosLedgerScope): String = "zeehocoui.ios.charge_ledger.v2." + scope.key
+    private fun telemetryKey(scope: IosLedgerScope): String = "zeehocoui.ios.telemetry.v2." + scope.key
+
+    private fun scopeOf(state: AppState): Pair<AppFeatureIdentity, IosLedgerScope>? {
+        if (state.error.isNotBlank()) return null
+        val account = state.account ?: return null
+        val vehicle = state.vehicle ?: return null
+        if (state.selectedVin.isBlank() || vehicle.vin.isBlank()) return null
+        val vin = normVin(vehicle.vin)
+        if (vin != normVin(state.selectedVin)) return null
+        val owner = state.accounts.firstOrNull { it.id == vehicle.ownerAccountId } ?: return null
+        return AppFeatureIdentity(account.id, owner.id, state.selectedVin, state.accountEpoch, state.vehicleEpoch) to
+            IosLedgerScope(account.id, owner.id, state.selectedVin)
+    }
+
+    private fun scopeOf(identity: AppFeatureIdentity): IosLedgerScope? {
+        val vin = normVin(identity.vin)
+        if (identity.accountId.isBlank() || identity.ownerAccountId.isBlank() || vin.isEmpty()) return null
+        return IosLedgerScope(identity.accountId, identity.ownerAccountId, vin)
+    }
+
+    private fun finite(value: Double?): Double? = value?.takeIf { it.isFinite() }
+
+    private fun chargingOf(obj: JsonObject?): Int? {
         if (obj == null) return null
-        (obj["charging"] as? JsonPrimitive)?.booleanOrNull?.let { return it }
-        for (k in listOf("chargeState", "chargeStatus", "chargingStatus")) {
-            val n = (obj[k] as? JsonPrimitive)?.doubleOrNull
-            if (n == 1.0) return true
-            if (n == 0.0) return false
+        (obj["charging"] as? JsonPrimitive)?.booleanOrNull?.let { return if (it) 1 else 0 }
+        for (key in listOf("chargeState", "chargeStatus", "chargingStatus")) {
+            when ((obj[key] as? JsonPrimitive)?.doubleOrNull) {
+                1.0 -> return 1
+                0.0 -> return 0
+            }
         }
         return null
     }
 
-    private fun loadSamples(vin: String): List<IosSampleRow> {
+    private fun JsonObject.intOrNull(key: String): Int? = (get(key) as? JsonPrimitive)?.doubleOrNull?.toInt()
+
+    private fun lockOf(obj: JsonObject?): Int? = obj?.let { (it["lock"] as? JsonPrimitive)?.doubleOrNull?.toInt() }
+
+    private fun observation(state: AppState): IosObservation? {
+        val status = state.status ?: return null
+        val at = status.observedAt
+        val now = nowMillis()
+        if (at !in 1..(now + 60_000L) || at < now - LEDGER_RETENTION_MS) return null
+        val battery = state.responses["battery_info"]?.takeIf { it.ok }?.obj()
+        val home = state.responses["vehicle_home"]?.takeIf { it.ok }?.obj()
+        val cell = (battery?.get("batteryInfoList") as? JsonArray)?.firstOrNull() as? JsonObject
+        val rawVoltage = finite(battery?.batteryNumber("voltage") ?: cell?.batteryNumber("voltage"))?.takeIf { it in 1.0..160.0 }
+        val currentA = finite(battery?.batteryNumber("current") ?: cell?.batteryNumber("current"))
+        val tempValue = finite(battery?.batteryNumber("batteryTemp") ?: cell?.batteryNumber("batteryTemp")
+            ?: home?.batteryNumber("batteryTemp") ?: battery?.batteryNumber("temp"))?.takeIf { it != 0.0 && it in -50.0..150.0 }
+        val soc = status.soc?.takeIf { it in 0.0..100.0 }?.let { kotlin.math.round(it).toInt() }
+        val charging = chargingOf(cell) ?: chargingOf(battery) ?: chargingOf(home) ?: -1
+        val powered = when (charging) {
+            1, 2 -> 1
+            else -> when (lockOf(home)) { 0 -> 1; 1 -> 0; else -> -1 }
+        }
+        val odo = status.mileageKm?.takeIf { it >= 0.0 && it <= Int.MAX_VALUE / 1000.0 }
+            ?.let { kotlin.math.round(it * 1000.0).toInt() } ?: -1
+        if (soc == null && rawVoltage == null && currentA == null && tempValue == null && charging < 0) return null
+        return IosObservation(at, soc, rawVoltage, currentA, tempValue?.let { kotlin.math.round(it).toInt() }, charging, powered, odo)
+    }
+
+    private fun loadTelemetry(scope: IosLedgerScope): List<IosTelemetry> {
+        val raw = defaults.stringForKey(telemetryKey(scope)) ?: return emptyList()
+        val rows = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()
+        return rows.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val time = (obj["t"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null
+            IosTelemetry(time, (obj["soc"] as? JsonPrimitive)?.doubleOrNull,
+                (obj["v"] as? JsonPrimitive)?.doubleOrNull, (obj["temp"] as? JsonPrimitive)?.doubleOrNull)
+        }.sortedBy { it.timeMs }
+    }
+
+    private fun saveTelemetry(scope: IosLedgerScope, value: IosObservation, now: Long) {
+        val telemetry = IosTelemetry(value.timeMs, value.soc?.toDouble(), value.voltage, value.temperatureC?.toDouble())
+        if (telemetry.soc == null && telemetry.voltage == null && telemetry.temperatureC == null) return
+        val existing = loadTelemetry(scope)
+        val previous = existing.lastOrNull()
+        if (previous != null && telemetry.timeMs <= previous.timeMs) return
+        val rows = (existing + telemetry).filter { it.timeMs >= now - LEDGER_RETENTION_MS }.takeLast(MAX_RECORDS)
+        defaults.setObject(buildJsonArray { rows.forEach { row ->
+            add(buildJsonObject {
+                put("t", row.timeMs)
+                row.soc?.let { put("soc", it) }
+                row.voltage?.let { put("v", it) }
+                row.temperatureC?.let { put("temp", it) }
+            })
+        } }.toString(), forKey = telemetryKey(scope))
+        defaults.synchronize()
+    }
+
+    private fun chargeOwner(scope: IosLedgerScope): JsonObject = buildJsonObject {
+        put("ownerId", scope.ownerAccountId)
+        put("ownerUid", scope.accountId)
+        put("vin", scope.vin)
+        put("revision", 0)
+        put("clearAt", 0)
+    }
+
+    private fun loadChargeLedger(scope: IosLedgerScope): JsonObject {
+        val raw = defaults.stringForKey(chargeLedgerKey(scope))
+        if (raw != null) return runCatching { json.parseToJsonElement(raw) as JsonObject }.getOrElse {
+            json.parseToJsonElement(chargeLog.createJSON(chargeOwner(scope).toString())) as JsonObject
+        }
+        return json.parseToJsonElement(chargeLog.createJSON(chargeOwner(scope).toString())) as JsonObject
+    }
+
+    private fun saveChargeLedger(scope: IosLedgerScope, ledger: JsonObject) {
+        defaults.setObject(ledger.toString(), forKey = chargeLedgerKey(scope))
+        defaults.synchronize()
+    }
+
+    private fun recordChargeState(scope: IosLedgerScope, state: Int, at: Long, now: Long) {
+        if (state !in 0..2 || at !in 1..now) return
+        val ledger = loadChargeLedger(scope)
+        if ((ledger["state"] as? JsonPrimitive)?.doubleOrNull?.toInt() == state) return
+        val event = buildJsonObject { put("type", "state"); put("state", state); put("at", at) }
+        runCatching { chargeLog.reduceJSON(ledger.toString(), event.toString(), now) }.getOrNull()?.let { raw ->
+            saveChargeLedger(scope, json.parseToJsonElement(raw) as JsonObject)
+        }
+    }
+
+    private fun chargeHistory(scope: IosLedgerScope, records: List<BatteryRecord>, now: Long): JsonObject? {
+        val points = buildJsonArray { records.filter { it.state == 1 && it.valid(now) }.sortedBy { it.t }.forEach { add(it.point()) } }
+        return runCatching { chargeLog.hydrateJSON(loadChargeLedger(scope).toString(), points.toString(), now) }.getOrNull()?.let { raw ->
+            json.parseToJsonElement(raw) as? JsonObject
+        }
+    }
+
+    /** Record a fresh vehicle observation into the local iOS ledger (foreground and background refreshes). */
+    public fun recordObservation(state: AppState) {
+        val pair = scopeOf(state) ?: return
+        val identity = pair.first
+        val scope = pair.second
+        if (!repository.featureIdentityCurrent(identity)) return
+        val value = observation(state) ?: return
+        val now = nowMillis()
+        saveTelemetry(scope, value, now)
+        val record = BatteryRecord(
+            t = value.timeMs, v = value.voltage ?: Double.NaN, a = value.currentA ?: Double.NaN,
+            w = power(value.voltage, value.currentA), soc = value.soc ?: -1,
+            temp = value.temperatureC ?: -128, state = value.charging, powered = value.powered,
+            odo = value.odo, chargedMin = -1,
+        )
+        recordChargeState(scope, value.charging, value.timeMs, now)
+        if (!record.valid(now)) return
+        val rows = loadLedger(scope)
+        val previous = rows.lastOrNull()
+        if (previous != null && value.timeMs <= previous.t) return
+        if (previous != null && !wanted(previous, record)) return
+        saveLedger(scope, trim(rows + record, now))
+    }
+
+    private fun wanted(previous: BatteryRecord, next: BatteryRecord): Boolean {
+        val edge = (next.state != previous.state && (next.state >= 0 || previous.state >= 0)) ||
+            (next.powered != previous.powered && next.powered >= 0 && previous.powered >= 0)
+        val gap = when {
+            next.state == 1 || next.state == 2 -> 150_000L
+            next.powered == 1 -> 60_000L
+            else -> 300_000L
+        }
+        return edge || next.t - previous.t >= gap - 10_000L
+    }
+
+    private fun power(voltage: Double?, current: Double?): Double =
+        if (voltage != null && current != null && voltage.isFinite() && current.isFinite())
+            kotlin.math.round(voltage * current * 10.0) / 10.0 else Double.NaN
+
+    private fun trim(rows: List<BatteryRecord>, now: Long): List<BatteryRecord> =
+        rows.filter { it.t >= now - LEDGER_RETENTION_MS }.sortedBy { it.t }.distinctBy { it.t }.takeLast(MAX_RECORDS)
+
+    private fun loadLedger(scope: IosLedgerScope): List<BatteryRecord> {
+        val raw = defaults.stringForKey(ledgerKey(scope)) ?: return emptyList()
+        val arr = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val t = (obj["t"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null
+            val record = BatteryRecord(
+                t = t, v = obj.num("v") ?: Double.NaN, a = obj.num("a") ?: Double.NaN, w = obj.num("w") ?: Double.NaN,
+                soc = (obj["soc"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -1,
+                temp = (obj["temp"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -128,
+                state = (obj["chg"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -1,
+                powered = (obj["pwr"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -1,
+                odo = (obj["odo"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -1, chargedMin = -1,
+            )
+            record
+        }.sortedBy { it.t }
+    }
+
+    private fun saveLedger(scope: IosLedgerScope, rows: List<BatteryRecord>) {
+        val arr = buildJsonArray {
+            rows.forEach { r ->
+                add(buildJsonObject {
+                    put("t", r.t)
+                    if (r.v.isFinite()) put("v", r.v)
+                    if (r.a.isFinite()) put("a", r.a)
+                    if (r.w.isFinite()) put("w", r.w)
+                    if (r.soc in 0..100) put("soc", r.soc)
+                    if (r.temp != -128) put("temp", r.temp)
+                    if (r.state >= 0) put("chg", r.state)
+                    if (r.powered >= 0) put("pwr", r.powered)
+                    if (r.odo >= 0) put("odo", r.odo)
+                })
+            }
+        }
+        defaults.setObject(arr.toString(), forKey = ledgerKey(scope))
+        defaults.synchronize()
+    }
+
+    private data class LegacySample(
+        val timeMs: Long, val soc: Double?, val charging: Boolean?, val voltage: Double?, val currentA: Double?, val temperatureC: Double?,
+    )
+
+    private fun loadLegacySamples(vin: String): List<LegacySample> {
         val raw = defaults.stringForKey(samplesKey(vin)) ?: return emptyList()
         val arr = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()
         return arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val t = (obj["t"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null
-            IosSampleRow(
-                timeMs = t,
-                soc = (obj["soc"] as? JsonPrimitive)?.doubleOrNull,
-                charging = (obj["chg"] as? JsonPrimitive)?.booleanOrNull,
-                voltage = (obj["v"] as? JsonPrimitive)?.doubleOrNull,
-                currentA = (obj["a"] as? JsonPrimitive)?.doubleOrNull,
-                temperatureC = (obj["temp"] as? JsonPrimitive)?.doubleOrNull,
-            )
+            LegacySample(t, (obj["soc"] as? JsonPrimitive)?.doubleOrNull, (obj["chg"] as? JsonPrimitive)?.booleanOrNull,
+                (obj["v"] as? JsonPrimitive)?.doubleOrNull, (obj["a"] as? JsonPrimitive)?.doubleOrNull,
+                (obj["temp"] as? JsonPrimitive)?.doubleOrNull)
         }.sortedBy { it.timeMs }
     }
 
-    private fun saveSamples(vin: String, samples: List<IosSampleRow>) {
-        val arr = buildJsonArray {
-            samples.forEach { s ->
-                add(buildJsonObject {
-                    put("t", s.timeMs)
-                    s.soc?.let { put("soc", it) }
-                    s.charging?.let { put("chg", it) }
-                    s.voltage?.let { put("v", it) }
-                    s.currentA?.let { put("a", it) }
-                    s.temperatureC?.let { put("temp", it) }
-                })
-            }
-        }
-        defaults.setObject(arr.toString(), forKey = samplesKey(vin))
-        defaults.synchronize()
-    }
-
-    private fun loadBatterySpec(vin: String): HistoryBatterySpec? {
-        val raw = defaults.stringForKey(specKey(vin)) ?: return null
+    private fun loadBatterySpec(scope: IosLedgerScope): HistoryBatterySpec? {
+        val raw = defaults.stringForKey(specKey(scope)) ?: defaults.stringForKey(legacySpecKey(scope.vin)) ?: return null
         val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
-        val v = (obj["v"] as? JsonPrimitive)?.doubleOrNull
-        val ah = (obj["ah"] as? JsonPrimitive)?.doubleOrNull
-        val cells = (obj["cells"] as? JsonPrimitive)?.intOrNull
-        val dual = (obj["dual"] as? JsonPrimitive)?.booleanOrNull ?: false
-        return HistoryBatterySpec(v, ah, cells, dual).takeIf { it.valid }
+        return HistoryBatterySpec(
+            voltage = obj.num("v"), ampHours = obj.num("ah"),
+            series = (obj["cells"] as? JsonPrimitive)?.doubleOrNull?.toInt(),
+            dual = (obj["dual"] as? JsonPrimitive)?.booleanOrNull ?: false,
+        ).takeIf { it.valid }
     }
 
     override suspend fun saveBatterySpec(identity: AppFeatureIdentity, spec: HistoryBatterySpec): Boolean {
         if (!spec.valid || !repository.featureIdentityCurrent(identity)) return false
-        val vin = normVin(identity.vin)
-        if (vin.isEmpty()) return false
+        val scope = scopeOf(identity) ?: return false
         val obj = buildJsonObject {
             spec.voltage?.let { put("v", it) }
             spec.ampHours?.let { put("ah", it) }
             spec.series?.let { put("cells", it) }
             put("dual", spec.dual)
         }
-        defaults.setObject(obj.toString(), forKey = specKey(vin))
+        defaults.setObject(obj.toString(), forKey = specKey(scope))
         defaults.synchronize()
         return true
     }
 
     override suspend fun batteryRange(identity: AppFeatureIdentity): BatteryRangeReadout? {
         if (!repository.featureIdentityCurrent(identity)) return null
-        val vin = normVin(identity.vin)
-        val pref = loadRangePref(vin)
+        val scope = scopeOf(identity) ?: return null
+        val pref = loadRangePref(scope)
         val st = repository.state.value
         val soc = st.status?.soc
         val home = st.responses["vehicle_home"]?.takeIf { it.ok }?.obj()
-        val reportedRemaining = home?.number("hmiRidableMile", "remainingMileage", "range", "rangeKm")
+        val reportedRemaining = home?.num("hmiRidableMile", "remainingMileage", "range", "rangeKm")
         val remaining = when (pref.mode) {
             "custom" -> if (soc != null && pref.fullKm != null) (soc / 100.0) * pref.fullKm else reportedRemaining
             else -> reportedRemaining
         }
-        return BatteryRangeReadout(
-            identity = identity,
-            preferences = pref,
-            basis = pref.mode,
-            remainingKm = remaining,
-        )
+        return BatteryRangeReadout(identity = identity, preferences = pref, basis = pref.mode, remainingKm = remaining)
+    }
+
+    private fun JsonObject.num(vararg keys: String): Double? {
+        for (key in keys) (this[key] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.let { return it }
+        return null
     }
 
     override suspend fun saveBatteryRange(identity: AppFeatureIdentity, preferences: BatteryRangePreferences): Boolean {
         if (!preferences.valid || !repository.featureIdentityCurrent(identity)) return false
-        val vin = normVin(identity.vin)
-        if (vin.isEmpty()) return false
+        val scope = scopeOf(identity) ?: return false
         val obj = buildJsonObject {
             put("mode", preferences.mode)
             preferences.fullKm?.let { put("fullKm", it) }
         }
-        defaults.setObject(obj.toString(), forKey = rangeKey(vin))
+        defaults.setObject(obj.toString(), forKey = rangeKey(scope))
         defaults.synchronize()
         return true
     }
 
-    private fun loadRangePref(vin: String): BatteryRangePreferences {
-        val raw = defaults.stringForKey(rangeKey(vin)) ?: return BatteryRangePreferences()
+    private fun loadRangePref(scope: IosLedgerScope): BatteryRangePreferences {
+        val raw = defaults.stringForKey(rangeKey(scope)) ?: defaults.stringForKey(legacyRangeKey(scope.vin)) ?: return BatteryRangePreferences()
         val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return BatteryRangePreferences()
-        val mode = (obj["mode"] as? JsonPrimitive)?.contentOrNull ?: "default"
-        val fullKm = (obj["fullKm"] as? JsonPrimitive)?.doubleOrNull
-        return BatteryRangePreferences(mode, fullKm).takeIf { it.valid } ?: BatteryRangePreferences()
+        return BatteryRangePreferences(
+            mode = (obj["mode"] as? JsonPrimitive)?.contentOrNull ?: "default",
+            fullKm = obj.num("fullKm"),
+        ).takeIf { it.valid } ?: BatteryRangePreferences()
     }
 
     override suspend fun read(request: HistoryReadRequest): HistoryHostReadout? {
         if (!repository.featureIdentityCurrent(request.identity)) return null
-        val vin = normVin(request.identity.vin)
-        val all = loadSamples(vin)
-        val nowMs = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
-        val windowMs = when (request.range) {
-            "24h" -> 24L * 3600_000L
-            "7d" -> 7L * 86_400_000L
-            "30d" -> 30L * 86_400_000L
-            else -> 365L * 86_400_000L
-        }
-        val from = request.fromMs ?: (nowMs - windowMs)
-        val to = request.toMs ?: nowMs
-        val filtered = all.filter { it.timeMs in from..to }.map { row ->
+        val scope = scopeOf(request.identity)
+        val now = nowMillis()
+        val ledger = scope?.let { loadLedger(it) }.orEmpty()
+        val records = if (ledger.isNotEmpty()) ledger else
+            scope?.let { loadLegacyRecords(it.vin) }.orEmpty()
+        val from = request.fromMs ?: (now - windowMs(request.range))
+        val to = request.toMs ?: now
+        val telemetry = scope?.let { loadTelemetry(it) }.orEmpty()
+        val samples = (records.filter { it.t in from..to }.map { record ->
             AppHistorySample(
-                accountId = request.identity.accountId,
-                ownerAccountId = request.identity.ownerAccountId,
-                vin = request.identity.vin,
-                timeMs = row.timeMs,
-                voltage = row.voltage,
-                temperatureC = row.temperatureC,
-                soc = row.soc,
+                accountId = request.identity.accountId, ownerAccountId = request.identity.ownerAccountId,
+                vin = request.identity.vin, timeMs = record.t,
+                voltage = record.v.takeIf { it.isFinite() },
+                temperatureC = record.temp.takeIf { it != -128 }?.toDouble(),
+                soc = record.soc.takeIf { it in 0..100 }?.toDouble(),
             )
-        }
-        val analysis = if (request.includeAnalysis) computeIosBatteryAnalysis(all, loadBatterySpec(vin)) else BatteryAnalysis()
-        return HistoryHostReadout(
-            identity = request.identity,
-            samples = filtered,
-            analysis = analysis,
-            localAnalysisAvailable = all.isNotEmpty(),
-            error = false,
-        )
+        } + telemetry.filter { it.timeMs in from..to }.map { row ->
+            AppHistorySample(request.identity.accountId, request.identity.ownerAccountId, request.identity.vin,
+                row.timeMs, row.voltage, row.temperatureC, row.soc)
+        }).groupBy { it.timeMs }.map { (_, rows) ->
+            rows.reduce { older, newer -> older.copy(
+                voltage = newer.voltage ?: older.voltage,
+                temperatureC = newer.temperatureC ?: older.temperatureC,
+                soc = newer.soc ?: older.soc,
+            ) }
+        }.sortedBy { it.timeMs }
+        val analysis = if (request.includeAnalysis) analyze(records, scope?.let(::loadBatterySpec), request.range, now) else BatteryAnalysis()
+        val charge = if (request.includeAnalysis) scope?.let { chargeHistory(it, records, now) } else null
+        val breaks = records.filter { it.state == 1 }.map { it.t }.toSet()
+        return HistoryHostReadout(request.identity, samples, analysis, chargeHistory = charge, localAnalysisAvailable = records.isNotEmpty() || telemetry.isNotEmpty(), socBreaks = breaks)
     }
 
-    /**
-     * Estimate battery capacity (Ah) from continuous local charging segments with positive current
-     * and >= 20% SOC delta. Never fabricates capacity from SOC alone or server SOH.
-     */
-    private fun computeIosBatteryAnalysis(samples: List<IosSampleRow>, spec: HistoryBatterySpec?): BatteryAnalysis {
-        if (samples.size < 3) return BatteryAnalysis()
+    private fun loadLegacyRecords(vin: String): List<BatteryRecord> =
+        loadLegacySamples(vin).map { row ->
+            BatteryRecord(
+                t = row.timeMs, v = row.voltage ?: Double.NaN, a = row.currentA ?: Double.NaN,
+                w = power(row.voltage, row.currentA), soc = row.soc?.let { kotlin.math.round(it).toInt() } ?: -1,
+                temp = row.temperatureC?.let { kotlin.math.round(it).toInt() } ?: -128,
+                state = if (row.charging == true) 1 else if (row.charging == false) 0 else -1,
+                powered = -1, odo = -1, chargedMin = -1,
+            )
+        }
+
+    private fun windowMs(range: String): Long = when (range) {
+        "3d" -> 3L * 86_400_000L
+        "7d" -> 7L * 86_400_000L
+        "30d" -> 31L * 86_400_000L
+        else -> 86_400_000L
+    }
+
+    private fun analyze(all: List<BatteryRecord>, spec: HistoryBatterySpec?, range: String, now: Long): BatteryAnalysis {
+        val report = BatteryHistory.buildReport(all, range, now)
+        val normalized = BatteryHistory.normalizeRange(range)
+        val from = maxOf(now - when (normalized) {
+            "3d" -> 3L * 86_400_000L
+            "7d" -> 7L * 86_400_000L
+            "30d" -> 31L * 86_400_000L
+            else -> 86_400_000L
+        }, now - BatteryHistory.RETENTION_MS)
+        val inRange = all.filter { it.valid(now) && it.t >= from }
         val estimates = mutableListOf<Double>()
-        var segStartSoc: Double? = null
+        var segStart: Int? = null
         var segAh = 0.0
-        var prev: IosSampleRow? = null
-        fun flush(endSoc: Double?) {
-            val start = segStartSoc
-            if (start != null && endSoc != null) {
-                val deltaSoc = endSoc - start
-                if (deltaSoc >= 20.0 && segAh > 0.5) {
-                    val est = segAh / (deltaSoc / 100.0)
-                    if (est in 5.0..500.0) estimates.add(est)
-                }
+        var previous: BatteryRecord? = null
+        fun flush(endSoc: Int?) {
+            val start = segStart
+            if (start != null && endSoc != null && endSoc - start >= 20 && segAh > 0.5) {
+                val est = segAh / ((endSoc - start) / 100.0)
+                if (est in 5.0..500.0) estimates += est
             }
-            segStartSoc = null
+            segStart = null
             segAh = 0.0
         }
-        for (s in samples) {
-            val p = prev
-            val gapOk = p != null && (s.timeMs - p.timeMs) in 1_000L..900_000L
-            if (s.charging == true && s.soc != null) {
-                if (segStartSoc == null || !gapOk || p?.charging != true) {
-                    flush(p?.soc)
-                    segStartSoc = s.soc
-                    segAh = 0.0
+        for (record in inRange) {
+            val prior = previous
+            if (record.state == 1 && record.soc in 0..100) {
+                val dt = prior?.let { record.t - it.t } ?: 0L
+                if (segStart == null || prior == null || prior.state != 1 || dt !in 1..900_000L) {
+                    flush(prior?.soc); segStart = record.soc; segAh = 0.0
                 } else {
-                    val dtHours = (s.timeMs - p.timeMs) / 3_600_000.0
-                    val cur = listOfNotNull(p.currentA?.let(::abs), s.currentA?.let(::abs))
-                        .takeIf { it.isNotEmpty() }?.average()
-                    if (cur != null && cur in 0.5..200.0) {
-                        segAh += cur * dtHours
-                    }
+                    val currents = listOf(prior.a, record.a).filter { it.isFinite() && it in 0.5..200.0 }
+                    if (currents.isNotEmpty()) segAh += (currents.sum() / currents.size) * (dt / 3_600_000.0)
                 }
-            } else {
-                flush(p?.soc)
-            }
-            prev = s
+            } else flush(prior?.soc)
+            previous = record
         }
-        flush(prev?.soc)
-        if (estimates.isEmpty()) return BatteryAnalysis()
+        flush(previous?.soc)
+        if (estimates.isEmpty()) return BatteryAnalysis(history = report)
         val sorted = estimates.sorted()
-        val medianAh = sorted[sorted.size / 2]
-        val ratedAh = spec?.ampHours?.takeIf { it > 0 }
-        val healthPct = ratedAh?.let { ((medianAh / it) * 100.0).coerceIn(10.0, 120.0) }
+        val median = sorted[sorted.size / 2]
+        val rated = spec?.ampHours?.takeIf { it > 0 }
+        val health = if (rated != null) buildJsonObject {
+            put("classification", "estimate"); put("reason", "estimate")
+            put("percent", ((median / rated) * 100.0).coerceIn(10.0, 120.0))
+        } else buildJsonObject { put("classification", "reference"); put("reason", "no-spec") }
         val payload = buildJsonObject {
-            putJsonObject("capacity") { put("ah", medianAh) }
-            putJsonObject("health") {
-                put("reason", if (healthPct != null) "estimate" else "no_spec")
-                if (healthPct != null) put("percent", healthPct)
-            }
+            put("history", report)
+            put("capacity", buildJsonObject { put("ah", median) })
+            put("health", health)
+            if (spec != null) put("nominal", buildJsonObject {
+                spec.voltage?.let { put("v", it) }; spec.ampHours?.let { put("ah", it) }
+                spec.series?.let { put("series", it) }; put("dual", spec.dual)
+            })
         }
-        return BatteryAnalysis.fromJson(payload.toString())
+        return BatteryAnalysis.fromJson(payload)
     }
 
     override fun navigate(identity: AppFeatureIdentity, latitude: Double, longitude: Double, address: String): Boolean =
@@ -1024,7 +1203,6 @@ private object IosMapSnapshotRenderer {
         cache[cacheKey] = bitmap
         return bitmap
     }
-
 
     private fun drawTrackOnSnapshot(snapshot: MKMapSnapshot, track: List<HistoryMapPoint>): UIImage {
         val base = snapshot.image

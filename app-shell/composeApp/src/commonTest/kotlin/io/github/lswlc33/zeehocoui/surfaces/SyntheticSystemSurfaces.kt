@@ -31,7 +31,7 @@ internal class SyntheticSystemSurfaces : PlatformSystemSurfaces {
         }.toString()
     }
     override fun pollAction(): String?=action.also { action=null }
-    private fun defaults()=Json.parseToJsonElement("""{"enabled":false,"independentRefreshEnabled":false,"liveVehicle":false,"liveCharging":false,"settings":{"showName":true,"showTime":true,"darkMode":-1,"stats":[],"statsHidden":false}}""").jsonObject
+    private fun defaults()=Json.parseToJsonElement("""{"enabled":false,"independentRefreshEnabled":false,"liveVehicle":true,"liveCharging":true,"settings":{"showName":true,"showTime":true,"darkMode":-1,"stats":[],"statsHidden":false}}""").jsonObject
 }
 
 internal class SyntheticSurfaceRepo {
