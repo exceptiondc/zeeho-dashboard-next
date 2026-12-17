@@ -68,6 +68,26 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class CastP2pLink {
 
+    private String displayMode = "original";
+
+    public void setDisplayMode(String mode) {
+        if (!"original".equals(mode) && !"fullscreen".equals(mode))
+            throw new IllegalArgumentException("invalid display mode");
+        displayMode = mode;
+    }
+
+    static boolean acceptsDisplayMode(String requested, String reply) {
+        try {
+            JSONObject json = new JSONObject(reply);
+            return json.optBoolean("status", false) && ("fullscreen".equals(requested)
+                    ? "fullscreen".equals(json.optString("displayMode"))
+                    : "original".equals(requested) && (!json.has("displayMode")
+                        || "original".equals(json.optString("displayMode"))));
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
     private static final String TAG = "ZeehoCastP2p";
     private static final Charset UTF_8 = Charset.forName("UTF-8");
 
@@ -704,7 +724,9 @@ public final class CastP2pLink {
                         if (isProbeActive(generation)) log("status-connect", detail);
                     });
                     socket.setSoTimeout(CastWire.STATUS_PROBE_READ_TIMEOUT_MS);
-                    String body = String.format(PROBE_BODY_TEMPLATE, context.getPackageName());
+                    String legacyBody = String.format(PROBE_BODY_TEMPLATE, context.getPackageName());
+                    String body = legacyBody.substring(0, legacyBody.length() - 1)
+                            + ",\"displayMode\":\"" + displayMode + "\"}";
                     OutputStream output = socket.getOutputStream();
                     CastWire.writeFrame(output, new CastWire.ControlFrame(
                             CastWire.STATUS_PROBE_REQUEST, body.getBytes(UTF_8)).toBytes());
@@ -712,7 +734,7 @@ public final class CastP2pLink {
                     CastWire.ControlFrame reply = CastWire.ControlFrame.read(socket.getInputStream());
                     boolean accepted = reply != null
                             && reply.type == CastWire.STATUS_PROBE_RESPONSE
-                            && statusTrue(reply.bodyText());
+                            && acceptsDisplayMode(displayMode, reply.bodyText());
                     long elapsed = System.currentTimeMillis() - startedAt;
                     synchronized (lifecycleLock) {
                         if (!isProbeActive(generation)) return;

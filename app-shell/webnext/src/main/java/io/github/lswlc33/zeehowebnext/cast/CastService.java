@@ -551,6 +551,11 @@ public final class CastService extends Service implements
             rejectStart(CastErrors.VEHICLE_STATUS_UNAVAILABLE, "connect vehicle Wi-Fi or pair first");
             return;
         }
+        String displayMode = options.optString("displayMode", "original");
+        if (!"original".equals(displayMode) && !"fullscreen".equals(displayMode)) {
+            rejectStart(CastErrors.BRIDGE_BAD_JSON, "invalid display mode");
+            return;
+        }
         String requestedSource = options.optString("captureSource", "screen");
         if (!"screen".equals(requestedSource)) {
             // 只实现了整屏采集；theme 渲染器不在本仓库范围（CAST.md 的 theme 是 Motexa 自有渲染）
@@ -637,6 +642,7 @@ public final class CastService extends Service implements
             }
             @Override public void onLog(String event, JSONObject details) { record(diagnosticRun, event, details); }
         }, sessionSerial);
+        link.setDisplayMode(displayMode);
         p2p = link;
         if (requireConnectedTarget) link.startOnConnectedWifi(profile, sessionId);
         else link.start(profile, sessionId);

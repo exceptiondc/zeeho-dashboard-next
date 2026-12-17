@@ -68,6 +68,8 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
     val snapshot by session.host.snapshot.collectAsState()
     var manualMode by remember(session) { mutableStateOf(false) }
     var tier by remember { mutableIntStateOf(0) }
+    var displayMode by remember { mutableIntStateOf(0) }
+    val displayModeId = if (displayMode == 1) "fullscreen" else "original"
     val tierId = listOf("auto", "compatibility", "performance", "safe")[tier]
     val home = session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
     val available = state.vehicle != null && session.identity != null && MediaCapability.ScreenCast in session.host.capabilities
@@ -86,7 +88,7 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
     }
     fun native(action: String) = session.launch {
         if (!available) return@launch
-        if (!host.cast(checkNotNull(identity), action, home, tierId)) feedback(when (action) {
+        if (!host.cast(checkNotNull(identity), action, home, tierId, displayModeId)) feedback(when (action) {
             "connect" -> Res.string.media_cmc_wifi_auto_failed
             "check" -> Res.string.media_cmc_wifi_unverified
             else -> Res.string.media_host_failed
@@ -139,11 +141,14 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
                     stringResource(Res.string.media_cm_quality_performance), stringResource(Res.string.media_cm_quality_safe)),
                     selectedIndex = tier, onSelectedIndexChange = { if (!session.busy) { tier = it } },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
+                SegmentButton(items = listOf(stringResource(Res.string.media_cm_display_original), stringResource(Res.string.media_cm_display_fullscreen)),
+                    selectedIndex = displayMode, onSelectedIndexChange = { if (!session.busy) displayMode = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
                 AndroidMediaNote(stringResource(if (stage.canStart) Res.string.media_cmc_start_hint else Res.string.media_meter_wifi_required))
                 AndroidMediaAction(stringResource(Res.string.media_cm_start), {
                     // The Android screen-capture consent dialog is the only confirmation.
                     session.launch {
-                        if (!host.cast(checkNotNull(identity), "start", home, tierId)) feedback(Res.string.media_cm_cast_failed)
+                        if (!host.cast(checkNotNull(identity), "start", home, tierId, displayModeId)) feedback(Res.string.media_cm_cast_failed)
                     }
                 }, enabled = startEnabled)
             }
