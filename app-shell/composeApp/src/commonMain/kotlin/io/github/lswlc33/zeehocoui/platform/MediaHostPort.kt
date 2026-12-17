@@ -65,7 +65,7 @@ interface MediaHostPort {
      * Native cast action. Hosts without ScreenCast support must return false; "start" is successful
      * only when the native capture and transport actually accept the request.
      */
-    suspend fun cast(identity: AppFeatureIdentity, action: String, home: JsonObject, tier: String = "auto"): Boolean = false
+    suspend fun cast(identity: AppFeatureIdentity, action: String, home: JsonObject, tier: String = "auto", displayMode: String = "original"): Boolean = false
     suspend fun carLife(identity: AppFeatureIdentity, action: String, args: JsonObject = JsonObject(emptyMap())): Boolean = false
     /** Native package/connection work. Cloud detail and receipt calls remain in common. */
     suspend fun wallpaper(identity: AppFeatureIdentity, action: String, spec: JsonObject,

@@ -60,6 +60,15 @@ public final class CastProtocolRegression {
                 new Class[]{MediaCodec.class, int.class, MediaCodec.BufferInfo.class}, source, 0, info);
     }
 
+    private static void displayModes() {
+        check(CastP2pLink.acceptsDisplayMode("original", "{\"status\":true}"), "legacy original receipt");
+        check(!CastP2pLink.acceptsDisplayMode("fullscreen", "{\"status\":true}"), "fullscreen requires firmware receipt");
+        check(CastP2pLink.acceptsDisplayMode("fullscreen", "{\"status\":true,\"displayMode\":\"fullscreen\"}"), "fullscreen receipt");
+        check(!CastP2pLink.acceptsDisplayMode("original", "{\"status\":true,\"displayMode\":\"fullscreen\"}"), "reject mismatched receipt");
+        check(!CastP2pLink.acceptsDisplayMode("fullscreen", "{\"status\":false,\"displayMode\":\"fullscreen\"}"), "reject unsuccessful receipt");
+        check(!CastP2pLink.acceptsDisplayMode("fullscreen", "broken"), "reject malformed receipt");
+    }
+
     private static void speedQuery() throws Exception {
         CastControlChannel channel = new CastControlChannel(CastLifecycleCase.context(),
                 new CastControlChannel.Listener() {
@@ -488,7 +497,7 @@ public final class CastProtocolRegression {
     interface Case { void run() throws Exception; }
     public static void run() throws Exception {
         List<String> failures = new ArrayList<>();
-        Case[] cases = {CastProtocolRegression::speedQuery, CastProtocolRegression::queueRecovery,
+        Case[] cases = {CastProtocolRegression::displayModes, CastProtocolRegression::speedQuery, CastProtocolRegression::queueRecovery,
                 CastProtocolRegression::queueLimits, CastProtocolRegression::firstFrame, CastProtocolRegression::lateDataConnection,
                 CastProtocolRegression::lostMedia, CastProtocolRegression::stalePull,
                 CastProtocolRegression::idleAndReplacedData, CastProtocolRegression::unsupportedCodec,

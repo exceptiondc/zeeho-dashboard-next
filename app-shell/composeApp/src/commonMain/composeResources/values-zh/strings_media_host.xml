@@ -56,4 +56,6 @@
     <string name="media_meter_wifi_disconnected">尚未连接车机 Wi-Fi</string>
     <string name="media_meter_wifi_next">连接已就绪。请选择画质，然后点“开始投屏”。</string>
     <string name="media_meter_wifi_required">请先连接当前车辆的 Wi-Fi。手动连接后可点“检查连接”。</string>
+    <string name="media_cm_display_original">原版投屏</string>
+    <string name="media_cm_display_fullscreen">全屏投屏</string>
 </resources>

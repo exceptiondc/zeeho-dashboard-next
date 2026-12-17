@@ -527,7 +527,7 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         }
     }
 
-    override suspend fun cast(identity:AppFeatureIdentity,action:String,home:JsonObject,tier:String):Boolean {
+    override suspend fun cast(identity:AppFeatureIdentity,action:String,home:JsonObject,tier:String,displayMode:String):Boolean {
         if (!current(identity)) return false
         if(action=="stop") {
             clearCastLink(); CastService.stopSession(app); castOwner=null
@@ -629,6 +629,7 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
                 .put("captureSource", "screen")
                 .put("frameFormat", "traditional")
                 .put("tier", effectiveTier)
+                .put("displayMode", displayMode)
             appendCastLog("启动车机投屏（档位：" + effectiveTier + "）")
             val started=CastService.startSession(context,options.toString()) { current(identity) && NativeStore.receiptState(frame)==1 }
             if (started) {

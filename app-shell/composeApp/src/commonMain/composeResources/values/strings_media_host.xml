@@ -56,4 +56,6 @@
     <string name="media_meter_wifi_disconnected">Vehicle Wi-Fi not connected</string>
     <string name="media_meter_wifi_next">Ready. Choose a quality level and tap Start casting.</string>
     <string name="media_meter_wifi_required">Connect to the selected vehicle first. After joining manually, tap Check connection.</string>
+    <string name="media_cm_display_original">Original projection</string>
+    <string name="media_cm_display_fullscreen">Full screen projection</string>
 </resources>
