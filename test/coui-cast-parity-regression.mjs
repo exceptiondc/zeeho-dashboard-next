@@ -9,6 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const pkg = 'io.github.lswlc33.zeehowebnext.cast';
+const castActivity = readFileSync(new URL('../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiCastActivity.kt', import.meta.url), 'utf8');
+assert.match(castActivity, /manualMode = true[\s\S]*autoAfterLookup = null[\s\S]*if \(autoPending\) releaseAutoLink\(\)/, 'Detected target Wi-Fi switches away from impossible automatic join');
+assert.match(castActivity, /WifiAction\.AUTO && \(manualMode \|\| refreshWifi\(\)\)/, 'AUTO permission result is discarded when target Wi-Fi is already connected');
+assert.match(castActivity, /WifiNetworkSpecifier\.Builder\(\)\.setSsid\(target\.ssid\)\.setWpa2Passphrase\(target\.password\)/, 'Manual shortcut requests the selected vehicle SSID');
+assert.match(castActivity, /R\.string\.cmc_wifi_quick_connect[\s\S]*requestQuickWifi\(\)/, 'Manual screen exposes the quick-connect action');
 const sourceOverride = process.env.COUI_CAST_SOURCE_DIR || (process.argv[2] === '--source-dir' ? process.argv[3] : '');
 const dir = sourceOverride ? resolve(sourceOverride) : join(root, 'app-shell/webnext/src/main/java', pkg.replaceAll('.', '/'));
 

@@ -506,6 +506,9 @@ internal fun AndroidMediaWallpaperApplyPage(wallpaperId:String,state:AppState,on
     var dlState by remember(wallpaperId) { mutableStateOf(InstallLoadState.Idle) }
     var dlFailed by remember(wallpaperId) { mutableStateOf(false) }
     val uiScope=rememberCoroutineScope()
+    LaunchedEffect(session, snapshot.wallpaper.text("autoAvailable")) {
+        if (snapshot.wallpaper.text("autoAvailable") == "false") manual = true
+    }
     val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
     val canvas=mediaWallpaperCanvas(home,state)
     val effectiveCanvas=canvas ?: AndroidMediaWallpaperCanvas(1024, 600)
@@ -952,6 +955,9 @@ internal fun AndroidMediaWallpaperExperimentalPage(state:AppState,onBack:()->Uni
     var mainImageSize by remember { mutableStateOf(Pair(0, 0)) }
     var manual by remember(session) { mutableStateOf(false) }
     val prepared=preparation.prepared
+    LaunchedEffect(session, snapshot.wallpaper.text("autoAvailable")) {
+        if (snapshot.wallpaper.text("autoAvailable") == "false") manual = true
+    }
     val home=session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
     val canvas=mediaWallpaperCanvas(home,state,true)
     val effectiveCanvas=canvas ?: AndroidMediaWallpaperCanvas(1024, 600)

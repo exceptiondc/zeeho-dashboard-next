@@ -5,6 +5,11 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiNetworkSpecifier
 import android.content.SharedPreferences
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -72,7 +77,7 @@ import java.net.Socket
 import java.util.concurrent.atomic.AtomicLong
 
 class CouiCastActivity : ComponentActivity() {
-    private enum class WifiAction { AUTO, START }
+    private enum class WifiAction { AUTO, START, QUICK }
     private data class WifiRequest(val action: WifiAction, val owner: NativeStore.Session, val tier: String? = null)
     private data class Feedback(val message: Int)
 
@@ -90,6 +95,8 @@ class CouiCastActivity : ComponentActivity() {
     private var deliveredAt = 0L
     private var observedProjection = false
     private var wifiRequest: WifiRequest? = null
+    private var quickWifiCallback: ConnectivityManager.NetworkCallback? = null
+    private var quickWifiNetwork: Network? = null
     private val wifiSerial = AtomicLong()
     private var autoLink: CastP2pLink? = null
     private var autoPending by mutableStateOf(false)
@@ -106,9 +113,13 @@ class CouiCastActivity : ComponentActivity() {
         wifiRequest = null
         if (isFinishing || isDestroyed) return@registerForActivityResult
         syncVehicle()
-        if (request.owner !== vehicleScope || (request.action == WifiAction.AUTO && manualMode)) return@registerForActivityResult
+        if (request.owner !== vehicleScope || (request.action == WifiAction.AUTO && (manualMode || refreshWifi()))) return@registerForActivityResult
         if (ZeehoCastShell.hasPermissions(this)) {
-            if (request.action == WifiAction.AUTO) connectWifi() else request.tier?.let(::requestStart)
+            when (request.action) {
+                WifiAction.AUTO -> connectWifi()
+                WifiAction.START -> request.tier?.let(::requestStart)
+                WifiAction.QUICK -> requestQuickWifi()
+            }
         } else report(R.string.cm_permissions_denied, "wifi-permissions-denied")
     }
     private val projection = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -186,6 +197,7 @@ class CouiCastActivity : ComponentActivity() {
         consentRequest = null
         pendingConsent = false
         wifiRequest = null
+        releaseQuickWifi()
         releaseAutoLink()
         if (ownsProjection && !CastService.isSessionActive()) CastService.stopSession(this)
         super.onDestroy()
@@ -206,6 +218,7 @@ class CouiCastActivity : ComponentActivity() {
         if (previous != null && NativeStore.sameVehicle(this, previous)) return
         val current = NativeStore.snapshot(this)
         if (previous != null) {
+            releaseQuickWifi()
             releaseAutoLink()
             profile = null
             wifiReady = false
@@ -230,7 +243,58 @@ class CouiCastActivity : ComponentActivity() {
         if (wifiReady && !connected) CastService.record("wifi-target-lost", JSONObject())
         else if (!wifiReady && connected) CastService.record("wifi-target-verified", JSONObject())
         wifiReady = connected
+        if (connected && !CastService.isSessionActive()) {
+            manualMode = true
+            autoAfterLookup = null
+            if (autoPending) releaseAutoLink()
+        }
         return connected
+    }
+
+    private fun releaseQuickWifi() {
+        val callback = quickWifiCallback
+        val cm = getSystemService(ConnectivityManager::class.java)
+        if (callback != null && cm != null) runCatching { cm.unregisterNetworkCallback(callback) }
+        quickWifiCallback = null
+        quickWifiNetwork = null
+    }
+
+    private fun requestQuickWifi() {
+        if (!ZeehoCastShell.hasPermissions(this)) { requestWifiPermissions(WifiAction.QUICK); return }
+        val target = profile ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            try { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+            catch (_: RuntimeException) { report(R.string.cmc_wifi_settings_failed, "wifi-settings-unavailable") }
+            return
+        }
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        releaseQuickWifi()
+        val specifier = try { WifiNetworkSpecifier.Builder().setSsid(target.ssid).setWpa2Passphrase(target.password).build() }
+        catch (_: IllegalArgumentException) { report(R.string.cmc_wifi_quick_connect_failed, "wifi-specifier-invalid"); return }
+        val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).setNetworkSpecifier(specifier).build()
+        val owner = vehicleScope
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                quickWifiNetwork = network
+                runOnUiThread {
+                    syncVehicle()
+                    if (quickWifiCallback !== this || owner !== vehicleScope || isFinishing || isDestroyed) return@runOnUiThread
+                    val bound = cm.bindProcessToNetwork(network)
+                    syncVehicle(); refreshWifi()
+                    if (bound) cm.bindProcessToNetwork(null)
+                    report(if (wifiReady) R.string.cmc_wifi_verified else R.string.cmc_wifi_quick_connect_failed,
+                        if (wifiReady) "wifi-quick-connected" else "wifi-quick-unverified")
+                }
+            }
+            override fun onUnavailable() = runOnUiThread { report(R.string.cmc_wifi_quick_connect_failed, "wifi-quick-unavailable"); releaseQuickWifi() }
+            override fun onLost(network: Network) {
+                if (network == quickWifiNetwork) runOnUiThread { quickWifiNetwork = null; refreshWifi(); report(R.string.cmc_wifi_unverified, "wifi-quick-lost") }
+            }
+        }
+        quickWifiCallback = callback
+        try { cm.requestNetwork(request, callback) }
+        catch (_: RuntimeException) { releaseQuickWifi(); report(R.string.cmc_wifi_quick_connect_failed, "wifi-quick-request-failed") }
     }
 
     private fun releaseAutoLink(handoff: Boolean = false) {
@@ -274,7 +338,7 @@ class CouiCastActivity : ComponentActivity() {
     }
 
     private fun connectWifi() {
-        if (isFinishing || CastService.isSessionActive() || startFlow.busy || pendingConsent || autoPending || manualMode) return
+        if (isFinishing || CastService.isSessionActive() || startFlow.busy || pendingConsent || autoPending || manualMode || refreshWifi()) return
         syncVehicle()
         val owner = vehicleScope ?: return
         val target = profile ?: run {
@@ -290,6 +354,7 @@ class CouiCastActivity : ComponentActivity() {
             return
         }
         if (refreshWifi()) {
+            manualMode = true
             report(R.string.cmc_wifi_verified, "wifi-already-connected")
             return
         }
@@ -559,6 +624,10 @@ class CouiCastActivity : ComponentActivity() {
                         }
                     }
                     if (wifiReady && !active) MediaCard { item { BasicComponent(summary = stringResource(R.string.cmc_wifi_verified)) } }
+                    CastButton(
+                        R.string.cmc_wifi_quick_connect,
+                        enabled = controlsEnabled && target != null && !wifiReady && quickWifiCallback == null,
+                    ) { requestQuickWifi() }
                     CastButton(R.string.cmc_wifi_settings, enabled = controlsEnabled) {
                         try { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
                         catch (_: RuntimeException) { report(R.string.cmc_wifi_settings_failed, "wifi-settings-unavailable") }
