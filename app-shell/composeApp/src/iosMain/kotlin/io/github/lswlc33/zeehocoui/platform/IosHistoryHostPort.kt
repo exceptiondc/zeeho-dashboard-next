@@ -34,6 +34,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.math.*
 
+private const val LEDGER_RETENTION_MS = 31L * 24L * 60L * 60L * 1000L
+private const val MAX_RECORDS = 100_000
+
 /**
  * iOS implementation of [HistoryHostPort]:
  * - Native Apple MapKit ([MKMapView]) with GCJ-02 <-> WGS-84 conversion for China basemaps.
