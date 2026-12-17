@@ -23,8 +23,8 @@ internal data class ParkingPosition(
 
 /**
  * Service parking replies are already map coordinates (GCJ-02): preserve latitude first,
- * longitude second, with no guessed offset or axis swap. iOS converts this point only at
- * the MapKit boundary; Android uses the same point directly on its GCJ-02 map.
+ * longitude second, with no guessed offset or axis swap. Both platforms use this point
+ * directly on their China basemaps; WGS-84 conversion belongs to navigation/geocoding APIs.
  */
 internal fun parkingMapPoint(latitude: Double, longitude: Double): HistoryMapPoint? {
     if (!latitude.isFinite() || !longitude.isFinite() ||

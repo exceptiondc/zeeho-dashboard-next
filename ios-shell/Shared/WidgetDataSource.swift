@@ -95,6 +95,7 @@ public enum WidgetDataSource {
                     guard WidgetCredentialStore.commitRefresh(snapshot, matching: credential) else {
                         return currentSnapshot(at: completedAt, reason: "refresh_commit_rejected")
                     }
+                    WidgetHistoryStore.append(vehicle, ownerID: credential.ownerID, at: completedAt)
                     guard WidgetCredentialStore.permitsDelivery(owner: snapshot.owner, matching: credential) else {
                         return currentSnapshot(at: Date(), reason: "stale_credential")
                     }

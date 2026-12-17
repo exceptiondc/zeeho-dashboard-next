@@ -45,6 +45,7 @@ internal val sharedAndroidDestinations: List<AppRoute> = listOf(
     AppRoute.Mall,
     AppRoute.Cast,
     AppRoute.CarLife,
+    AppRoute.CarPlay,
     AppRoute.NotificationHistory,
     AppRoute.Background,
     AppRoute.Notifications,
@@ -118,7 +119,7 @@ internal fun SharedAndroidRoutePage(
         root == "custom_drive_mode" -> CustomDriveModePage(repository, state, onBack, onOpenMode = { onOpen("custom_drive_mode/" + it.wire) })
         root == "app_settings" ->
             AndroidSecondaryAppSettingsPage(repository, state, onBack, onOpen, onUnsupported = onUnsupported,
-                nativeEntries = { openAfterDismiss -> SharedNativeSettingsEntries(false, openAfterDismiss) })
+                nativeEntries = { openAfterDismiss -> SharedNativeSettingsEntries(LocalAppHostCapabilities.current.widgets, openAfterDismiss) })
         root in setOf("appearance", "theme") -> AppearancePage(preferences, onThemeChange, onBack, onOpen = onOpen)
         root == "catalog" -> AndroidSecondaryCatalogPage(state, onBack, onOpen)
         root in setOf("history", "battery", "battery_history") -> HistoryPage(repository, state, onBack, onOpen = onOpen)
@@ -130,6 +131,7 @@ internal fun SharedAndroidRoutePage(
         root == "capabilities" -> CapabilitiesPage(onBack)
         root in androidSystemFeatureRoutes -> AndroidSystemFeaturePage(root, state, onBack)
         root in androidSystemRoutes -> AndroidSystemPage(root, state, onBack, onOpen)
+        root == "carplay" -> CarPlayEntryPage(state, onBack)
         root in AndroidMediaRoutes -> AndroidMediaPage(path, state, repository, onBack, onOpen)
         root in setOf("controller", "external_devices", "inductive", "inductive3", "gauge", "gauge_settings",
             "vehicle_share", "vehicle_nfc", "ota", "ota_push", "ota_settings", "tire") ->

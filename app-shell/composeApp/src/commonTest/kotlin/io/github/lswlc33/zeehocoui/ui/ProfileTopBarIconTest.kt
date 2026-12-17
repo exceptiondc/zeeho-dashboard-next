@@ -9,6 +9,7 @@ class ProfileTopBarIconTest {
     @Test
     fun profileTopBarIconTargetsExpectedPackageAndFallbackUrl() {
         assertEquals("com.miHoYo.hkrpg", PROFILE_TOP_BAR_ICON_PACKAGE)
+        assertEquals("hsr://", PROFILE_TOP_BAR_ICON_IOS_SCHEME)
         assertEquals("https://sr.mihoyo.com/cloud/", PROFILE_TOP_BAR_ICON_URL)
     }
 

@@ -62,11 +62,6 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
         visibleMediumChargingStats(state.mediumChargingStats, state.mediumStats)
     }
     LaunchedEffect(controller) { runAction(notifySuccess = false) { controller.synchronize() } }
-    LaunchedEffect(controller, state.loaded, state.enabled, app.accountsLoaded, app.vehicle?.vin, state.errorCode) {
-        if (state.loaded && !state.enabled && !state.busy && app.accountsLoaded && app.vehicle != null && state.errorCode.isEmpty()) {
-            runAction { controller.setEnabled(true) }
-        }
-    }
     LaunchedEffect(controller, app.accountEpoch, app.vehicleEpoch) {
         editingSlot = null
         statsSegment = WidgetStatsSegment.Default
@@ -79,7 +74,6 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
         time: Boolean = state.showTime,
         dark: Int = state.darkMode,
         stats: List<String> = state.stats,
-        hidden: Boolean = state.statsHidden,
         chargingStats: List<String> = state.chargingStats,
         mediumStats: List<String> = state.mediumStats,
         mediumChargingStats: List<String> = state.mediumChargingStats,
@@ -87,7 +81,7 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
         runAction {
             controller.setPresentation(
                 liveVehicle = vehicle, liveCharging = charging, showName = name,
-                showTime = time, darkMode = dark, stats = stats, statsHidden = hidden,
+                showTime = time, darkMode = dark, stats = stats, statsHidden = false,
                 chargingStats = chargingStats, mediumStats = mediumStats,
                 mediumChargingStats = mediumChargingStats,
             )

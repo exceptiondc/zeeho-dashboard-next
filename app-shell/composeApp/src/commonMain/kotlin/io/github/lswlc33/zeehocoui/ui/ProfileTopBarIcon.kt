@@ -11,6 +11,9 @@ import androidx.compose.ui.unit.dp
 /** Android app package launched first when tapping [ProfileTopBarIcon]. */
 internal const val PROFILE_TOP_BAR_ICON_PACKAGE: String = "com.miHoYo.hkrpg"
 
+/** iOS deep link observed for the installed Honkai: Star Rail client. */
+internal const val PROFILE_TOP_BAR_ICON_IOS_SCHEME: String = "hsr://"
+
 /** Fallback URL opened in the external browser when [PROFILE_TOP_BAR_ICON_PACKAGE] is unavailable. */
 internal const val PROFILE_TOP_BAR_ICON_URL: String = "https://sr.mihoyo.com/cloud/"
 

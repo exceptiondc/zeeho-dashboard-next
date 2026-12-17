@@ -22,8 +22,10 @@ CODE_SIGN_STYLE = Automatic
 // Intentionally no DEVELOPMENT_TEAM, signing identity, or provisioning profile.
 // Kotlin 2.4.20 uses CONFIGURATION / SDK_NAME, not EFFECTIVE_PLATFORM_NAME.
 FRAMEWORK_SEARCH_PATHS = $(inherited) "$(BUILT_PRODUCTS_DIR)" "$(SRCROOT)/../app-shell/composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
-OTHER_LDFLAGS = $(inherited) -framework ZeehoCoui -weak_framework ActivityKit -weak_framework AppIntents
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
 CODE_SIGN_ENTITLEMENTS = Entitlements/App.entitlements
 // Optional machine-local team/profile settings; never commit signing credentials.
 #include? "Local.xcconfig"
+
+SWIFT_OBJC_BRIDGING_HEADER = $(SRCROOT)/ZeehoCouiApp/CarPlay/CarPlay-Bridging-Header.h
+OTHER_LDFLAGS = $(inherited) -framework ZeehoCoui -framework Network -framework AVFoundation -framework Security -framework CryptoKit -framework CoreMedia -framework VideoToolbox -framework CommonCrypto -weak_framework ActivityKit -weak_framework AppIntents

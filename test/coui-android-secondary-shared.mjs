@@ -154,7 +154,9 @@ test('native host entries dismiss the app-settings sheet before navigation', asy
   const entries = await readFile(new URL('SharedNativeSettingsEntries.kt', ui), 'utf8');
   const main = await readFile(new URL('../iosMain/kotlin/io/github/lswlc33/zeehocoui/MainViewController.kt', shared), 'utf8');
   // The renderer control was removed; iOS keeps the fixed serial mode in its host configuration.
-  assert.doesNotMatch(entries, /RowsCard\(|ArrowPreference\(|SwitchPreference\(|onOpen\(/);
+  assert.match(entries, /val route = CouiRoute.SystemSurfaces.path/);
+  assert.match(entries, /!widgetsAvailable \|\| !LocalAppHostCapabilities.current.allowsRoute\(route\)/);
+  assert.match(entries, /ArrowPreference\(title = stringResource\(Res.string.widget_title\), onClick = \{ onOpen\(route\) \}\)/);
   assert.doesNotMatch(entries, /ParallelRenderingPreference|LocalParallelRenderingPreference|ios_parallel_rendering/);
   assert.doesNotMatch(main, /PARALLEL_RENDERING_KEY|iosParallelRenderingPreference|LocalParallelRenderingPreference/);
   assert.match(main, /ComposeUIViewController\(configure = \{ parallelRendering = false \}\)/);

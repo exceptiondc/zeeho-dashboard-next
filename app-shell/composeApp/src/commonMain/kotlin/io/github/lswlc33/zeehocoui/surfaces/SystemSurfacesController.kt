@@ -50,6 +50,7 @@ public class SystemSurfacesController(
     private val platform: PlatformSystemSurfaces,
     private val appPlatform: AppPlatform,
     private val credentials: AppProtocolCredentials? = null,
+    private val syncWidgetsByDefault: Boolean = false,
 ) {
     private val mutex = Mutex()
     private val actionMutex = Mutex()
@@ -160,9 +161,7 @@ public class SystemSurfacesController(
             apply(call(buildJsonObject { put("clear",true) },f))
             persistedOwner=null
         } else {
-            // Same owner: keep the persisted configuration and credential so「允许小组件独立刷新」
-            // survives a cold start. Consent is still required the first time it is turned on, and
-            // any identity change path below/above clears both.
+            // Preserve the current owner across cold starts; identity changes clear its credential.
             apply(call(buildJsonObject { put("readOnly",true) },f))
         }
     }
@@ -225,7 +224,9 @@ public class SystemSurfacesController(
         return parse(cell) ?: parse(home)
     }
     public suspend fun synchronize(): SystemSurfacesResult = transact { f ->
-        if (state.value.enabled) {
+        if (syncWidgetsByDefault && f != null && state.value.appGroupAvailable && repository.state.value.status != null) {
+            publish(f, state.value.copy(enabled = true, backgroundRefresh = true, statsHidden = false), approved = true)
+        } else if (state.value.enabled) {
             publish(f,state.value)
         } else {
             val charging = currentChargingHint()

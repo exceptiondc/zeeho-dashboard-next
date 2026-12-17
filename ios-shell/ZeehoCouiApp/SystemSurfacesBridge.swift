@@ -150,6 +150,8 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
                 ZeehoWidgetCommandMailbox.clear()
             }
             try SystemSnapshotStore.activate(snapshot.owner)
+            WidgetHistoryStore.setActiveOwner(snapshot.owner.ownerIdentifierString)
+            UserDefaults.standard.set(AppGroup.current(), forKey: "zeehocoui.ios.app-group.identifier.v1")
             try SystemSnapshotStore.write(snapshot, expectedOwner: snapshot.owner)
             if let settings = boundSettings {
                 try SystemSnapshotStore.writeWidgetSettings(settings, expectedOwner: snapshot.owner)

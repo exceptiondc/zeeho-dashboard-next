@@ -10,6 +10,8 @@ public data class AppHostCapabilities(
     val widgets: Boolean = false,
     /** Shared CarWithin page and native transport are available on this host. */
     val carWithin: Boolean = false,
+    /** Native CarPlay receiver, exposed only by the iOS host. */
+    val carPlay: Boolean = false,
     val androidProjection: Boolean = false,
     val diagnostics: Boolean = false,
     /** Shared cloud task page/shortcuts can run without Android system services. */
@@ -27,6 +29,7 @@ public data class AppHostCapabilities(
         // Start controls still require MediaHostPort.ScreenCast inside the page.
         "cast" -> androidProjection || diagnostics
         "carlife" -> androidProjection || carWithin
+        "carplay" -> carPlay
         "ios_diagnostics" -> diagnostics
         else -> true
     }

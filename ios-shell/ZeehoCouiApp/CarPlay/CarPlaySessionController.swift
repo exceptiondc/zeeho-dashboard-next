@@ -1,0 +1,190 @@
+import Foundation
+import Network
+import CryptoKit
+import UIKit
+
+/// Public native facade for the new CarWithin virtual accessory and media receiver.
+/// All protocol state is serialized on a private queue; UI callbacks run on main.
+final class CarPlaySessionController {
+    enum Phase: String { case idle = "Idle", starting = "Starting", connected = "Connected", streaming = "Streaming", stopping = "Stopping", failed = "Failed" }
+    static let shared = CarPlaySessionController()
+    let previewView = H264Surface(frame: .zero)
+    var onState: ((Phase, String) -> Void)?
+    var onLog: ((String) -> Void)?
+    var onInstrumentVideo: ((Data, VideoCodec, Bool) -> Void)?
+    private let queue = DispatchQueue(label: "io.github.lswlc33.zeehocoui.carplay")
+    private var listener: NWListener?
+    private var connection: NWConnection?
+    private var media: CarPlayMediaSession?
+    private var probe: SameDeviceProbe?
+    private var generation = UUID()
+    private var session: Session?
+    private var config: ReceiverConfiguration?
+    private var identity: AccessoryIdentity?
+    private var receivedVideo = false
+    private init() { previewView.onKeyframeNeeded = { [weak self] reason in self?.log(reason) } }
+
+    @discardableResult
+    func start(options: [String: String]) -> Bool {
+        dispatchPrecondition(condition: .onQueue(.main))
+        queue.sync { stopOnQueue(emitIdle: false) }
+        guard let address = options["address"] ?? ReceiverConfiguration.wifiIPv4Address() else { fail("Wi-Fi IPv4 address unavailable"); return false }
+        let codec: VideoCodec = options["codec"] == "h265" ? .h265 : .h264
+        let config = ReceiverConfiguration(name: options["name"] ?? "Zeeho CarPlay", address: address, ssid: options["ssid"] ?? "", password: options["password"] ?? "", port: UInt16(options["port"] ?? "7000") ?? 7000, width: Int(options["width"] ?? "1280") ?? 1280, height: Int(options["height"] ?? "720") ?? 720, maxFPS: Int(options["fps"] ?? "60") ?? 60, videoCodec: codec, wifiChannel: UInt8(options["channel"] ?? "36") ?? 36, audioEnabled: options["audio"] != "false", browserAudio: false, externalMapEnabled: false, usesLocalIOS16Compatibility: ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 17, widthPhysicalMM: 200, rightHandDrive: false, viewArea: .full, deviceID: options["deviceID"] ?? UUID().uuidString)
+        guard let identity = try? AccessoryIdentityStore.load() else { fail("MFi accessory identity is unavailable"); return false }
+        self.config = config; self.identity = identity; generation = UUID(); setPhase(.starting, "正在启动本机 CarPlay 配件")
+        let run = generation
+        queue.async { [weak self] in
+            guard let self, self.generation == run else { return }
+            self.startListener(configuration: config, identity: identity, generation: run)
+            let probe = SameDeviceProbe()
+            probe.onLog = { [weak self] in self?.log($0) }
+            probe.onStage = { [weak self] in self?.setPhase(.connected, $0) }
+            probe.onFinished = { [weak self] message in self?.fail(message) }
+            self.probe = probe
+            DispatchQueue.main.async { [weak self, weak probe] in
+                guard let self, let probe, self.generation == run else { return }
+                probe.start(configuration: config, identity: identity, expectsLocalControl: true)
+            }
+        }
+        return true
+    }
+
+    @discardableResult
+    func stop() -> Bool {
+        if Thread.isMainThread { setPhase(.stopping, "正在停止 CarPlay"); queue.async { [weak self] in self?.stopOnQueue() } } else { stopOnQueue() }
+        return true
+    }
+
+    func openPreview() -> UIView { previewView }
+
+    @discardableResult
+    func action(_ action: String) -> Bool {
+        switch action {
+        case "stop": return stop()
+        case "keyframe": requestKeyFrame(); return true
+        default: return false
+        }
+    }
+
+    private func requestKeyFrame() { queue.async { [weak self] in _ = self?.media?.requestKeyFrame() } }
+
+    private func startListener(configuration: ReceiverConfiguration, identity: AccessoryIdentity, generation: UUID) {
+        do {
+            let listener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: configuration.port) ?? .any)
+            self.listener = listener
+            listener.stateUpdateHandler = { [weak self, weak listener] state in
+                guard let self, let listener, self.generation == generation, self.listener === listener else { return }
+                if case .ready = state { self.log("RTSP 接收端口已就绪") }
+                if case .failed(let error) = state { self.fail(error.localizedDescription) }
+            }
+            listener.newConnectionHandler = { [weak self] connection in
+                guard let self, self.connection == nil, self.generation == generation else { connection.cancel(); return }
+                self.connection = connection; self.session = Session(credentials: try? AirPlayCredentials())
+                if case let .hostPort(host, _) = connection.endpoint, let session = self.session { session.peerAddress = "\(host)" }
+                connection.stateUpdateHandler = { [weak self, weak connection] state in
+                    guard let self, let connection, self.generation == generation else { return }
+                    if case .ready = state { self.setPhase(.connected, "CarPlay 控制连接已建立"); self.receive(connection, configuration: configuration, identity: identity, generation: generation) }
+                    if case .failed = state { self.connection = nil }
+                    if case .cancelled = state { self.connection = nil }
+                }
+                connection.start(queue: self.queue)
+            }
+            listener.start(queue: queue)
+        } catch { fail(error.localizedDescription) }
+    }
+
+    private final class Session {
+        var parser = RTSPParser()
+        var setup: PairSetup?
+        var verify: PairVerify?
+        var cipher: ControlCipher?
+        var media: CarPlayMediaSession?
+        var authenticated = false
+        var peerAddress = "127.0.0.1"
+        let verified = CarPlayMediaSession.VerifiedMediaStreams()
+        init(credentials: AirPlayCredentials?) {
+            if let credentials { setup = PairSetup(identifier: credentials.identifier, signingKey: credentials.signingKey) { try credentials.saveController($0, key: $1) }; verify = PairVerify(identifier: credentials.identifier, signingKey: credentials.signingKey) { try? credentials.controller($0) } }
+        }
+    }
+
+    private func receive(_ connection: NWConnection, configuration: ReceiverConfiguration, identity: AccessoryIdentity, generation: UUID) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 32768) { [weak self] data, _, complete, error in
+            guard let self, self.generation == generation, let session = self.session else { return }
+            do {
+                if let data, !data.isEmpty {
+                    var input = data
+                    while true {
+                        let plaintext = try session.cipher?.receive(input) ?? input
+                        guard let request = try session.parser.append(plaintext, maximumRequests: 1).first else { break }
+                        let cipher = session.cipher
+                        let response = try self.respond(request, session: session, configuration: configuration, identity: identity)
+                        let encoded = response.encoded(for: request)
+                        let wire = try cipher?.encrypt(encoded) ?? encoded
+                        connection.send(content: wire, completion: .contentProcessed { _ in })
+                        input = Data()
+                        if session.cipher == nil, let keys = session.verify?.keys {
+                            session.cipher = ControlCipher(readKey: keys.read, writeKey: keys.write)
+                            DispatchQueue.main.async { [weak self] in self?.probe?.didVerifyControl() }
+                            input = session.parser.takeBufferedData()
+                        }
+                    }
+                }
+                if complete || error != nil { self.connection = nil; session.media?.stop(); return }
+                self.receive(connection, configuration: configuration, identity: identity, generation: generation)
+            } catch { self.log("CarPlay 控制失败：\(error.localizedDescription)"); connection.cancel(); self.connection = nil }
+        }
+    }
+
+    private func respond(_ request: RTSPRequest, session: Session, configuration: ReceiverConfiguration, identity: AccessoryIdentity) throws -> RTSPResponse {
+        switch (request.method, request.target.split(separator: "?").first.map(String.init) ?? request.target) {
+        case ("OPTIONS", _): return RTSPResponse()
+        case ("POST", "/pair-setup"):
+            guard let setup = session.setup else { throw ProtocolError.malformed("pair-setup unavailable") }; return RTSPResponse(body: try setup.handle(request.body), contentType: "application/pairing+tlv8")
+        case ("POST", "/pair-verify"):
+            guard let verify = session.verify else { throw ProtocolError.malformed("pair-verify unavailable") }; let body = try verify.handle(request.body); return RTSPResponse(body: body, contentType: "application/pairing+tlv8")
+        case ("POST", "/auth-setup"):
+            session.authenticated = true; return RTSPResponse(body: try MFiSAP.respond(to: request.body, identity: identity))
+        case ("GET", "/info"), ("POST", "/info"):
+            return RTSPResponse(body: try PropertyListSerialization.data(fromPropertyList: CarPlayInfo.build(configuration), format: .binary, options: 0), contentType: "application/x-apple-binary-plist")
+        case ("SETUP", _):
+            guard session.authenticated || session.cipher != nil else { throw ProtocolError.malformed("SETUP before authentication") }
+            if session.media == nil {
+                let media = CarPlayMediaSession(queue: queue, secret: session.verify?.mediaSecret ?? SymmetricKey(size: .bits256), peerAddress: session.peerAddress, audioEnabled: configuration.audioEnabled, hevc: configuration.videoCodec == .h265, verifiedStreams: session.verified)
+                media.onLog = { [weak self] in self?.log($0) }
+                media.onStartupMilestone = { [weak self] milestone in
+                    DispatchQueue.main.async { [weak self] in self?.probe?.noteStartupMilestone(milestone) }
+                }
+                media.onVideo = { [weak self] data, codec in self?.deliverVideo(data, codec: codec) }
+                session.media = media
+                self.media = media
+            }
+            return RTSPResponse(body: try session.media!.setup(request.body), contentType: "application/x-apple-binary-plist")
+        case ("RECORD", _): setPhase(.streaming, "CarPlay 正在输出视频"); return RTSPResponse()
+        case ("TEARDOWN", _): session.media?.stop(); session.media = nil; media = nil; return RTSPResponse()
+        default: return RTSPResponse()
+        }
+    }
+
+    private func deliverVideo(_ data: Data, codec: VideoCodec) {
+        let consume = { [weak self] in
+            guard let self else { return }
+            if !self.receivedVideo {
+                self.receivedVideo = true
+                self.probe?.didReceiveVideo()
+                self.setPhase(.streaming, "CarPlay 正在输出视频")
+            }
+            try? self.previewView.enqueue(accessUnit: data, codec: codec)
+            self.onInstrumentVideo?(data, codec, codec.isRandomAccess(data))
+        }
+        if Thread.isMainThread { consume() } else { DispatchQueue.main.async(execute: consume) }
+    }
+    private func stopOnQueue(emitIdle: Bool = true) { generation = UUID(); probe?.stop(); probe = nil; session?.media?.stop(); session = nil; connection?.cancel(); connection = nil; listener?.cancel(); listener = nil; media = nil; config = nil; identity = nil; receivedVideo = false; DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.previewView.reset()
+            if emitIdle { self.setPhase(.idle, "已停止") }
+        } }
+    private func setPhase(_ phase: Phase, _ message: String) { DispatchQueue.main.async { [weak self] in self?.onState?(phase, message) } }
+    private func log(_ message: String) { DispatchQueue.main.async { [weak self] in self?.onLog?(message) } }
+    private func fail(_ message: String) { stopOnQueue(emitIdle: false); setPhase(.failed, message) }
+}

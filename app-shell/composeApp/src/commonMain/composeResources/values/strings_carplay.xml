@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="carplay_title">CarPlay vehicle link</string>
+    <string name="carplay_status_category">Connection status</string>
+    <string name="carplay_preview_category">Instrument preview</string>
+    <string name="carplay_session_category">CarPlay session</string>
+    <string name="carplay_tools_category">Vehicle tools</string>
+    <string name="carplay_logs_category">Session log</string>
+    <string name="carplay_state_idle">Ready</string>
+    <string name="carplay_state_starting">Starting</string>
+    <string name="carplay_state_connected">Connected</string>
+    <string name="carplay_state_streaming">Streaming</string>
+    <string name="carplay_state_stopping">Stopping</string>
+    <string name="carplay_state_failed">Failed</string>
+    <string name="carplay_ready">Start a verified CarPlay session for the selected vehicle.</string>
+    <string name="carplay_unavailable">CarPlay is unavailable on this host.</string>
+    <string name="carplay_start">Start CarPlay</string>
+    <string name="carplay_stop">Stop CarPlay</string>
+    <string name="carplay_wifi">Vehicle Wi-Fi</string>
+    <string name="carplay_system_wifi">Open system Wi-Fi</string>
+    <string name="carplay_obd">OBD settings</string>
+    <string name="carplay_market">Open vehicle app market</string>
+    <string name="carplay_logs_empty">No session logs yet.</string>
+</resources>
