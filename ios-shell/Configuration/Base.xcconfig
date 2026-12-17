@@ -28,4 +28,4 @@ CODE_SIGN_ENTITLEMENTS = Entitlements/App.entitlements
 #include? "Local.xcconfig"
 
 SWIFT_OBJC_BRIDGING_HEADER = $(SRCROOT)/ZeehoCouiApp/CarPlay/CarPlay-Bridging-Header.h
-OTHER_LDFLAGS = $(inherited) -framework ZeehoCoui -framework Network -framework AVFoundation -framework Security -framework CryptoKit -framework CoreMedia -framework VideoToolbox -framework CommonCrypto -weak_framework ActivityKit -weak_framework AppIntents
+OTHER_LDFLAGS = $(inherited) -framework ZeehoCoui -framework Network -framework AVFoundation -framework Security -framework CryptoKit -framework CoreMedia -framework VideoToolbox -weak_framework ActivityKit -weak_framework AppIntents
