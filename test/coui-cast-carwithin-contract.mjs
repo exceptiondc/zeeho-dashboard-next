@@ -11,6 +11,13 @@ assert.match(control, /scheduleAtFixedRate\([\s\S]*CastWire\.MSG_PING[\s\S]*1, 1
 assert.match(control, /synchronized \(writeLock\)/);
 assert.ok(control.includes('sendSession(current.getOutputStream(), CastWire.MSG_MIRROR_CONTROL, jsonBytes("{\\"control\\":0}"));'));
 const carLife = readFileSync(new URL('../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiCarLifeActivity.kt', import.meta.url), 'utf8');
+const projection = readFileSync(new URL('../app-shell/webnext/src/main/java/com/example/carwithin/ProjectionService.kt', import.meta.url), 'utf8');
+const host = readFileSync(new URL('../app-shell/webnext/src/main/java/com/example/carwithin/LocalCarLifeHost.kt', import.meta.url), 'utf8');
+assert.match(carLife, /service\.launchHost\(this\)/);
+assert.doesNotMatch(carLife, /com\.oplus\.ocar/);
+assert.ok(projection.includes('session.link.configureHost(host.protocolMinor, host.defersChannels, host.officialDeviceInfo)'));
+assert.ok(host.includes('XIAOMI("小米 CarWith", "com.miui.carlink", protocolMinor = 1, defersChannels = true, officialDeviceInfo = true)'));
+assert.ok(host.includes('com.miui.carlink.castfwk.usb.CarlifeAdbActivity'));
 const stream = readFileSync(new URL('../app-shell/webnext/src/main/java/com/example/carwithin/StreamProfile.java', import.meta.url), 'utf8');
 assert.match(stream, /zeeho62\(\)\{return new StreamProfile\(1024,480,25,2500000,0,Scale\.STRETCH/);
 assert.match(carLife, /setOnClickListener \{ showFullscreenButton = true \}/);

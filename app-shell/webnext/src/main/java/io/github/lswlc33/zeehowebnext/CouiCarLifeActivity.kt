@@ -241,13 +241,7 @@ class CouiCarLifeActivity : ComponentActivity() {
 
     private fun startSource(service: ProjectionService) {
         service.startCarLife(withInstrument = true, canReconnect = hasWifiPermission())
-        val carPlus = "com.oplus.ocar"
-        val direct = Intent().setComponent(ComponentName(carPlus, "$carPlus.CarlifeActivity"))
-        if (runCatching { startActivity(direct) }.isSuccess) return
-        val launcher = packageManager.getLaunchIntentForPackage(carPlus)
-        if (launcher == null || runCatching { startActivity(launcher) }.isFailure) {
-            service.record(getString(R.string.cl_open_car_plus))
-        }
+        service.launchHost(this)
     }
 
     override fun onDestroy() {
