@@ -1,8 +1,6 @@
 package io.github.lswlc33.zeehocoui.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -11,10 +9,9 @@ import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.surfaces.SystemSurfacesController
 import io.github.lswlc33.zeehocoui.surfaces.SystemSurfacesResult
 import io.github.suqi8.coui.kmp.basic.*
-import io.github.suqi8.coui.kmp.layout.DialogButtonBar
-import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import io.github.suqi8.coui.kmp.preference.PreferenceCategory
+import io.github.suqi8.coui.kmp.preference.OverlayDropdownPreference
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.launch
@@ -53,40 +50,26 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
         }
     }
 
-    var consent by remember { mutableStateOf("") }
-    var consentEpoch by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    var themeSheetOpen by remember { mutableStateOf(false) }
     var editingSlot by remember { mutableStateOf<WidgetStatSlot?>(null) }
     var statsSegment by remember { mutableStateOf(WidgetStatsSegment.Default) }
-    var compactSheet by remember { mutableStateOf("") }
 
     val busy = task.busy || state.busy
     val chargingStatsActive = statsSegment == WidgetStatsSegment.Charging
-    val canShare = app.accountsLoaded && app.vehicle != null && state.supported
     val displayedStats = remember(state.stats) { visibleWidgetStats(state.stats) }
     val displayedMediumStats = remember(state.mediumStats) { visibleMediumStats(state.mediumStats) }
     val displayedChargingStats = remember(state.chargingStats) { visibleChargingStats(state.chargingStats) }
     val displayedMediumChargingStats = remember(state.mediumChargingStats, state.mediumStats) {
         visibleMediumChargingStats(state.mediumChargingStats, state.mediumStats)
     }
-    val compactOptions = remember { listOf("soc","range","voltage","current","power","total","today","last","duration",
-        "tireFront","tireRear","tireTempFront","tireTempRear","integral","unread")
-        .mapNotNull { key -> widgetStatOptions.firstOrNull { it.first == key }?.let { key to it.second } } }
-    val compactLabels = compactOptions.associate { (key, labelRes) -> key to stringResource(labelRes) }
-    fun compactLabel(key: String): String = compactLabels[key] ?: key
-
     LaunchedEffect(controller) { runAction(notifySuccess = false) { controller.synchronize() } }
-    LaunchedEffect(app.accountEpoch, app.vehicleEpoch) {
-        consent = ""
-        consentEpoch = null
-        themeSheetOpen = false
+    LaunchedEffect(controller, state.loaded, state.enabled, app.accountsLoaded, app.vehicle?.vin, state.errorCode) {
+        if (state.loaded && !state.enabled && !state.busy && app.accountsLoaded && app.vehicle != null && state.errorCode.isEmpty()) {
+            runAction { controller.setEnabled(true) }
+        }
+    }
+    LaunchedEffect(controller, app.accountEpoch, app.vehicleEpoch) {
         editingSlot = null
         statsSegment = WidgetStatsSegment.Default
-    }
-
-    fun requestConsent(kind: String) {
-        consentEpoch = app.accountEpoch to app.vehicleEpoch
-        consent = kind
     }
 
     fun presentation(
@@ -97,28 +80,27 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
         dark: Int = state.darkMode,
         stats: List<String> = state.stats,
         hidden: Boolean = state.statsHidden,
-        leading: String = state.compactLeading,
-        trailing: String = state.compactTrailing,
         chargingStats: List<String> = state.chargingStats,
         mediumStats: List<String> = state.mediumStats,
         mediumChargingStats: List<String> = state.mediumChargingStats,
     ) {
         runAction {
             controller.setPresentation(
-                vehicle, charging, name, time, dark, stats, hidden, leading, trailing,
-                chargingStats, mediumStats, mediumChargingStats,
+                liveVehicle = vehicle, liveCharging = charging, showName = name,
+                showTime = time, darkMode = dark, stats = stats, statsHidden = hidden,
+                chargingStats = chargingStats, mediumStats = mediumStats,
+                mediumChargingStats = mediumChargingStats,
             )
         }
     }
 
-    val themeLabels = listOf(
-        -1 to Res.string.widget_theme_system,
-        0 to Res.string.widget_theme_light,
-        1 to Res.string.widget_theme_dark,
-    )
-    val currentThemeLabel = stringResource(
-        themeLabels.firstOrNull { it.first == state.darkMode }?.second ?: Res.string.widget_theme_system
-    )
+    val themeValues = listOf(-1, 0, 1)
+    val themeItems = listOf(
+        Res.string.widget_theme_system,
+        Res.string.widget_theme_light,
+        Res.string.widget_theme_dark,
+    ).map { stringResource(it) }
+    val themeIndex = themeValues.indexOf(state.darkMode).coerceAtLeast(0)
 
     val sharingStatusText = when {
         !state.appGroupAvailable -> stringResource(Res.string.widget_status_appgroup_missing)
@@ -155,143 +137,6 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
         title = stringResource(Res.string.widget_title),
         onBack = onBack,
         snackbarHostState = snackbar,
-        overlays = {
-            CouiOverlayDialog(
-                show = consent.isNotEmpty(),
-                title = stringResource(
-                    if (consent == "background") Res.string.widget_background_confirm else Res.string.widget_enable_confirm
-                ),
-                summary = stringResource(
-                    if (consent == "background") Res.string.widget_background_body else Res.string.widget_enable_body
-                ),
-                onDismissRequest = { consent = "" },
-            ) {
-                DialogButtonBar(
-                    negative = DialogButtonBarAction(stringResource(Res.string.ios_cancel)) { consent = "" },
-                    positive = DialogButtonBarAction(stringResource(Res.string.ios_confirm), recommended = true) {
-                        val approved = consent
-                        val expected = consentEpoch ?: return@DialogButtonBarAction
-                        consent = ""
-                        consentEpoch = null
-                        runAction {
-                            if (approved == "background") {
-                                controller.setBackgroundRefresh(
-                                    true,
-                                    credentialApproved = true,
-                                    expectedAccountEpoch = expected.first,
-                                    expectedVehicleEpoch = expected.second,
-                                )
-                            } else {
-                                controller.setEnabled(
-                                    true,
-                                    expectedAccountEpoch = expected.first,
-                                    expectedVehicleEpoch = expected.second,
-                                )
-                            }
-                        }
-                    },
-                )
-            }
-
-            CouiBottomSheet(
-                show = themeSheetOpen,
-                title = stringResource(Res.string.widget_theme),
-                onDismiss = { themeSheetOpen = false },
-            ) {
-                Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-                    themeLabels.forEachIndexed { idx, (value, labelRes) ->
-                        val choose = {
-                            themeSheetOpen = false
-                            if (!busy && state.darkMode != value) presentation(dark = value)
-                        }
-                        BasicComponent(
-                            title = stringResource(labelRes),
-                            endActions = { RadioButton(selected = state.darkMode == value, onClick = choose) },
-                            onClick = choose,
-                        )
-                        if (idx < themeLabels.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    }
-                }
-            }
-
-            CouiBottomSheet(
-                show = compactSheet.isNotEmpty(),
-                title = stringResource(if (compactSheet == "leading") Res.string.widget_compact_leading else Res.string.widget_compact_trailing),
-                onDismiss = { compactSheet = "" },
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
-                ) {
-                    val kind = compactSheet
-                    val currentKey = if (kind == "leading") state.compactLeading else state.compactTrailing
-                    compactOptions.forEachIndexed { idx, (key, labelRes) ->
-                        val choose = {
-                            compactSheet = ""
-                            if (!busy && key != currentKey) {
-                                if (kind == "leading") presentation(leading = key) else presentation(trailing = key)
-                            }
-                        }
-                        BasicComponent(
-                            title = stringResource(labelRes),
-                            endActions = { RadioButton(selected = currentKey == key, onClick = choose) },
-                            onClick = choose,
-                        )
-                        if (idx < compactOptions.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    }
-                }
-            }
-
-            val slot = editingSlot
-            val slotLabelRes = slot?.let {
-                if (it.size == WidgetStatSize.Medium) mediumSlotLabels[it.index] else widgetSlotLabels[it.index]
-            }
-            CouiBottomSheet(
-                show = slot != null,
-                title = slotLabelRes?.let { stringResource(it) },
-                onDismiss = { editingSlot = null },
-            ) {
-                if (slot != null) {
-                    val sheetStats = when (slot.size) {
-                        WidgetStatSize.Medium ->
-                            if (chargingStatsActive) displayedMediumChargingStats else displayedMediumStats
-                        WidgetStatSize.Large -> if (chargingStatsActive) displayedChargingStats else displayedStats
-                    }
-                    val currentKey = sheetStats.getOrElse(slot.index) { widgetStatOptions.first().first }
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 420.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = 16.dp)
-                    ) {
-                        widgetStatOptions.forEachIndexed { idx, (key, labelRes) ->
-                            val choose = {
-                                editingSlot = null
-                                if (!busy) {
-                                    val next = when (slot.size) {
-                                        WidgetStatSize.Medium -> replaceMediumWidgetStat(sheetStats, slot.index, key)
-                                        WidgetStatSize.Large -> replaceWidgetStat(sheetStats, slot.index, key)
-                                    }
-                                    when {
-                                        slot.size == WidgetStatSize.Medium && chargingStatsActive ->
-                                            presentation(mediumChargingStats = next)
-                                        slot.size == WidgetStatSize.Medium -> presentation(mediumStats = next)
-                                        chargingStatsActive -> presentation(chargingStats = next)
-                                        else -> presentation(stats = next)
-                                    }
-                                }
-                            }
-                            BasicComponent(
-                                title = stringResource(labelRes),
-                                endActions = { RadioButton(selected = currentKey == key, onClick = choose) },
-                                onClick = choose,
-                            )
-                            if (idx < widgetStatOptions.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                        }
-                    }
-                }
-            }
-        },
     ) {
         // 1. Status overview
         item(key = "sec-status") {
@@ -336,57 +181,6 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
             }
         }
 
-        // 2. Home screen widget sharing & sync
-        item(key = "sec-sharing") {
-            PreferenceCategory(title = stringResource(Res.string.widget_section_sharing))
-        }
-        item(key = "card-sharing") {
-            RowsCard {
-                item {
-                    SwitchPreference(
-                        title = stringResource(Res.string.widget_enable),
-                        summary = stringResource(Res.string.widget_enable_hint),
-                        checked = state.enabled,
-                        enabled = !busy && (canShare || state.enabled),
-                        onCheckedChange = { checked ->
-                            if (checked) requestConsent("sharing") else runAction { controller.setEnabled(false) }
-                        },
-                    )
-                }
-                item {
-                    SwitchPreference(
-                        title = stringResource(Res.string.widget_background),
-                        summary = stringResource(Res.string.widget_background_hint),
-                        checked = state.backgroundRefresh,
-                        enabled = !busy && state.enabled,
-                        onCheckedChange = { checked ->
-                            if (checked) requestConsent("background") else runAction { controller.setBackgroundRefresh(false) }
-                        },
-                    )
-                }
-                item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        LoadingButton(
-                            text = stringResource(Res.string.widget_sync),
-                            isLoading = busy,
-                            loadingText = stringResource(Res.string.ios_working),
-                            enabled = state.enabled && canShare,
-                            onClick = {
-                                runAction {
-                                    val result = controller.refresh()
-                                    val error = controller.repository.state.value.error
-                                    if (error.isBlank()) result else SystemSurfacesResult(false, error)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            materialBackdrop = false,
-                        )
-                    }
-                }
-            }
-        }
-
         // 3. Live Activities (Dynamic Island & Lock Screen)
         item(key = "sec-live") {
             PreferenceCategory(title = stringResource(Res.string.widget_section_live_activity))
@@ -412,29 +206,6 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
             }
         }
 
-        // 3b. Dynamic Island compact parameters (two numeric values only)
-        item(key = "card-compact") {
-            RowsCard {
-                item {
-                    ArrowPreference(
-                        title = stringResource(Res.string.widget_compact_leading),
-                        summary = stringResource(Res.string.widget_compact_hint),
-                        enabled = !busy && state.enabled,
-                        endActions = { SurfaceTrailingText(compactLabel(state.compactLeading)) },
-                        onClick = { compactSheet = "leading" },
-                    )
-                }
-                item {
-                    ArrowPreference(
-                        title = stringResource(Res.string.widget_compact_trailing),
-                        enabled = !busy && state.enabled,
-                        endActions = { SurfaceTrailingText(compactLabel(state.compactTrailing)) },
-                        onClick = { compactSheet = "trailing" },
-                    )
-                }
-            }
-        }
-
         // 4. Background Location Keep-Alive (Off / Charging-only / Always)
         item(key = "sec-keepalive") {
             PreferenceCategory(title = stringResource(Res.string.widget_section_keepalive))
@@ -455,11 +226,11 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                         BasicComponent(
                             title = stringResource(titleRes),
                             summary = stringResource(hintRes),
-                            enabled = !busy && state.supported,
+                            enabled = !busy && state.supported && state.enabled,
                             endActions = {
                                 RadioButton(
                                     selected = selected,
-                                    enabled = !busy && state.supported,
+                                    enabled = !busy && state.supported && state.enabled,
                                     onClick = select,
                                 )
                             },
@@ -508,56 +279,41 @@ internal fun SystemSurfacesPage(controller: SystemSurfacesController, app: AppSt
                     )
                 }
                 item {
-                    ArrowPreference(
-                        title = stringResource(Res.string.widget_theme),
-                        enabled = !busy && state.enabled,
-                        endActions = { SurfaceTrailingText(currentThemeLabel) },
-                        onClick = { themeSheetOpen = true },
-                    )
-                }
-            }
-        }
-
-        // 6. Statistics: the 4×2 (two slots) and 4×4 (six slots) lists are stored and edited separately.
-        item(key = "sec-stats") {
-            PreferenceCategory(title = stringResource(Res.string.widget_section_stats))
-        }
-        item(key = "card-stats") {
-            RowsCard {
-                item {
-                    SwitchPreference(
-                        title = stringResource(Res.string.widget_show_statistics),
-                        summary = stringResource(Res.string.widget_stats_hint),
-                        checked = !state.statsHidden,
-                        enabled = !busy && state.enabled,
-                        onCheckedChange = { presentation(hidden = !it) },
-                    )
-                }
-                item {
-                    Column(Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(Res.string.widget_stats_mode_hint),
-                            style = COUITheme.textStyles.bodyM,
-                            color = COUITheme.colorScheme.labelSecondary,
-                            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
-                        )
-                        ChipTabRow(
-                            tabs = listOf(
-                                Res.string.widget_stats_mode_default,
-                                Res.string.widget_stats_mode_charging,
-                            ).map { stringResource(it) },
-                            selectedTabIndex = statsSegment.ordinal,
-                            onTabSelected = { index ->
-                                if (!busy) statsSegment = WidgetStatsSegment.entries.getOrNull(index)
-                                    ?: WidgetStatsSegment.Default
+                    CouiOverlayLifetime {
+                        OverlayDropdownPreference(
+                            title = stringResource(Res.string.widget_theme),
+                            items = themeItems,
+                            selectedIndex = themeIndex,
+                            enabled = !busy && state.enabled,
+                            onSelectedIndexChange = { index ->
+                                val value = themeValues.getOrNull(index) ?: return@OverlayDropdownPreference
+                                if (!busy && state.darkMode != value) presentation(dark = value)
                             },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(vertical = 10.dp),
                         )
                     }
                 }
             }
         }
-        if (state.enabled && !state.statsHidden) {
+
+        item(key = "sec-stats") {
+            PreferenceCategory(title = stringResource(Res.string.widget_section_stats))
+        }
+        item(key = "stats-segment") {
+            SegmentButton(
+                items = listOf(
+                    stringResource(Res.string.widget_stats_mode_default),
+                    stringResource(Res.string.widget_stats_mode_charging),
+                ),
+                selectedIndex = statsSegment.ordinal,
+                onSelectedIndexChange = { index ->
+                    if (!busy) statsSegment = WidgetStatsSegment.entries.getOrNull(index)
+                        ?: WidgetStatsSegment.Default
+                },
+                enabled = state.enabled,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+            )
+        }
+        if (state.enabled) {
             item(key = "sec-stats-medium") {
                 PreferenceCategory(title = stringResource(Res.string.widget_stats_medium_title))
             }

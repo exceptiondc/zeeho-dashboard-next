@@ -21,7 +21,7 @@ public data class PendingSurfaceAction(val id: String, val action: String, val o
 public data class SystemSurfacesState(
     val supported: Boolean = false, val loaded: Boolean = false,
     val enabled: Boolean = false, val backgroundRefresh: Boolean = false,
-    val liveVehicle: Boolean = false, val liveCharging: Boolean = false,
+    val liveVehicle: Boolean = true, val liveCharging: Boolean = true,
     val showName: Boolean = true, val showTime: Boolean = true, val darkMode: Int = -1,
     /** 4×4 大号六格统计（空表示沿用默认顺序）。 */
     val stats: List<String> = emptyList(), val statsHidden: Boolean = false,
@@ -239,6 +239,7 @@ public class SystemSurfacesController(
     }
     public suspend fun setKeepAliveMode(mode: String): SystemSurfacesResult = transact { f ->
         if (mode !in keepAliveModes) failure("INVALID_SETTINGS")
+        if (mode != "off" && !state.value.enabled) failure("SURFACE_DISABLED")
         val charging = currentChargingHint()
         val reply = call(buildJsonObject {
             put("keepAliveMode", mode)
@@ -250,7 +251,7 @@ public class SystemSurfacesController(
         expectedVehicleEpoch: Long? = null): SystemSurfacesResult = transact(expectedAccountEpoch,expectedVehicleEpoch) { f ->
         if (!enabled) {
             apply(call(buildJsonObject { put("clear",true) },f))
-        } else publish(f,state.value.copy(enabled=true,backgroundRefresh=false))
+        } else publish(f,state.value.copy(enabled=true))
     }
     public suspend fun setPresentation(liveVehicle: Boolean, liveCharging: Boolean, showName: Boolean,
         showTime: Boolean, darkMode: Int, stats: List<String>, statsHidden: Boolean,

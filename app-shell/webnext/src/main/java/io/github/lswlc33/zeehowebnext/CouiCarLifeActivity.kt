@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -171,6 +170,29 @@ class CouiCarLifeActivity : ComponentActivity() {
                         Card(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                             CardListGroup {
                                 item {
+                                    CarLifeChoice(
+                                        stringResource(R.string.cl_protocol),
+                                        when (state.hostMode) {
+                                            "XIAOMI" -> stringResource(R.string.cl_protocol_xiaomi)
+                                            "OPPO" -> stringResource(R.string.cl_protocol_oppo)
+                                            "VIVO_JOVI" -> stringResource(R.string.cl_protocol_vivo)
+                                            "BAIDU_CARLIFE" -> stringResource(R.string.cl_protocol_baidu)
+                                            "HONOR" -> stringResource(R.string.cl_protocol_honor)
+                                            else -> stringResource(R.string.cl_protocol_auto)
+                                        },
+                                        !state.carLifeRunning,
+                                        listOf(
+                                            "AUTO" to R.string.cl_protocol_auto,
+                                            "XIAOMI" to R.string.cl_protocol_xiaomi,
+                                            "OPPO" to R.string.cl_protocol_oppo,
+                                            "VIVO_JOVI" to R.string.cl_protocol_vivo,
+                                            "BAIDU_CARLIFE" to R.string.cl_protocol_baidu,
+                                            "HONOR" to R.string.cl_protocol_honor,
+                                        ).map { (mode, label) ->
+                                            DropdownItem(text = stringResource(label), selected = state.hostMode == mode, onClick = { service.selectHostMode(mode) }) }
+                                    )
+                                }
+                                item {
                                     BasicComponent(
                                         title = stringResource(if (state.carLifeRunning) R.string.cl_stop_source else R.string.cl_start_source),
                                         summary = state.source,
@@ -274,46 +296,28 @@ private fun CarLifeSettings(service: ProjectionService, state: ProjectionState) 
 }
 
 @Composable
-private fun CarLifeChoice(title: String, value: String, enabled: Boolean, summary: String?, items: List<DropdownItem>) {
+private fun CarLifeChoice(title: String, value: String, enabled: Boolean, items: List<DropdownItem>) {
     var expanded by remember(enabled) { mutableStateOf(false) }
-    val colors = COUITheme.colorScheme
-    val thumbColor = if (enabled) colors.primary else colors.labelTertiary
-    BasicComponent(
-        title = title,
-        summary = summary,
-        enabled = enabled,
-        onClick = { expanded = true },
-        endActions = {
-            Box {
-                Row(
-                    modifier = Modifier.background(thumbColor.copy(alpha = if (expanded) 0.18f else 0.10f), CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(value, color = thumbColor,
-                        style = COUITheme.textStyles.bodyM, fontWeight = FontWeight.SemiBold)
-                    Icon(COUIIcons.ExpandMore, null, Modifier.size(16.dp).rotate(if (expanded) 180f else 0f), tint = thumbColor)
-                }
-                CouiOverlayLifetime {
-                    OverlayDropdownPopup(
-                        entry = DropdownEntry(items = items),
-                        show = expanded,
-                        onDismiss = { expanded = false },
-                        onDismissFinished = {},
-                        maxHeight = null,
-                        dropdownColors = DropdownDefaults.dropdownColors(
-                            selectedContentColor = colors.labelPrimary,
-                            selectedContainerColor = colors.primary.copy(alpha = 0.13f),
-                            selectedIndicatorColor = colors.primary,
-                        ),
-                        renderInRootScaffold = true,
-                        collapseOnSelection = true,
-                    )
-                }
-            }
-        },
-    )
+    CouiOverlayLifetime {
+        Box {
+            BasicComponent(
+                title = title,
+                summary = value,
+                enabled = enabled,
+                onClick = { expanded = true },
+            )
+            OverlayDropdownPopup(
+                entry = DropdownEntry(items = items),
+                show = expanded,
+                onDismiss = { expanded = false },
+                onDismissFinished = {},
+                maxHeight = null,
+                dropdownColors = DropdownDefaults.dropdownColors(),
+                renderInRootScaffold = true,
+                collapseOnSelection = true,
+            )
+        }
+    }
 }
 
 @Composable

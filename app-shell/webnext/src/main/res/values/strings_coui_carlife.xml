@@ -4,6 +4,14 @@
     <string name="cl_instrument">仪表</string>
     <string name="cl_connect">连接仪表</string>
     <string name="cl_disconnect">断开仪表</string>
+    <string name="cl_protocol">连接协议</string>
+    <string name="cl_protocol_summary">自动本机车联组件或手动指定协议</string>
+    <string name="cl_protocol_auto">自动</string>
+    <string name="cl_protocol_xiaomi">小米</string>
+    <string name="cl_protocol_oppo">OPPO Car+</string>
+    <string name="cl_protocol_vivo">vivo</string>
+    <string name="cl_protocol_baidu">百度</string>
+    <string name="cl_protocol_honor">荣耀</string>
     <string name="cl_start_source">启动车机互联</string>
     <string name="cl_stop_source">停止车机互联</string>
     <string name="cl_send_output">投送到仪表</string>

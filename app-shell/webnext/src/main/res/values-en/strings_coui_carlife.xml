@@ -4,6 +4,14 @@
     <string name="cl_instrument">Instrument</string>
     <string name="cl_connect">Connect instrument</string>
     <string name="cl_disconnect">Disconnect instrument</string>
+    <string name="cl_protocol">Connection protocol</string>
+    <string name="cl_protocol_summary">Auto local host or pick CarWith / CarLife manually</string>
+    <string name="cl_protocol_auto">Auto</string>
+    <string name="cl_protocol_xiaomi">Xiaomi</string>
+    <string name="cl_protocol_oppo">OPPO Car+</string>
+    <string name="cl_protocol_vivo">vivo</string>
+    <string name="cl_protocol_baidu">Baidu</string>
+    <string name="cl_protocol_honor">Honor</string>
     <string name="cl_start_source">Start vehicle link</string>
     <string name="cl_stop_source">Stop vehicle link</string>
     <string name="cl_send_output">Send to instrument</string>

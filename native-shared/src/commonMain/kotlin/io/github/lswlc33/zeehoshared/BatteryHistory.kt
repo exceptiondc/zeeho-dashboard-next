@@ -10,7 +10,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /** 只包含采样 admission / 报告 / 节流；没有平台磁盘、Keystore、后台任务或伪造点。 */
-internal class BatteryHistory {
+class BatteryHistory {
     companion object {
         const val RETENTION_MS = 31L * 24 * 60 * 60 * 1000
         const val MAX_RECORDS = 100_000
