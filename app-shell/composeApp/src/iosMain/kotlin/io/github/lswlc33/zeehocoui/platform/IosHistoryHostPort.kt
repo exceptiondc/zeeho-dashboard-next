@@ -41,7 +41,7 @@ private fun NSData.toWidgetHistoryBytes(): ByteArray {
     val length = length.toInt()
     if (length <= 0) return ByteArray(0)
     val bytes = ByteArray(length)
-    bytes.usePinned { kotlinx.cinterop.memcpy(it.addressOf(0), this@toWidgetHistoryBytes.bytes, this@toWidgetHistoryBytes.length) }
+    bytes.usePinned { platform.posix.memcpy(it.addressOf(0), this@toWidgetHistoryBytes.bytes, this@toWidgetHistoryBytes.length) }
     return bytes
 }
 
@@ -108,14 +108,14 @@ public class IosHistoryHostPort(
             val t = (obj["sampledAt"] as? JsonPrimitive)?.longOrNull ?: continue
             if (t !in 1..now || t < now - LEDGER_RETENTION_MS) continue
             val voltage = obj.number("voltage"); val current = iosHistoryCorrectedCurrent(voltage, obj.number("current"), obj.number("power"))
-            val soc = obj.number("socPercent").takeIf { it in 0.0..100.0 }?.roundToInt() ?: continue
-            val v = voltage.takeIf { it in 1.0..160.0 } ?: continue
+            val soc = obj.number("socPercent")?.takeIf { it in 0.0..100.0 }?.roundToInt() ?: continue
+            val v = voltage?.takeIf { it in 1.0..160.0 } ?: continue
             val a = current ?: continue
-            val w = obj.number("power").takeIf { it.isFinite() && it != 0.0 } ?: (v * a)
+            val w = obj.number("power")?.takeIf { it.isFinite() && it != 0.0 } ?: (v * a)
             val chargeState = (obj["chargeState"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -1
             val record = BatteryRecord(t, v, a, w, soc, state = chargeState.takeIf { it in 0..2 } ?: -1,
                 powered = if (chargeState in 1..2) 1 else -1,
-                odo = obj.number("totalMileKm").takeIf { it >= 0 }?.let { (it * 1000).roundToInt() } ?: -1)
+                odo = obj.number("totalMileKm")?.takeIf { it >= 0 }?.let { (it * 1000).roundToInt() } ?: -1)
             if (!record.valid(now) || ledger.any { it.t == record.t }) continue
             val previous = ledger.lastOrNull()
             if (previous == null || BatteryHistory.wanted(previous, record)) ledger.add(record)
