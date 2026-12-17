@@ -257,6 +257,39 @@ public final class CastP2pLink {
         return target != null && connectedWifiRoute(context, target) != null;
     }
 
+    /** 验证 WifiNetworkSpecifier 回调的应用专用 Network；不能依赖默认 WifiInfo。 */
+    public static boolean isTargetWifiConnected(Context context, CastProfile target, Network network) {
+        if (target == null || network == null) return false;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false;
+            if (Build.VERSION.SDK_INT >= 31 && caps.getTransportInfo() instanceof WifiInfo) {
+                String ssid = ((WifiInfo) caps.getTransportInfo()).getSSID();
+                if (ssid != null && ssid.length() >= 2 && ssid.startsWith("\"") && ssid.endsWith("\""))
+                    ssid = ssid.substring(1, ssid.length() - 1);
+                if (!target.ssid.equals(ssid)) return false;
+            }
+            LinkProperties properties = cm.getLinkProperties(network);
+            if (properties == null || !hasDefaultSiteLocalRoute(properties)) return false;
+            for (LinkAddress address : properties.getLinkAddresses())
+                if (address.getAddress() instanceof Inet4Address) return true;
+        } catch (RuntimeException ignored) {
+            // 网络正在切换时不可假报已连接。
+        }
+        return false;
+    }
+
+    private static boolean hasDefaultSiteLocalRoute(LinkProperties properties) {
+        for (RouteInfo route : properties.getRoutes()) {
+            InetAddress gateway = route.getGateway();
+            if (route.isDefaultRoute() && gateway instanceof Inet4Address && gateway.isSiteLocalAddress()) return true;
+        }
+        return false;
+    }
+
     /** WifiInfo 的 IPv4 是小端整数；只接受与该 Network 本地地址完全相同的路由。 */
     private static boolean hasWifiAddress(LinkProperties properties, int address) {
         for (LinkAddress local : properties.getLinkAddresses()) {

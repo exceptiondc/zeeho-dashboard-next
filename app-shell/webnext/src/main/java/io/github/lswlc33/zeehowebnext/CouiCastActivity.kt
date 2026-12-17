@@ -239,7 +239,9 @@ class CouiCastActivity : ComponentActivity() {
 
     private fun refreshWifi(): Boolean {
         val connected = ZeehoCastShell.hasPermissions(this) &&
-            (CastP2pLink.isTargetWifiConnected(this, profile) || autoLink?.isTargetP2pConnected() == true)
+            (CastP2pLink.isTargetWifiConnected(this, profile) ||
+                (quickWifiNetwork?.let { CastP2pLink.isTargetWifiConnected(this, profile, it) } == true) ||
+                autoLink?.isTargetP2pConnected() == true)
         if (wifiReady && !connected) CastService.record("wifi-target-lost", JSONObject())
         else if (!wifiReady && connected) CastService.record("wifi-target-verified", JSONObject())
         wifiReady = connected
@@ -280,16 +282,35 @@ class CouiCastActivity : ComponentActivity() {
                 runOnUiThread {
                     syncVehicle()
                     if (quickWifiCallback !== this || owner !== vehicleScope || isFinishing || isDestroyed) return@runOnUiThread
+                    if (!CastP2pLink.isTargetWifiConnected(this@CouiCastActivity, profile, network)) {
+                        report(R.string.cmc_wifi_quick_connect_failed, "wifi-quick-unverified")
+                        releaseQuickWifi()
+                        return@runOnUiThread
+                    }
                     val bound = cm.bindProcessToNetwork(network)
                     syncVehicle(); refreshWifi()
-                    if (bound) cm.bindProcessToNetwork(null)
+                    if (!bound) {
+                        releaseQuickWifi()
+                        report(R.string.cmc_wifi_quick_connect_failed, "wifi-quick-bind-failed")
+                        return@runOnUiThread
+                    }
                     report(if (wifiReady) R.string.cmc_wifi_verified else R.string.cmc_wifi_quick_connect_failed,
                         if (wifiReady) "wifi-quick-connected" else "wifi-quick-unverified")
                 }
             }
-            override fun onUnavailable() = runOnUiThread { report(R.string.cmc_wifi_quick_connect_failed, "wifi-quick-unavailable"); releaseQuickWifi() }
+            override fun onUnavailable() = runOnUiThread {
+                if (quickWifiCallback !== this || owner !== vehicleScope) return@runOnUiThread
+                report(R.string.cmc_wifi_quick_connect_failed, "wifi-quick-unavailable")
+                releaseQuickWifi()
+            }
             override fun onLost(network: Network) {
-                if (network == quickWifiNetwork) runOnUiThread { quickWifiNetwork = null; refreshWifi(); report(R.string.cmc_wifi_unverified, "wifi-quick-lost") }
+                if (network != quickWifiNetwork) return
+                runOnUiThread {
+                    if (quickWifiCallback !== this || owner !== vehicleScope) return@runOnUiThread
+                    releaseQuickWifi()
+                    refreshWifi()
+                    report(R.string.cmc_wifi_unverified, "wifi-quick-lost")
+                }
             }
         }
         quickWifiCallback = callback
