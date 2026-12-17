@@ -180,13 +180,14 @@ assert.match(surfacesBridge,/IosLocationKeepAliveManager[\s\S]*allowsBackgroundL
 assert.match(surfacesBridge,/IosKeepAliveMode\(rawValue: saved\) \?\? \.off/,'后台定位默认关闭，须用户显式开启');
 assert.ok(phaseFiles(target,'PBXSourcesBuildPhase').includes('SystemSurfacesBridge.swift'));
 const composeView = read(ios+'ZeehoCouiApp/ComposeView.swift');
-assert.match(composeView,/MainViewControllerKt\.MainViewController\(delegate: IosSystemSurfaces\.shared\)/);
+assert.match(composeView,/MainViewControllerKt\.MainViewController\(delegate: IosSystemSurfaces\.shared(?:, carPlay: NativeCarPlayDelegate\.shared)?\)/);
 assert.doesNotMatch(composeView,/CarPlayHostController|IosCarPlayDelegate|CarPlayPresenter/);
 const mainController = read(source+'iosMain/kotlin/io/github/lswlc33/zeehocoui/MainViewController.kt');
 assert.match(mainController,/captureManual\s*=\s*true/);
-assert.match(mainController,/carWithin\s*=\s*true/);
-assert.doesNotMatch(mainController,/IosCarPlayDelegate|openCarPlay|carPlayAction/);
-assert.doesNotMatch(read(ios+'Configuration/Base.xcconfig'),/SWIFT_OBJC_BRIDGING_HEADER|CarPlay\/Bridging-Header/);
+assert.match(mainController,/carWithin\s*=\s*false/);
+assert.match(mainController,/carPlay\s*=\s*carPlayBridge != null/);
+assert.match(mainController,/IosCarPlayDelegate|IosNativeCarPlayBridge/);
+assert.match(read(ios+'Configuration/Base.xcconfig'),/SWIFT_OBJC_BRIDGING_HEADER.*CarPlay\/CarPlay-Bridging-Header/);
 const appEntitlementsForNetwork = plist(read(ios+'Entitlements/App.entitlements'));
 assert.equal(appEntitlementsForNetwork['com.apple.developer.networking.HotspotConfiguration'],true);
 assert.doesNotMatch(read(ios+'ZeehoCouiApp/TaskShortcuts.swift'),/StartCarPlayIntent|StopCarPlayIntent|CarPlay/);
@@ -240,7 +241,7 @@ for(const name of ['Debug','Release']) {
   assert.equal(host.CODE_SIGN_ENTITLEMENTS,'Entitlements/App.entitlements'); assert.equal(ext.CODE_SIGN_ENTITLEMENTS,'Entitlements/Widgets.entitlements');
   assert.equal(ext.APPLICATION_EXTENSION_API_ONLY,'YES'); assert.equal(module.MACH_O_TYPE,'staticlib'); assert.equal(module.DEFINES_MODULE,'YES');
   assert.equal(ext.ENABLE_APP_INTENTS_METADATA_GENERATION,'YES'); assert.ok(ext.OTHER_LDFLAGS.includes('-weak_framework AppIntents')); assert.ok(ext.OTHER_LDFLAGS.includes('-weak_framework ActivityKit'));
-  assert.equal(host.SWIFT_OBJC_BRIDGING_HEADER,undefined);
+  assert.match(host.SWIFT_OBJC_BRIDGING_HEADER,/CarPlay\/CarPlay-Bridging-Header\.h/);
   assert.equal(host.ARCHS,'arm64'); assert.equal(ext.ARCHS,'arm64'); assert.equal(module.ARCHS,'arm64');
   assert.equal(host.MARKETING_VERSION,ext.MARKETING_VERSION); assert.equal(host.CURRENT_PROJECT_VERSION,ext.CURRENT_PROJECT_VERSION);
 }

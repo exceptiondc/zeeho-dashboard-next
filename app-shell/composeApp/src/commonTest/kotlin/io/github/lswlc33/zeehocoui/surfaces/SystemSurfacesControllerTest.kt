@@ -22,6 +22,24 @@ class SystemSurfacesControllerTest {
         assertTrue(f.host.payloads.none { it["credential"]!=null })
         assertTrue(f.host.payloads.none { it["configuration"]!=null })
     }
+    @Test fun defaultWidgetSyncPublishesWithoutOpeningSettingsAndClearsLegacyHiddenFlag() = runTest {
+        val f = SyntheticSurfaceRepo()
+        f.repository.load()
+        val controller = SystemSurfacesController(f.repository, f.host, f.appPlatform, AppProtocolCredentials("synthetic_app", "synthetic_secret", "synthetic_h5", "synthetic_h5_secret"), syncWidgetsByDefault = true)
+        assertTrue(controller.synchronize().ok)
+        assertNull(f.host.owner)
+        f.repository.refresh()
+        assertTrue(controller.synchronize().ok)
+        assertTrue(controller.state.value.enabled)
+        assertNotNull(f.host.owner)
+        assertTrue(controller.setPresentation(true, false, true, true, 1, listOf("soc"), true).ok)
+        val restarted = SystemSurfacesController(f.repository, f.host, f.appPlatform, AppProtocolCredentials("synthetic_app", "synthetic_secret", "synthetic_h5", "synthetic_h5_secret"), syncWidgetsByDefault = true)
+        assertTrue(restarted.synchronize().ok)
+        assertFalse(restarted.state.value.statsHidden)
+        assertEquals(listOf("soc"), restarted.state.value.stats)
+        assertFalse(restarted.state.value.liveCharging)
+        assertTrue(f.host.payloads.any { it["credential"] != null && it["credentialApproved"]?.jsonPrimitive?.boolean == true })
+    }
     @Test fun sameOwnerRestartPreservesPresentationAndIndependentRefresh() = runTest {
         val f=SyntheticSurfaceRepo();val first=f.ready()
         assertTrue(first.setPresentation(true,true,false,false,1,listOf("soc","voltage"),true).ok)
@@ -33,7 +51,7 @@ class SystemSurfacesControllerTest {
         assertFalse(second.state.value.showName);assertFalse(second.state.value.showTime)
         assertEquals(1,second.state.value.darkMode);assertTrue(second.state.value.statsHidden)
         assertEquals(listOf("soc","voltage"),second.state.value.stats)
-        // 独立刷新是用户的显式选择，重启后必须保留；但冷启动不会重放凭据材料。
+        // 同户重启保留独立刷新状态；默认同步会在当前凭据可用时重放授权。
         assertTrue(second.state.value.backgroundRefresh)
         assertTrue(f.host.payloads.none { it["clear"]!=null || it["credential"]!=null })
     }

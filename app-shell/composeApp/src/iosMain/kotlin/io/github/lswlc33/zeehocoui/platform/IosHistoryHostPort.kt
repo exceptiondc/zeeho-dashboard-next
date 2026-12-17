@@ -37,9 +37,17 @@ import kotlin.math.*
 private const val LEDGER_RETENTION_MS = 31L * 24L * 60L * 60L * 1000L
 private const val MAX_RECORDS = 100_000
 
+private fun NSData.toWidgetHistoryBytes(): ByteArray {
+    val length = length.toInt()
+    if (length <= 0) return ByteArray(0)
+    val bytes = ByteArray(length)
+    bytes.usePinned { kotlinx.cinterop.memcpy(it.addressOf(0), this@toWidgetHistoryBytes.bytes, this@toWidgetHistoryBytes.length) }
+    return bytes
+}
+
 /**
  * iOS implementation of [HistoryHostPort]:
- * - Native Apple MapKit ([MKMapView]) with GCJ-02 <-> WGS-84 conversion for China basemaps.
+ * - Native Apple MapKit ([MKMapView]) keeps service GCJ-02 coordinates on China basemaps.
  * - CoreLocation one-shot positioning for "My location" / "Both" modes.
  * - Native navigation handoff (Apple Maps / Amap / Baidu / Tencent / Google).
  * - Local sample ledger & battery spec / range preference persistence in NSUserDefaults,
@@ -60,7 +68,7 @@ public class IosHistoryHostPort(
     /** Only values confirmed in the current repository state are recorded; the model never supplies them. */
     private data class IosObservation(
         val timeMs: Long, val soc: Int?, val voltage: Double?, val currentA: Double?, val temperatureC: Int?,
-        val charging: Int, val powered: Int, val odo: Int,
+        val charging: Int, val powered: Int, val odo: Int, val chargedMin: Int,
     )
 
     private data class IosTelemetry(
@@ -78,13 +86,50 @@ public class IosHistoryHostPort(
     private fun chargeLedgerKey(scope: IosLedgerScope): String = "zeehocoui.ios.charge_ledger.v2." + scope.key
     private fun telemetryKey(scope: IosLedgerScope): String = "zeehocoui.ios.telemetry.v2." + scope.key
 
+    private fun importWidgetHistory(scope: IosLedgerScope, now: Long) {
+        val groupIdentifier = NSUserDefaults.standardUserDefaults.stringForKey("zeehocoui.ios.app-group.identifier.v1") ?: "group.io.github.lswlc33.zeehocoui.ios"
+        val defaults = NSUserDefaults(suiteName = groupIdentifier) ?: return
+        val active = defaults.stringForKey("zeehocoui.ios.widget-history.active-owner.v1") ?: return
+        val ownerHash = repository.state.value.account?.let { account ->
+            val vehicle = repository.state.value.vehicle ?: return@let null
+            val owner = repository.state.value.accounts.firstOrNull { it.id == vehicle.ownerAccountId } ?: return@let null
+            IosAppPlatform().digest("SHA-256", (account.id + "\u0000" + owner.id + "\u0000" + owner.userid + "\u0000" + vehicle.vin).encodeToByteArray())
+                .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+        } ?: return
+        val expected = ownerHash + "." + active.substringAfterLast('.')
+        if (active != expected || active.substringBefore('.') != ownerHash) return
+        val data = defaults.objectForKey("zeehocoui.ios.widget-history.v1") as? NSData ?: return
+        val raw = data.toWidgetHistoryBytes()
+        val rows = runCatching { json.parseToJsonElement(raw.decodeToString()).jsonArray }.getOrNull() ?: return
+        val ledger = loadLedger(scope).toMutableList()
+        for (item in rows) {
+            val obj = item.jsonObject
+            if (obj.text("ownerID") != active) continue
+            val t = (obj["sampledAt"] as? JsonPrimitive)?.longOrNull ?: continue
+            if (t !in 1..now || t < now - LEDGER_RETENTION_MS) continue
+            val voltage = obj.number("voltage"); val current = iosHistoryCorrectedCurrent(voltage, obj.number("current"), obj.number("power"))
+            val soc = obj.number("socPercent").takeIf { it in 0.0..100.0 }?.roundToInt() ?: continue
+            val v = voltage.takeIf { it in 1.0..160.0 } ?: continue
+            val a = current ?: continue
+            val w = obj.number("power").takeIf { it.isFinite() && it != 0.0 } ?: (v * a)
+            val chargeState = (obj["chargeState"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -1
+            val record = BatteryRecord(t, v, a, w, soc, state = chargeState.takeIf { it in 0..2 } ?: -1,
+                powered = if (chargeState in 1..2) 1 else -1,
+                odo = obj.number("totalMileKm").takeIf { it >= 0 }?.let { (it * 1000).roundToInt() } ?: -1)
+            if (!record.valid(now) || ledger.any { it.t == record.t }) continue
+            val previous = ledger.lastOrNull()
+            if (previous == null || BatteryHistory.wanted(previous, record)) ledger.add(record)
+        }
+        if (ledger.isNotEmpty()) saveLedger(scope, trim(ledger.sortedBy { it.t }, now))
+    }
+
     private fun scopeOf(state: AppState): Pair<AppFeatureIdentity, IosLedgerScope>? {
         if (state.error.isNotBlank()) return null
         val account = state.account ?: return null
         val vehicle = state.vehicle ?: return null
         if (state.selectedVin.isBlank() || vehicle.vin.isBlank()) return null
         val vin = normVin(vehicle.vin)
-        if (vin != normVin(state.selectedVin)) return null
+        if (vin != normVin(state.selectedVin) || state.selectedVehicleAccountId != vehicle.ownerAccountId) return null
         val owner = state.accounts.firstOrNull { it.id == vehicle.ownerAccountId } ?: return null
         return AppFeatureIdentity(account.id, owner.id, state.selectedVin, state.accountEpoch, state.vehicleEpoch) to
             IosLedgerScope(account.id, owner.id, state.selectedVin)
@@ -98,44 +143,86 @@ public class IosHistoryHostPort(
 
     private fun finite(value: Double?): Double? = value?.takeIf { it.isFinite() }
 
-    private fun chargingOf(obj: JsonObject?): Int? {
-        if (obj == null) return null
-        (obj["charging"] as? JsonPrimitive)?.booleanOrNull?.let { return if (it) 1 else 0 }
-        for (key in listOf("chargeState", "chargeStatus", "chargingStatus")) {
-            when ((obj[key] as? JsonPrimitive)?.doubleOrNull) {
-                1.0 -> return 1
-                0.0 -> return 0
-            }
-        }
-        return null
-    }
+    private fun chargingOf(obj: JsonObject?): Int? = iosHistoryChargeState(obj)
 
     private fun JsonObject.intOrNull(key: String): Int? = (get(key) as? JsonPrimitive)?.doubleOrNull?.toInt()
 
     private fun lockOf(obj: JsonObject?): Int? = obj?.let { (it["lock"] as? JsonPrimitive)?.doubleOrNull?.toInt() }
 
+
+/** Mirrors the shared charge-state contract at the iOS raw-response boundary. */
+internal fun iosHistoryChargeState(obj: JsonObject?): Int? {
+    if (obj == null) return null
+    (obj["charging"] as? JsonPrimitive)?.booleanOrNull?.let { return if (it) 1 else 0 }
+    for (key in listOf("chargeState", "chargeStatus", "chargingStatus", "chargeCode")) {
+        val value = (obj[key] as? JsonPrimitive)?.doubleOrNull ?: continue
+        when (value) {
+            1.0 -> return 1
+            2.0 -> return 2
+            0.0 -> return 0
+        }
+    }
+    val text = listOf("chargeStateStr", "chargeText", "chargeStatusText", "chargeStateDesc")
+        .firstNotNullOfOrNull { key -> (obj[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } }
+        ?: return null
+    return when {
+        text.contains("充满") || text.contains("full", ignoreCase = true) -> 2
+        text.contains("充电") || text.contains("charg", ignoreCase = true) -> 1
+        else -> 0
+    }
+}
+
+internal fun iosHistoryCorrectedCurrent(voltage: Double?, current: Double?, declaredPower: Double?): Double? {
+    val v = voltage?.takeIf { it.isFinite() && it > 0.0 }
+    val p = declaredPower?.takeIf { it.isFinite() && it != 0.0 }
+    val a = current?.takeIf { it.isFinite() }
+    if (p != null && v != null && (a == null || kotlin.math.abs(v * a - p) > kotlin.math.abs(p) * 0.2)) {
+        return kotlin.math.round(p / v * 10.0) / 10.0
+    }
+    return a
+}
+
+internal fun iosHistoryChargedMinutes(text: String?): Int? {
+    val match = Regex("^(?:(\\d+)\\s*h)?\\s*(\\d+)\\s*min$", RegexOption.IGNORE_CASE)
+        .matchEntire(text?.trim().orEmpty()) ?: return null
+    val hours = match.groupValues[1].toIntOrNull() ?: 0
+    val minutes = match.groupValues[2].toIntOrNull() ?: return null
+    return (hours * 60 + minutes).takeIf { it in 1..65534 }
+}
+
     private fun observation(state: AppState): IosObservation? {
         val status = state.status ?: return null
-        val at = status.observedAt
         val now = nowMillis()
-        if (at !in 1..(now + 60_000L) || at < now - LEDGER_RETENTION_MS) return null
-        val battery = state.responses["battery_info"]?.takeIf { it.ok }?.obj()
-        val home = state.responses["vehicle_home"]?.takeIf { it.ok }?.obj()
+        val homeReply = state.responses["vehicle_home"]?.takeIf { it.live }
+        val batteryReply = state.responses["battery_info"]?.takeIf { it.live }
+        if (homeReply == null && batteryReply == null) return null
+        val homeAt = homeReply?.receivedAt ?: 0L
+        val batteryAt = batteryReply?.receivedAt ?: 0L
+        val observedAt = maxOf(homeAt, batteryAt).takeIf { it > 0 } ?: status.observedAt
+        if (observedAt !in 1..(now + 60_000L) || observedAt < now - LEDGER_RETENTION_MS) return null
+        // A state update may contain one fresh endpoint and one retained live reply. Read the
+        // fields from the endpoint that supplied this sample's timestamp, avoiding mixed clocks.
+        val home = homeReply?.obj()?.takeIf { homeAt == observedAt }
+        val battery = batteryReply?.obj()?.takeIf { batteryAt == observedAt }
         val cell = (battery?.get("batteryInfoList") as? JsonArray)?.firstOrNull() as? JsonObject
-        val rawVoltage = finite(battery?.batteryNumber("voltage") ?: cell?.batteryNumber("voltage"))?.takeIf { it in 1.0..160.0 }
-        val currentA = finite(battery?.batteryNumber("current") ?: cell?.batteryNumber("current"))
-        val tempValue = finite(battery?.batteryNumber("batteryTemp") ?: cell?.batteryNumber("batteryTemp")
-            ?: home?.batteryNumber("batteryTemp") ?: battery?.batteryNumber("temp"))?.takeIf { it != 0.0 && it in -50.0..150.0 }
-        val soc = status.soc?.takeIf { it in 0.0..100.0 }?.let { kotlin.math.round(it).toInt() }
-        val charging = chargingOf(cell) ?: chargingOf(battery) ?: chargingOf(home) ?: -1
+        fun metric(vararg keys: String): Double? = battery?.num(*keys) ?: cell?.num(*keys) ?: home?.num(*keys)
+        val rawVoltage = metric("voltage", "bmsVoltage")?.takeIf { it in 1.0..160.0 }
+        val declaredPower = metric("power", "batteryPower")?.takeIf { it.isFinite() && it != 0.0 }
+        val currentA = iosHistoryCorrectedCurrent(rawVoltage, metric("current"), declaredPower)
+        val tempValue = metric("batteryTemp", "temp")?.takeIf { it != 0.0 && it in -50.0..150.0 }
+        val soc = (home?.num("bmssoc") ?: battery?.num("bmssoc") ?: cell?.num("bmssoc", "soc"))
+            ?.takeIf { it in 0.0..100.0 }?.let { kotlin.math.round(it).toInt() }
+        val charging = iosHistoryChargeState(cell) ?: iosHistoryChargeState(battery) ?: iosHistoryChargeState(home) ?: -1
         val powered = when (charging) {
             1, 2 -> 1
             else -> when (lockOf(home)) { 0 -> 1; 1 -> 0; else -> -1 }
         }
-        val odo = status.mileageKm?.takeIf { it >= 0.0 && it <= Int.MAX_VALUE / 1000.0 }
+        val mileageKm = home?.num("totalRideMile", "totalMileage", "mileage")
+        val chargedMin = iosHistoryChargedMinutes(home?.text("chargeTimeString"))
+        val odo = mileageKm?.takeIf { it >= 0.0 && it <= Int.MAX_VALUE / 1000.0 }
             ?.let { kotlin.math.round(it * 1000.0).toInt() } ?: -1
-        if (soc == null && rawVoltage == null && currentA == null && tempValue == null && charging < 0) return null
-        return IosObservation(at, soc, rawVoltage, currentA, tempValue?.let { kotlin.math.round(it).toInt() }, charging, powered, odo)
+        if (soc == null && rawVoltage == null && currentA == null && tempValue == null && charging < 0 && odo < 0) return null
+        return IosObservation(observedAt, soc, rawVoltage, currentA, tempValue?.let { kotlin.math.round(it).toInt() }, charging, powered, odo, chargedMin ?: -1)
     }
 
     private fun loadTelemetry(scope: IosLedgerScope): List<IosTelemetry> {
@@ -211,14 +298,15 @@ public class IosHistoryHostPort(
         val identity = pair.first
         val scope = pair.second
         if (!repository.featureIdentityCurrent(identity)) return
-        val value = observation(state) ?: return
         val now = nowMillis()
+        importWidgetHistory(scope, now)
+        val value = observation(state) ?: return
         saveTelemetry(scope, value, now)
         val record = BatteryRecord(
             t = value.timeMs, v = value.voltage ?: Double.NaN, a = value.currentA ?: Double.NaN,
             w = power(value.voltage, value.currentA), soc = value.soc ?: -1,
             temp = value.temperatureC ?: -128, state = value.charging, powered = value.powered,
-            odo = value.odo, chargedMin = -1,
+            odo = value.odo, chargedMin = value.chargedMin,
         )
         recordChargeState(scope, value.charging, value.timeMs, now)
         if (!record.valid(now)) return
@@ -229,16 +317,7 @@ public class IosHistoryHostPort(
         saveLedger(scope, trim(rows + record, now))
     }
 
-    private fun wanted(previous: BatteryRecord, next: BatteryRecord): Boolean {
-        val edge = (next.state != previous.state && (next.state >= 0 || previous.state >= 0)) ||
-            (next.powered != previous.powered && next.powered >= 0 && previous.powered >= 0)
-        val gap = when {
-            next.state == 1 || next.state == 2 -> 150_000L
-            next.powered == 1 -> 60_000L
-            else -> 300_000L
-        }
-        return edge || next.t - previous.t >= gap - 10_000L
-    }
+    private fun wanted(previous: BatteryRecord, next: BatteryRecord): Boolean = BatteryHistory.wanted(previous, next)
 
     private fun power(voltage: Double?, current: Double?): Double =
         if (voltage != null && current != null && voltage.isFinite() && current.isFinite())
@@ -634,6 +713,7 @@ private class IosMapHolder {
     private var locationDelegate: IosLocationDelegate? = null
     private var lastCarCoord: Pair<Double, Double>? = null
     private var lastUserCoord: Pair<Double, Double>? = null
+    private var lastUserWgs: Pair<Double, Double>? = null
     private var lastTrack: List<HistoryMapPoint>? = null
     private var lastRecenter: Int = -1
     private var lastViewportActionId: Int = -1
@@ -646,7 +726,7 @@ private class IosMapHolder {
     private var lastTrackBounds: CValue<MKMapRect>? = null
     private var lastTrackRegion: CValue<MKCoordinateRegion>? = null
     private var lastTrackUsesRegion: Boolean = false
-    private var lastPlayheadWgs: Pair<Double, Double>? = null
+    private var lastPlayheadCoord: Pair<Double, Double>? = null
     private var lastFollowPlayhead: Boolean = false
     private var activeDirections: MKDirections? = null
     private var walkingRouteOverlay: MKPolyline? = null
@@ -730,14 +810,15 @@ private class IosMapHolder {
         // 1. Vehicle marker
         val lat = request.latitude?.takeIf { it.isFinite() && it in -90.0..90.0 && (it != 0.0 || request.longitude != 0.0) }
         val lon = request.longitude?.takeIf { it.isFinite() && it in -180.0..180.0 }
-        val carWgs = if (lat != null && lon != null) gcj02ToWgs84(lat, lon) else null
-        if (carWgs != lastCarCoord) {
+        // Service coordinates already match the China MapKit basemap; do not invert them for overlays.
+        val carCoord = if (lat != null && lon != null) lat to lon else null
+        if (carCoord != lastCarCoord) {
             val positionChanged = lastCarCoord != null
-            if (carWgs == null) {
+            if (carCoord == null) {
                 carAnnotation?.let { mapView.removeAnnotation(it) }
                 carAnnotation = null
             } else {
-                val coordinate = CLLocationCoordinate2DMake(carWgs.first, carWgs.second)
+                val coordinate = CLLocationCoordinate2DMake(carCoord.first, carCoord.second)
                 val existing = carAnnotation
                 if (existing == null) {
                     carAnnotation = MKPointAnnotation().apply {
@@ -749,9 +830,9 @@ private class IosMapHolder {
                     existing.setCoordinate(coordinate)
                 }
             }
-            lastCarCoord = carWgs
-            if (carWgs != null && (!hasPositionedCamera || !request.preserveViewportOnPositionUpdate || !positionChanged)) {
-                centerOn(mapView, carWgs.first, carWgs.second, request.zoom)
+            lastCarCoord = carCoord
+            if (carCoord != null && (!hasPositionedCamera || !request.preserveViewportOnPositionUpdate || !positionChanged)) {
+                centerOn(mapView, carCoord.first, carCoord.second, request.zoom)
                 hasPositionedCamera = true
             }
         }
@@ -770,33 +851,32 @@ private class IosMapHolder {
             lastTrackRegion = null
             lastTrackUsesRegion = false
             lastPlayhead = null
-            lastPlayheadWgs = null
+            lastPlayheadCoord = null
             lastFollowPlayhead = false
             val validTrack = request.track.filter(::isValidTrackPoint)
             val endpoints = rideTrackEndpoints(validTrack)
-            val wgsTrack = validTrack.map { gcj02ToWgs84(it.latitude, it.longitude) }
+            val mapTrack = validTrack.map { it.latitude to it.longitude }
             if (endpoints.isEmpty()) {
                 startAnnotation?.let { mapView.removeAnnotation(it) }
                 endAnnotation?.let { mapView.removeAnnotation(it) }
                 startAnnotation = null
                 endAnnotation = null
             } else {
-                val (startLat, startLon) = gcj02ToWgs84(endpoints.first().latitude, endpoints.first().longitude)
+                val start = endpoints.first()
                 startAnnotation = upsertTrackAnnotation(
                     mapView = mapView,
                     existing = startAnnotation,
-                    latitude = startLat,
-                    longitude = startLon,
+                    latitude = start.latitude,
+                    longitude = start.longitude,
                     title = "轨迹起点",
                 )
                 val end = endpoints.getOrNull(1)
                 if (end != null) {
-                    val (endLat, endLon) = gcj02ToWgs84(end.latitude, end.longitude)
                     endAnnotation = upsertTrackAnnotation(
                         mapView = mapView,
                         existing = endAnnotation,
-                        latitude = endLat,
-                        longitude = endLon,
+                        latitude = end.latitude,
+                        longitude = end.longitude,
                         title = "轨迹终点",
                     )
                 } else {
@@ -805,10 +885,10 @@ private class IosMapHolder {
                 }
             }
             if (validTrack.isNotEmpty()) {
-                val minLat = wgsTrack.minOf { it.first }
-                val maxLat = wgsTrack.maxOf { it.first }
-                val minLon = wgsTrack.minOf { it.second }
-                val maxLon = wgsTrack.maxOf { it.second }
+                val minLat = mapTrack.minOf { it.first }
+                val maxLat = mapTrack.maxOf { it.first }
+                val minLon = mapTrack.minOf { it.second }
+                val maxLon = mapTrack.maxOf { it.second }
                 lastTrackRegion = MKCoordinateRegionMake(
                     CLLocationCoordinate2DMake((minLat + maxLat) / 2.0, (minLon + maxLon) / 2.0),
                     MKCoordinateSpanMake(
@@ -826,8 +906,8 @@ private class IosMapHolder {
                     }
                     if (segments.isEmpty() || pendingGap || pt.gapBefore) segments.add(mutableListOf())
                     pendingGap = false
-                    val (wLat, wLon) = wgsTrack[validIndex++]
-                    segments.last().add(Triple(wLat, wLon, pt.speedKmh))
+                    val (mapLat, mapLon) = mapTrack[validIndex++]
+                    segments.last().add(Triple(mapLat, mapLon, pt.speedKmh))
                 }
                 var boundingRect: CValue<MKMapRect>? = null
                 for (seg in segments) {
@@ -869,10 +949,11 @@ private class IosMapHolder {
             lastPlayhead = request.playhead
             val ph = request.playhead
             if (ph != null && isValidTrackPoint(ph)) {
-                val (pLat, pLon) = gcj02ToWgs84(ph.latitude, ph.longitude)
-                val prev = lastPlayheadWgs
+                val pLat = ph.latitude
+                val pLon = ph.longitude
+                val prev = lastPlayheadCoord
                 val moved = prev == null || prev.first != pLat || prev.second != pLon
-                lastPlayheadWgs = pLat to pLon
+                lastPlayheadCoord = pLat to pLon
                 val shouldFollow = request.followPlayhead && (!lastFollowPlayhead || moved)
                 if (shouldFollow && shouldMoveFollowCenter(mapView, pLat, pLon)) {
                     // Keep the user's fitted/zoomed span and recenter only after the playhead leaves
@@ -895,25 +976,25 @@ private class IosMapHolder {
             } else {
                 playheadAnnotation?.let { mapView.removeAnnotation(it) }
                 playheadAnnotation = null
-                lastPlayheadWgs = null
+                lastPlayheadCoord = null
                 lastFollowPlayhead = false
             }
         }
 
         // 4. Walking directions route in Both mode (car + user)
-        updateWalkingDirections(mapView, request.mode, carWgs, lastUserCoord)
+        updateWalkingDirections(mapView, request.mode, carCoord?.let { gcj02ToWgs84(it.first, it.second) }, lastUserWgs)
 
         // 5. Explicit recenter / mode change
         if (request.recenter != lastRecenter) {
             lastRecenter = request.recenter
-            fitMode(mapView, request.mode, carWgs, lastUserCoord, request.zoom)
+            fitMode(mapView, request.mode, carCoord, lastUserCoord, request.zoom)
         }
 
         // 5. Explicit viewport actions
         if (request.viewportActionId != lastViewportActionId && request.viewportAction.isNotBlank()) {
             lastViewportActionId = request.viewportActionId
             when (request.viewportAction) {
-                "recenter_vehicle" -> carWgs?.let { centerOn(mapView, it.first, it.second, request.zoom) }
+                "recenter_vehicle" -> carCoord?.let { centerOn(mapView, it.first, it.second, request.zoom) }
                 "recenter_me" -> lastUserCoord?.let { centerOn(mapView, it.first, it.second, request.zoom) }
                 "fit" -> {
                     val region = lastTrackRegion
@@ -983,18 +1064,18 @@ private class IosMapHolder {
     private fun fitMode(
         mapView: MKMapView,
         mode: HistoryMapMode?,
-        carWgs: Pair<Double, Double>?,
-        userWgs: Pair<Double, Double>?,
+        carCoord: Pair<Double, Double>?,
+        userCoord: Pair<Double, Double>?,
         zoom: Double,
     ) {
         when (mode) {
-            HistoryMapMode.Me -> userWgs?.let { centerOn(mapView, it.first, it.second, zoom) }
+            HistoryMapMode.Me -> userCoord?.let { centerOn(mapView, it.first, it.second, zoom) }
             HistoryMapMode.Both -> {
-                if (carWgs != null && userWgs != null) {
-                    val midLat = (carWgs.first + userWgs.first) / 2.0
-                    val midLon = (carWgs.second + userWgs.second) / 2.0
-                    val latDelta = (abs(carWgs.first - userWgs.first) * 1.6).coerceAtLeast(0.004)
-                    val lonDelta = (abs(carWgs.second - userWgs.second) * 1.6).coerceAtLeast(0.004)
+                if (carCoord != null && userCoord != null) {
+                    val midLat = (carCoord.first + userCoord.first) / 2.0
+                    val midLon = (carCoord.second + userCoord.second) / 2.0
+                    val latDelta = (abs(carCoord.first - userCoord.first) * 1.6).coerceAtLeast(0.004)
+                    val lonDelta = (abs(carCoord.second - userCoord.second) * 1.6).coerceAtLeast(0.004)
                     mapView.setRegion(
                         MKCoordinateRegionMake(
                             CLLocationCoordinate2DMake(midLat, midLon),
@@ -1003,10 +1084,10 @@ private class IosMapHolder {
                         animated = true,
                     )
                 } else {
-                    (carWgs ?: userWgs)?.let { centerOn(mapView, it.first, it.second, zoom) }
+                    (carCoord ?: userCoord)?.let { centerOn(mapView, it.first, it.second, zoom) }
                 }
             }
-            else -> carWgs?.let { centerOn(mapView, it.first, it.second, zoom) }
+            else -> carCoord?.let { centerOn(mapView, it.first, it.second, zoom) }
         }
     }
 
@@ -1014,6 +1095,7 @@ private class IosMapHolder {
         // A new request invalidates the previous fix and route until CoreLocation confirms a fresh one.
         attachedMapView?.let { clearWalkingDirections(it) }
         lastUserCoord = null
+        lastUserWgs = null
         if (!CLLocationManager.locationServicesEnabled()) {
             callback(HistoryMapLocationState(error = HistoryMapLocationError.NoService))
             return
@@ -1024,13 +1106,15 @@ private class IosMapHolder {
         }
         val delegate = IosLocationDelegate(
             onResult = { wgsLat, wgsLon ->
-                lastUserCoord = wgsLat to wgsLon
+                lastUserWgs = wgsLat to wgsLon
                 val (gcjLat, gcjLon) = wgs84ToGcj02(wgsLat, wgsLon)
+                lastUserCoord = gcjLat to gcjLon
                 callback(HistoryMapLocationState(point = HistoryMapPoint(gcjLat, gcjLon), locating = false, error = null))
             },
             onError = { err ->
                 attachedMapView?.let { clearWalkingDirections(it) }
                 lastUserCoord = null
+                lastUserWgs = null
                 callback(HistoryMapLocationState(locating = false, error = err))
             },
         )
@@ -1075,7 +1159,7 @@ private class IosMapHolder {
         clearWalkingDirections(mapView)
         lastWalkingRouteKey = key
         val req = MKDirectionsRequest().apply {
-            // MapKit consumes WGS-84: CoreLocation user is the source, GCJ-02 car is converted first.
+            // MKDirections uses WGS-84 inputs, separately from the GCJ-02 custom map overlays.
             source = MKMapItem(placemark = MKPlacemark(coordinate = CLLocationCoordinate2DMake(userWgs.first, userWgs.second), addressDictionary = null))
             destination = MKMapItem(placemark = MKPlacemark(coordinate = CLLocationCoordinate2DMake(carWgs.first, carWgs.second), addressDictionary = null))
             transportType = MKDirectionsTransportTypeWalking
@@ -1152,11 +1236,11 @@ private object IosMapSnapshotRenderer {
         val region: CValue<MKCoordinateRegion>
         val cacheKey: String
         if (validTrack.isNotEmpty()) {
-            val wgsPoints = validTrack.map { gcj02ToWgs84(it.latitude, it.longitude) }
-            val minLat = wgsPoints.minOf { it.first }
-            val maxLat = wgsPoints.maxOf { it.first }
-            val minLon = wgsPoints.minOf { it.second }
-            val maxLon = wgsPoints.maxOf { it.second }
+            val mapPoints = validTrack.map { it.latitude to it.longitude }
+            val minLat = mapPoints.minOf { it.first }
+            val maxLat = mapPoints.maxOf { it.first }
+            val minLon = mapPoints.minOf { it.second }
+            val maxLon = mapPoints.maxOf { it.second }
             val centerLat = (minLat + maxLat) / 2.0
             val centerLon = (minLon + maxLon) / 2.0
             val spanLat = ((maxLat - minLat) * 1.45).coerceAtLeast(0.004)
@@ -1166,10 +1250,9 @@ private object IosMapSnapshotRenderer {
         } else {
             val lat = request.latitude?.takeIf { it.isFinite() && it in -90.0..90.0 && (it != 0.0 || request.longitude != 0.0) } ?: return null
             val lon = request.longitude?.takeIf { it.isFinite() && it in -180.0..180.0 } ?: return null
-            val (wgsLat, wgsLon) = gcj02ToWgs84(lat, lon)
             val spanMeters = (1200.0 * 2.0.pow(16.0 - request.zoom)).coerceIn(200.0, 50_000.0)
-            region = MKCoordinateRegionMakeWithDistance(CLLocationCoordinate2DMake(wgsLat, wgsLon), spanMeters, spanMeters)
-            cacheKey = "pt:" + (wgsLat * 1e5).toInt() + ":" + (wgsLon * 1e5).toInt() + ":" + request.zoom + ":" + request.satellite + ":" + isDark + ":" + widthPt.toInt() + "x" + heightPt.toInt()
+            region = MKCoordinateRegionMakeWithDistance(CLLocationCoordinate2DMake(lat, lon), spanMeters, spanMeters)
+            cacheKey = "pt:" + (lat * 1e5).toInt() + ":" + (lon * 1e5).toInt() + ":" + request.zoom + ":" + request.satellite + ":" + isDark + ":" + widthPt.toInt() + "x" + heightPt.toInt()
         }
         cache[cacheKey]?.let { return it }
 
@@ -1220,8 +1303,7 @@ private object IosMapSnapshotRenderer {
                 UIColor.systemBlueColor.setStroke()
                 var open = false
                 for (pt in track) {
-                    val (wLat, wLon) = gcj02ToWgs84(pt.latitude, pt.longitude)
-                    val cgPt = snapshot.pointForCoordinate(CLLocationCoordinate2DMake(wLat, wLon))
+                    val cgPt = snapshot.pointForCoordinate(CLLocationCoordinate2DMake(pt.latitude, pt.longitude))
                     cgPt.useContents {
                         if (!open || pt.gapBefore) {
                             if (open) CGContextStrokePath(ctx)
@@ -1374,7 +1456,7 @@ private class IosLocationDelegate(
     }
 }
 
-// MARK: - GCJ-02 <-> WGS-84 coordinate conversion for China Apple MapKit alignment
+// MARK: - GCJ-02 <-> WGS-84 for CoreLocation, geocoding and navigation API boundaries
 
 private const val GCJ_A = 6378245.0
 private const val GCJ_EE = 0.00669342162296594323
@@ -1411,7 +1493,7 @@ private fun wgs84ToGcj02(wgsLat: Double, wgsLon: Double): Pair<Double, Double> {
     return (wgsLat + dLat) to (wgsLon + dLon)
 }
 
-/** Service and history coordinates are GCJ-02; invert [wgs84ToGcj02] before passing them to MapKit. */
+/** Invert service GCJ-02 for geocoding/navigation APIs, never for custom map overlays. */
 private fun gcj02ToWgs84(gcjLat: Double, gcjLon: Double): Pair<Double, Double> {
     if (outOfChina(gcjLat, gcjLon)) return gcjLat to gcjLon
     var wgsLat = gcjLat

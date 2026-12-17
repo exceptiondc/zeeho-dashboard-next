@@ -53,6 +53,8 @@ public struct WidgetFetchedVehicle: Equatable, Sendable {
     public var name: String?
     public var socPercent: Double?
     public var charging: Bool?
+    /// 原始充电枚举：0=未充电，1=充电中，2=已充满；展示层仍使用 charging Bool。
+    public var chargeStateCode: Int?
     public var chargeProgressPercent: Double?
     public var voltage: Double?
     public var current: Double?
@@ -93,6 +95,54 @@ public struct WidgetFetchedVehicle: Equatable, Sendable {
 }
 
 /// 失败分类：每个码都能直接进诊断，不做二次翻译。
+public struct WidgetHistorySample: Codable, Equatable, Sendable {
+    public let ownerID: String
+    public let sampledAt: Int64
+    public let socPercent: Double?
+    public let voltage: Double?
+    public let current: Double?
+    public let power: Double?
+    public let chargeState: Int
+    public let totalMileKm: Double?
+
+    public init(ownerID: String, sampledAt: Int64, socPercent: Double?, voltage: Double?, current: Double?, power: Double?, chargeState: Int, totalMileKm: Double?) {
+        self.ownerID = ownerID; self.sampledAt = sampledAt; self.socPercent = socPercent
+        self.voltage = voltage; self.current = current; self.power = power
+        self.chargeState = chargeState; self.totalMileKm = totalMileKm
+    }
+}
+
+/// Independent WidgetKit refreshes are persisted until the host Kotlin ledger consumes them.
+/// The key is owner scoped; samples contain no token or raw VIN.
+public enum WidgetHistoryStore {
+    private static let key = "zeehocoui.ios.widget-history.v1"
+    private static let activeOwnerKey = "zeehocoui.ios.widget-history.active-owner.v1"
+    private static let retentionMs: Int64 = 31 * 24 * 60 * 60 * 1000
+    private static let maxSamples = 512
+
+    public static func setActiveOwner(_ ownerID: String) {
+        guard !ownerID.isEmpty else { return }
+        let defaults = UserDefaults(suiteName: AppGroup.current())
+        defaults?.set(ownerID, forKey: activeOwnerKey)
+        defaults?.synchronize()
+    }
+
+    public static func append(_ vehicle: WidgetFetchedVehicle, ownerID: String, at date: Date = Date()) {
+        guard !ownerID.isEmpty, vehicle.socPercent != nil || vehicle.voltage != nil || vehicle.current != nil || vehicle.power != nil else { return }
+        let defaults = UserDefaults(suiteName: AppGroup.current())
+        let decoder = JSONDecoder(); let encoder = JSONEncoder()
+        let previous = defaults?.data(forKey: key).flatMap { try? decoder.decode([WidgetHistorySample].self, from: $0) } ?? []
+        let now = Int64(date.timeIntervalSince1970 * 1000)
+        let sample = WidgetHistorySample(ownerID: ownerID, sampledAt: vehicle.sampledAt > 0 ? vehicle.sampledAt : now,
+            socPercent: vehicle.socPercent, voltage: vehicle.voltage, current: vehicle.current, power: vehicle.power,
+            chargeState: vehicle.chargeStateCode ?? (vehicle.charging == true ? 1 : 0), totalMileKm: vehicle.totalMileKm)
+        let retained = (previous + [sample]).filter { $0.sampledAt >= now - retentionMs }.suffix(maxSamples)
+        guard let data = try? encoder.encode(Array(retained)) else { return }
+        defaults?.set(data, forKey: key)
+        defaults?.synchronize()
+    }
+}
+
 public enum WidgetFetchError: Error, Equatable, Sendable {
     case noCredential
     case unauthorized
@@ -164,7 +214,9 @@ public enum WidgetVehicleClient {
         // ---- 车况（vehicleHomePageV2）----
         out.socPercent = percent(number(home["bmssoc"]))
         // 只接受服务端明确的充电枚举；未知值保持 nil，不能把“未识别”显示成未充电。
-        out.charging = chargeState(home["chargeState"])
+        out.chargeStateCode = chargeCode(home["chargeState"]) ?? chargeCode(home["chargeStatus"])
+            ?? chargeCode(home["chargingStatus"]) ?? chargeCode(home["chargeStateStr"]) ?? chargeCode(home["chargeText"])
+        out.charging = out.chargeStateCode.map { $0 == 1 }
         // vehicleType 才是 Android 小组件显示的车名（不是 vehicleName）。
         // 长度/字符必须在源头就按 `SystemVehicleSnapshot.validated()` 的判据裁掉：
         // 车名超 40 字符或含控制字符会让**整份快照**校验失败，用户看到的是
@@ -179,14 +231,18 @@ public enum WidgetVehicleClient {
         // 充电进度需要厂商确认的会话时间语义；iOS 只做零散采样，未知时保持 nil。
         // ---- 电池（batteryInfo）----
         if let battery = battery {
+            let pack = (battery["batteryInfoList"] as? [[String: Any]])?.first
+            func value(_ key: String) -> Any? { battery[key] ?? pack?[key] }
             // 只接受接口直接回报的瞬时值；iOS 零散采样不能用 P/V 或 V×I 补造另一项。
-            out.voltage = measurement(battery["voltage"], range: 0...200)
-                ?? measurement(battery["bmsVoltage"], range: 0...200)
-            out.current = measurement(battery["current"], range: -500...500)
-            out.power = measurement(battery["power"], range: -30_000...30_000)
+            out.voltage = measurement(value("voltage"), range: 0...200)
+                ?? measurement(value("bmsVoltage"), range: 0...200)
+            out.current = measurement(value("current"), range: -500...500)
+            out.power = measurement(value("power"), range: -30_000...30_000)
             // 电池接口的 bmssoc / chargeState 比车况更新，有就覆盖（网页侧同样优先）。
-            if let soc = percent(number(battery["bmssoc"])) { out.socPercent = soc }
-            if battery["chargeState"] != nil { out.charging = chargeState(battery["chargeState"]) }
+            if let soc = percent(number(value("bmssoc")) ?? number(value("soc"))) { out.socPercent = soc }
+            out.chargeStateCode = chargeCode(value("chargeState")) ?? chargeCode(value("chargeStatus"))
+                ?? chargeCode(value("chargeCode")) ?? chargeCode(value("chargeText"))
+            if out.chargeStateCode != nil { out.charging = out.chargeStateCode.map { $0 == 1 } }
         }
         // ---- 骑行（homeRideInfo）----
         if let ride = ride {
@@ -414,6 +470,23 @@ public enum WidgetVehicleClient {
     }
 
     /// 充电态严格三态解析：只有明确的 1/true 或 0/false 才能覆盖已有值。
+    private static func chargeCode(_ value: Any?) -> Int? {
+        if let bool = value as? Bool { return bool ? 1 : 0 }
+        if let text = value as? String {
+            switch text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "1", "true", "charging", "充电": return 1
+            case "2", "full", "charged", "充满", "已充满": return 2
+            case "0", "false": return 0
+            default: return nil
+            }
+        }
+        if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+            let code = number.intValue
+            return code == 0 || code == 1 || code == 2 ? code : nil
+        }
+        return nil
+    }
+
     private static func chargeState(_ value: Any?) -> Bool? {
         if let bool = value as? Bool { return bool }
         if let text = value as? String {

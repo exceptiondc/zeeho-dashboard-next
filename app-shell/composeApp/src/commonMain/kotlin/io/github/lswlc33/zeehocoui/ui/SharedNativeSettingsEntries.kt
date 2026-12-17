@@ -1,8 +1,27 @@
 package io.github.lswlc33.zeehocoui.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import io.github.lswlc33.zeehocoui.navigation.CouiRoute
+import io.github.lswlc33.zeehocoui.platform.LocalAppHostCapabilities
+import io.github.lswlc33.zeehocoui.resources.*
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
+import org.jetbrains.compose.resources.stringResource
 
-/** No renderer preference is exposed; platform render mode is fixed at controller creation. */
-@Suppress("UNUSED_PARAMETER")
 @Composable
-internal fun SharedNativeSettingsEntries(widgetsAvailable: Boolean, onOpen: (String) -> Unit) { }
+internal fun SharedNativeSettingsEntries(widgetsAvailable: Boolean, onOpen: (String) -> Unit) {
+    val route = CouiRoute.SystemSurfaces.path
+    if (!widgetsAvailable || !LocalAppHostCapabilities.current.allowsRoute(route)) return
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 10.dp)) {
+        CardListGroup {
+            item {
+                ArrowPreference(title = stringResource(Res.string.widget_title), onClick = { onOpen(route) })
+            }
+        }
+    }
+}
