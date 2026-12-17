@@ -196,7 +196,7 @@ private final class ReplayCastServer {
         case CastWire.cmdViewConfig:
             try send(CastWire.MediaFrame(command: CastWire.cmdViewConfigReply, serial: request.serial, body: Data(CastWire.viewConfigReplyJSON.utf8)).encoded(), on: connection)
         case CastWire.cmdStart:
-            guard let config, encoder != nil else {
+            guard config != nil, encoder != nil else {
                 logger.error("start rejected: no matching ReplayKit frame has initialized the encoder")
                 throw NSError(domain: "ReplayCastConfiguration", code: 3)
             }
@@ -211,24 +211,31 @@ private final class ReplayCastServer {
     private func send(_ data: Data, on connection: NWConnection) throws { connection.send(content: data, completion: .contentProcessed { _ in }) }
 
     fileprivate func encodedFrame(_ sample: CMSampleBuffer) {
-        queue.async {
-            guard self.started, CMSampleBufferDataIsReady(sample), let block = CMSampleBufferGetDataBuffer(sample) else { return }
+        queue.async { [weak self] in
+            guard let self, self.started else { return }
+            guard CMSampleBufferDataIsReady(sample) else { return }
+            guard let block = CMSampleBufferGetDataBuffer(sample) else { return }
             var total = 0
             var lengthAtOffset = 0
             var pointer: UnsafeMutablePointer<Int8>?
-            guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: &lengthAtOffset, totalLengthOut: &total, dataPointerOut: &pointer) == noErr, let pointer else { return }
+            let status = CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: &lengthAtOffset, totalLengthOut: &total, dataPointerOut: &pointer)
+            guard status == noErr, let pointer else { return }
             var output = Data()
             let bytes = UnsafeRawBufferPointer(start: pointer, count: total)
             var offset = 0
             while offset + 4 <= total {
-                let length = Int(UInt32(bytes[offset]) << 24 | UInt32(bytes[offset + 1]) << 16 | UInt32(bytes[offset + 2]) << 8 | UInt32(bytes[offset + 3]))
+                let b0 = UInt32(bytes[offset])
+                let b1 = UInt32(bytes[offset + 1])
+                let b2 = UInt32(bytes[offset + 2])
+                let b3 = UInt32(bytes[offset + 3])
+                let length = Int((b0 << 24) | (b1 << 16) | (b2 << 8) | b3)
                 offset += 4
-                guard length >= 0, offset + length <= total else { return }
+                guard offset + length <= total else { return }
                 output.append(contentsOf: [0, 0, 0, 1])
                 output.append(bytes[offset..<(offset + length)])
                 offset += length
             }
-            if output.isEmpty { return }
+            guard !output.isEmpty else { return }
             if let description = CMSampleBufferGetFormatDescription(sample), CMFormatDescriptionGetMediaSubType(description) == kCMVideoCodecType_H264 {
                 let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
                 if attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true {
