@@ -232,7 +232,7 @@ private final class ReplayCastServer {
                 offset += 4
                 guard offset + length <= total else { return }
                 output.append(contentsOf: [0, 0, 0, 1])
-                output.append(bytes[offset..<(offset + length)])
+                output.append(contentsOf: bytes[offset..<(offset + length)])
                 offset += length
             }
             guard !output.isEmpty else { return }
