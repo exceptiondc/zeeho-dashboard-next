@@ -1,6 +1,6 @@
 # Agent Guide
 
-本文件是 `zeeho-dashboard-next` 的开发者与编码代理工作指南。用户向产品介绍见 [README.md](README.md)。项目是独立 Android 原生迁移工程；旧工程（若另行检出）只能作为只读参考，除非用户另行要求，不得修改旧项目。
+本文件是 `zeeho-dashboard-next` 的开发者与编码代理工作指南。用户向产品介绍见 [README.md](README.md)。项目是 Android 与 iOS 共用 Compose Multiplatform UI 的跨平台工程；`app-shell` 提供 Android 与共享 KMP 实现，`ios-shell` 提供 iOS 宿主和系统扩展。旧工程（若另行检出）只能作为只读参考，除非用户另行要求，不得修改旧项目。
 
 ## 开始工作
 
@@ -80,6 +80,15 @@ node test/run-coui-runtime-regressions.mjs
 ```
 
 只运行与改动相关的测试；若改动影响跨模块契约，再扩展回归范围。电池算法输入为合成数据。迁移契约不覆盖真实 su 授权、旧包文件读取和硬件历史回放。Android instrumentation 仅在隔离包运行；需要真实设备/车辆的路径须明确标注未验。
+
+## 维护治理（每批必读）
+
+- 共享 Compose UI 是默认实现层。平台差异必须在能力元数据或清晰的 isIosOnly / isAndroidOnly 边界中表达；页面、按钮和宿主的显示与执行必须读取同一能力来源，当前共享来源是 [AppHostCapabilities.kt](app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/platform/AppHostCapabilities.kt) 的 `AppHostCapabilities`。不得在页面、按钮、宿主各自维护隐含白名单。
+- 产品功能默认目标是实现。遇到一端缺口，先复用另一端的共享实现或补原生适配；“当前平台不支持”只能描述经过能力门控且确有底层依赖的边界，不能替代页面、按钮或业务实现。
+- 删除 webnext、旧 WebView 资源或 Java 能力前，先用 `rg` 审计源码、资源、路由、Intent、构建脚本、文档和测试引用；若环境没有 `rg`，使用 Node.js FS 递归脚本或等效静态搜索完成同等审计；旧 WebView 仅在真实底层依赖仍存在时保留，删除/迁移后同步目录、注释、README、索引与许可证。
+- 星穹铁道 iOS 外部 scheme 的产品契约是 starrailmihoyo://；发现实现、测试或文档仍使用其他 scheme 时，必须在同一批登记缺口并同步相关契约，不能默认为等价。
+- 地图模式的产品默认是“两个都看”（中英文资源为 map_mode_both / parking_mode_both）；它与 zeeho.map-visibility.v1 的定位隐私开关分开。隐私默认隐藏时不得渲染地址/坐标、发逆地理请求或构建轨迹几何。图例只保留一个语义来源，缺测/未知必须显式标记，不用猜测色值或把未知当 0。
+- 每批改动由主代理复读受影响代码与契约，运行相关契约测试和静态检查，并在 CI 前审阅差异、文档索引、目录/注释同步和未验证项；静态通过不等于真机、真实账号或实车验收。
 
 ## 版本与发布
 

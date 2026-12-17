@@ -50,14 +50,11 @@ internal fun CarPlayEntryPage(state: AppState, onBack: () -> Unit, modifier: Mod
         IosCarPlayPhase.Stopping -> stringResource(Res.string.carplay_state_stopping)
         IosCarPlayPhase.Failed -> stringResource(Res.string.carplay_state_failed)
     }
-    CouiPage(
-        title = stringResource(if (settingsOpen) Res.string.carplay_settings else Res.string.carplay_title),
-        onBack = { if (settingsOpen) settingsOpen = false else onBack() }, modifier = modifier,
-        actions = { if (!settingsOpen) IconButton(onClick = { settingsOpen = true }) {
-            Icon(COUIIcons.Settings, stringResource(Res.string.carplay_settings))
-        } },
-    ) {
-        if (settingsOpen) {
+    if (settingsOpen) {
+        CouiPage(
+            title = stringResource(Res.string.carplay_settings),
+            onBack = { settingsOpen = false }, modifier = modifier,
+        ) {
             item("settings") {
                 RowsCard {
                     item { CouiOverlayLifetime {
@@ -73,28 +70,35 @@ internal fun CarPlayEntryPage(state: AppState, onBack: () -> Unit, modifier: Mod
                     } }
                 }
             }
-            return@CouiPage
         }
+        return
+    }
+    VehicleLinkShell(
+        title = stringResource(Res.string.carplay_title), onBack = onBack, modifier = modifier,
+        status = {
         item("status") {
             PreferenceCategory(title = stringResource(Res.string.carplay_status_category))
             RowsCard { item { BasicComponent(title = phaseText, summary = carPlayState.message.ifBlank { stringResource(if (bridge.available) Res.string.carplay_ready else Res.string.carplay_unavailable) }) } }
         }
-        item("preview") {
+        },
+        preview = { item("preview") {
             PreferenceCategory(title = stringResource(Res.string.carplay_preview_category))
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 bridge.Preview(Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 300.dp))
             }
         }
-        item("session") {
+        },
+        session = { item("session") {
             PreferenceCategory(title = stringResource(Res.string.carplay_session_category))
             RowsCard {
                 item { ArrowPreference(title = stringResource(Res.string.carplay_start), enabled = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Idle, IosCarPlayPhase.Failed), onClick = { bridge.start(options()) }) }
-                item { ArrowPreference(title = stringResource(Res.string.carplay_stop), enabled = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Starting, IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming), onClick = { bridge.stop() }) }
+                item { ArrowPreference(title = stringResource(Res.string.carplay_stop), enabled = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming), onClick = { bridge.stop() }) }
             }
         }
-        item("logs") {
+        },
+        logs = { item("logs") {
             PreferenceCategory(title = stringResource(Res.string.carplay_logs_category))
             RowsCard { if (carPlayState.logs.isEmpty()) item { BasicComponent(summary = stringResource(Res.string.carplay_logs_empty)) } else carPlayState.logs.takeLast(20).forEach { log -> item { BasicComponent(summary = log) } } }
-        }
-    }
+        } },
+    )
 }

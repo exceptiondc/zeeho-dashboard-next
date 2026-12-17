@@ -5,6 +5,7 @@ import { test } from 'node:test';
 const shared = new URL('../app-shell/composeApp/src/commonMain/', import.meta.url);
 const android = new URL('../app-shell/webnext/src/main/', import.meta.url);
 const ui = new URL('kotlin/io/github/lswlc33/zeehocoui/ui/', shared);
+const navigation = new URL('../app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/navigation/CouiRouteMetadata.kt', import.meta.url);
 const names = ['AndroidSecondaryAccountPage.kt', 'AndroidSecondaryAppSettingsPage.kt', 'AndroidSecondaryCatalogPage.kt', 'AppearancePage.kt', 'SharedCommonTopBar.kt'];
 const pages = Object.fromEntries(await Promise.all(names.map(async name => [name, await readFile(new URL(name, ui), 'utf8')])));
 const strings = xml => new Map([...xml.matchAll(/<string\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/string>/g)].map(([, key, value]) => [key, value]));
@@ -54,6 +55,18 @@ test('feature catalogue retains Android groups, display order and display summar
   assert.match(source, /takeUnless \{ it.trim\(\) == title.trim\(\) \}/);
 });
 
+
+test('vehicle link catalog uses host metadata and hides legacy aliases', async () => {
+  const source = pages['AndroidSecondaryCatalogPage.kt'];
+  const metadata = await readFile(navigation, 'utf8');
+  assert.ok(source.includes('!couiRouteMetadata(it.id).isLegacyAlias && LocalAppHostCapabilities.current.allowsRoute(it.id)'));
+  assert.ok(source.includes('vehicle_link'));
+  assert.ok(source.includes('!couiRouteMetadata(feature.id).isLegacyAlias && capabilities.allowsRoute(feature.id)'));
+  assert.ok(!source.includes('it.id != "carplay"') && !source.includes('feature.id != "carplay"'));
+  assert.ok(metadata.includes('CouiRouteMetadata("carlife", isAndroidOnly = true, isLegacyAlias = true)'));
+  assert.ok(metadata.includes('CouiRouteMetadata("carplay", isIosOnly = true, isLegacyAlias = true)'));
+  assert.ok(metadata.includes('CouiRouteMetadata("vehicle_link")'));
+});
 test('login and account actions keep real empty state and explicit mutations', async () => {
   const phoneForm = await readFile(new URL('PhoneLoginForm.kt', ui), 'utf8');
   const phoneSession = await readFile(new URL('PhoneLoginSession.kt', ui), 'utf8');

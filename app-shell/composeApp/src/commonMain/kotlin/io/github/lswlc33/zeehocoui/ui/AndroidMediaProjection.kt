@@ -176,6 +176,9 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
             PreferenceCategory(title = stringResource(Res.string.media_cmc_step_cast))
             if (active) {
                 AndroidMediaAction(stringResource(Res.string.media_cm_stop), { native("stop") }, enabled = !session.busy && stage != MediaCastStage.Stopping)
+            } else if (session.host.usesSystemScreenCastPicker) {
+                AndroidMediaNote(stringResource(Res.string.media_cm_start))
+                session.host.ScreenCastPicker(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp))
             } else {
                 SegmentButton(items = listOf(stringResource(Res.string.media_cm_quality_auto), stringResource(Res.string.media_cm_quality_compatibility),
                     stringResource(Res.string.media_cm_quality_performance), stringResource(Res.string.media_cm_quality_safe)),
@@ -230,7 +233,7 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
     }
     val editableArea = available && !session.busy && !outputRunning && area.validFor(width, height)
     fun saveArea() { if (editableArea) native("area", area.json()) }
-    CouiPage(
+    VehicleLinkShell(
         title = stringResource(if (settingsOpen) Res.string.media_cl_settings else Res.string.media_cl_title),
         modifier = modifier, onBack = { if (settingsOpen) settingsOpen = false else onBack() },
         actions = { if (!settingsOpen) IconButton(onClick = { settingsOpen = true }, enabled = available) {
@@ -238,11 +241,11 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
         } },
         overlays = { AndroidMediaSessionOverlays(session) },
         snackbarHostState = session.snackbar,
-    ) {
+        content = {
         if(session.unconfirmed) item("unconfirmed") { AndroidMediaNote(stringResource(Res.string.media_host_unconfirmed)) }
         if (settingsOpen) {
             item("settings") { AndroidMediaCarLifeSettings(status, available && !session.busy, ::native) }
-            return@CouiPage
+            return@VehicleLinkShell
         }
         item("setup") {
             PreferenceCategory(title = stringResource(Res.string.media_cl_setup_category))
@@ -311,6 +314,8 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                 }
             }
         }
+        },
+        status = {
         item("connection") {
             PreferenceCategory(title = stringResource(Res.string.media_cl_instrument))
             AndroidMediaCard {
@@ -348,6 +353,8 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                 }
             }
         }
+        },
+        session = {
         item("source") { AndroidMediaCard {
             item { BasicComponent(title = stringResource(if (sourceRunning) Res.string.media_cl_stop_source else Res.string.media_cl_start_source),
                 summary = status.text("source"), enabled = fullCarLife && !session.busy,
@@ -363,6 +370,8 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                 enabled = fullCarLife && !session.busy && connected && !outputRunning,
                 onClick = { session.offer(review, writeHint) { session.host.carLife(checkNotNull(session.identity), "test") } }) }
         } }
+        },
+        preview = {
         if (width > 0 && height > 0) item("display-area") {
             PreferenceCategory(title = stringResource(Res.string.media_cl_display))
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
@@ -393,6 +402,8 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                 }
             }
         }
+        },
+        logs = {
         item("logs") {
             val logLines = (status["logs"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
             AndroidMediaLogCard(
@@ -401,7 +412,8 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                 emptyText = stringResource(Res.string.media_cl_logs_empty),
             )
         }
-    }
+        },
+    )
 }
 
 @Composable

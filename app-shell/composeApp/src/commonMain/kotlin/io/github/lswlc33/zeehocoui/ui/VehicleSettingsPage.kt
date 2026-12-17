@@ -136,9 +136,9 @@ fun VehicleSettingsRow(
             return
         }
         val hint = optionalVehicleSettingsSummary(vehicleEntryHint(row.definition.id)?.let { string(it) })
-        val open = { row.definition.destination?.let(onOpen) ?: onBrowse() }
+        val open = { if (row.canOpen) row.definition.destination?.let(onOpen) ?: onBrowse() }
         if (row.definition.id in vehicleEntryBetaIds) {
-            VehicleBetaEntry(title, null, true, text, open, infoHint = hint)
+            VehicleBetaEntry(title, null, row.enabled, text, open, infoHint = hint)
         } else if (hint != null) {
             BasicComponent(
                 content = {

@@ -11,9 +11,9 @@ const read = relative => readFile(path.join(root, relative), 'utf8').then(text =
 const common = 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/ProfileTopBarIcon.kt';
 const ios = 'app-shell/composeApp/src/iosMain/kotlin/io/github/lswlc33/zeehocoui/ui/IosProfileTopBarIconAction.kt';
 
-test('the iOS avatar action tries the observed hsr scheme before the web fallback', async () => {
+test('the iOS avatar action uses the configured Star Rail iOS scheme before the web fallback', async () => {
   const [commonSource, iosSource] = await Promise.all([read(common), read(ios)]);
-  assert.match(commonSource, /PROFILE_TOP_BAR_ICON_IOS_SCHEME: String = \"hsr:\/\/\"/);
+  assert.match(commonSource, /PROFILE_TOP_BAR_ICON_IOS_SCHEME: String = "starrailmihoyo:\/\/"/);
   assert.ok(iosSource.includes('NSURL(string = PROFILE_TOP_BAR_ICON_IOS_SCHEME)'),
     'iOS must construct the game URL from the dedicated scheme constant');
   assert.ok(!iosSource.includes('PROFILE_TOP_BAR_ICON_PACKAGE + \"://\"'),

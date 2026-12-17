@@ -48,6 +48,8 @@ interface MediaHostPort {
     fun castSettings(): Map<String, String> = emptyMap()
     fun saveCastSettings(options: Map<String, String>) {}
     val capabilities: Set<MediaCapability>
+    /** iOS uses the system ReplayKit picker instead of the Android capture start button. */
+    val usesSystemScreenCastPicker: Boolean get() = false
     val snapshot: StateFlow<MediaHostSnapshot>
     /** Platform HTTP engine only; common owns fixed-route requests, bounds, identity and parsing. */
     fun createResourceClient(): io.ktor.client.HttpClient? = io.ktor.client.HttpClient { followRedirects = false; expectSuccess = false }
@@ -68,6 +70,8 @@ interface MediaHostPort {
      * only when the native capture and transport actually accept the request.
      */
     suspend fun cast(identity: AppFeatureIdentity, action: String, home: JsonObject, tier: String = "auto", displayMode: String = "original", fps: Int = 60, bitrate: Int = 6_291_456): Boolean = false
+    @Composable
+    fun ScreenCastPicker(modifier: Modifier) {}
     suspend fun carLife(identity: AppFeatureIdentity, action: String, args: JsonObject = JsonObject(emptyMap())): Boolean = false
     /** Native package/connection work. Cloud detail and receipt calls remain in common. */
     suspend fun wallpaper(identity: AppFeatureIdentity, action: String, spec: JsonObject,

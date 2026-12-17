@@ -64,6 +64,7 @@ public class IosMediaHostPort(
     private val repository: AppRepository,
     private val client: HttpClient,
     private val presenter: () -> UIViewController? = { null },
+    private val screenCast: IosScreenCastDelegate? = null,
 ) : MediaHostPort {
     override val capabilities: Set<MediaCapability> = setOf(
         MediaCapability.Files,
@@ -74,7 +75,7 @@ public class IosMediaHostPort(
         MediaCapability.VehicleArtwork,
         MediaCapability.SoundTransfer,
         MediaCapability.WallpaperTransfer,
-    )
+    ) + if (screenCast?.targetAvailable == true) setOf(MediaCapability.ScreenCast) else emptySet()
 
     private val bleSound = IosBleTransport()
     private val documentPicker = IosMediaDocumentPicker(presenter)
@@ -132,6 +133,14 @@ public class IosMediaHostPort(
 
     private val defaults = NSUserDefaults.standardUserDefaults
     private val json = Json { ignoreUnknownKeys = true }
+
+    override val usesSystemScreenCastPicker: Boolean get() = screenCast?.targetAvailable == true
+
+    @Composable
+    override fun ScreenCastPicker(modifier: Modifier) {
+        val delegate = screenCast ?: return
+        UIKitView(modifier = modifier, factory = { delegate.pickerView }, update = {})
+    }
     private val mutable = MutableStateFlow(MediaHostSnapshot())
     override val snapshot: StateFlow<MediaHostSnapshot> = mutable.asStateFlow()
 
@@ -590,6 +599,35 @@ public class IosMediaHostPort(
                 if (continuation.isActive) continuation.resume(error == null)
             }
         }
+
+    override suspend fun cast(identity: AppFeatureIdentity, action: String, home: JsonObject, tier: String, displayMode: String, fps: Int, bitrate: Int): Boolean {
+        val delegate = screenCast ?: return false
+        if (!repository.featureIdentityCurrent(identity)) return false
+        val ok = when (action) {
+            "status" -> true
+            "start", "prepare" -> delegate.start()
+            "stop" -> delegate.stop()
+            else -> false
+        }
+        val state = delegate.status()
+        val phase = when (state) {
+            2 -> "starting"
+            3 -> "active"
+            4 -> "paused"
+            5 -> "stopping"
+            6 -> "stopped"
+            7 -> "failed"
+            else -> "idle"
+        }
+        mutable.update { it.copy(cast = buildJsonObject {
+            put("phase", phase)
+            put("sessionActive", state in setOf(2, 3, 4, 5))
+            put("targetAvailable", delegate.targetAvailable)
+            put("wifiVerified", false)
+            put("profileAvailable", delegate.targetAvailable)
+        }) }
+        return ok
+    }
 
     override suspend fun carLife(identity: AppFeatureIdentity, action: String, args: JsonObject): Boolean {
         if (!repository.featureIdentityCurrent(identity)) return false

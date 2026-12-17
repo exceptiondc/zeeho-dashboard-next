@@ -190,8 +190,9 @@ fun CouiBigMapPage(
     }
     val carAddress = regeoAddress?.takeIf { it.isNotBlank() } ?: reportAddress
 
-    var modeIndex by rememberSaveable { mutableIntStateOf(MapMode.Car.ordinal) }
-    val mode = MapMode.entries[modeIndex.coerceIn(0, MapMode.entries.lastIndex)]
+    val modes = listOf(MapMode.Both, MapMode.Car, MapMode.Me)
+    var modeIndex by rememberSaveable { mutableIntStateOf(0) }
+    val mode = modes[modeIndex]
     var center by remember(identity, visibility.shown) { mutableStateOf(car ?: DEFAULT_CENTER) }
     var zoom by remember(identity, visibility.shown) { mutableStateOf(DEFAULT_ZOOM) }
     var manualCamera by remember(mode, identity, visibility.shown) { mutableStateOf(false) }
@@ -337,9 +338,9 @@ fun CouiBigMapPage(
                         }
                         io.github.suqi8.coui.kmp.basic.TabRowWithContour(
                             tabs = listOf(
+                                stringResource(R.string.map_mode_both),
                                 stringResource(R.string.map_mode_car),
                                 stringResource(R.string.map_mode_me),
-                                stringResource(R.string.map_mode_both),
                             ),
                             selectedTabIndex = modeIndex,
                             onTabSelected = { modeIndex = it },
@@ -1005,7 +1006,7 @@ private suspend fun mapAwaitFix(manager: LocationManager, providers: List<String
 
 private data class MapLatLng(val lat: Double, val lon: Double)
 
-private enum class MapMode { Car, Me, Both }
+private enum class MapMode { Both, Car, Me }
 
 private fun mapNormX(lon: Double): Double = (lon + 180.0) / 360.0
 

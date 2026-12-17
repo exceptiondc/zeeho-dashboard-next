@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.data.AppState
 import io.github.lswlc33.zeehocoui.platform.LocalAppHostCapabilities
+import io.github.lswlc33.zeehocoui.navigation.couiRouteMetadata
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
@@ -31,6 +32,7 @@ internal val androidSecondaryFeatureEntries = listOf(
     AndroidSecondaryFeatureEntry("messages", Res.string.secondary_cf_messages, Res.string.secondary_cf_messages_hint, Res.string.secondary_cf_group_account),
     AndroidSecondaryFeatureEntry("tasks", Res.string.secondary_cf_tasks, Res.string.secondary_cf_tasks_hint, Res.string.secondary_cf_group_account),
     AndroidSecondaryFeatureEntry("inductive", Res.string.secondary_cf_inductive, Res.string.secondary_csd_feature_inductive, Res.string.secondary_cf_group_device),
+    AndroidSecondaryFeatureEntry("vehicle_link", Res.string.vs_cl_title, Res.string.media_cl_title, Res.string.secondary_cf_group_device),
     AndroidSecondaryFeatureEntry("carplay", Res.string.carplay_title, Res.string.carplay_ready, Res.string.secondary_cf_group_device),
     AndroidSecondaryFeatureEntry("cast", Res.string.secondary_cf_cast, Res.string.secondary_csd_feature_cast, Res.string.secondary_cf_group_device),
     AndroidSecondaryFeatureEntry("wallpapers", Res.string.secondary_cf_wallpapers, Res.string.secondary_csd_feature_wallpapers, Res.string.secondary_cf_group_device),
@@ -107,7 +109,7 @@ private fun AndroidSecondaryCatalogContent(
             }
         }
         androidSecondaryFeatureEntries.filter {
-            LocalAppHostCapabilities.current.allowsRoute(it.id) && androidThemeCatalogEntryVisible(it.id, state)
+            !couiRouteMetadata(it.id).isLegacyAlias && LocalAppHostCapabilities.current.allowsRoute(it.id) && androidThemeCatalogEntryVisible(it.id, state)
         }.groupBy { it.group }.forEach { (group, entries) ->
             PreferenceCategory(title = stringResource(group))
             Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
@@ -137,7 +139,7 @@ private fun AndroidSecondaryCatalogResults(
     val keyword = query.trim()
     val capabilities = LocalAppHostCapabilities.current
     val hits = androidSecondaryFeatureEntries.filter { feature ->
-        capabilities.allowsRoute(feature.id) && androidThemeCatalogEntryVisible(feature.id, state) && (
+        !couiRouteMetadata(feature.id).isLegacyAlias && capabilities.allowsRoute(feature.id) && androidThemeCatalogEntryVisible(feature.id, state) && (
         keyword.isEmpty() || stringResource(feature.title).contains(keyword, ignoreCase = true) ||
             androidSecondaryFeatureSummary(feature).orEmpty().contains(keyword, ignoreCase = true))
     }

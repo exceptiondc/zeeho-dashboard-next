@@ -591,15 +591,15 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
                         fun point(x: Double, y: Double) = Offset((size.width / 2 + (x - view.x) * scale).toFloat(), (size.height / 2 + (y - view.y) * scale).toFloat())
                         if (request.interactive && track.samples.isEmpty() && request.mode != HistoryMapMode.Me) car?.let {
                             val p = point(RideTrackPolicy.normX(it.longitude), RideTrackPolicy.normY(it.latitude))
-                            drawCircle(colors.card, 10.dp.toPx(), p); drawCircle(colors.primary, 7.dp.toPx(), p)
+                            drawCircle(colors.card, 10.dp.toPx(), p); drawCircle(HistoryMapVehicleMarkerColor, 7.dp.toPx(), p)
                         }
                         if (request.mode != HistoryMapMode.Vehicle) phone?.let {
                             val p = point(RideTrackPolicy.normX(it.longitude), RideTrackPolicy.normY(it.latitude))
-                            drawCircle(colors.card, 10.dp.toPx(), p); drawCircle(colors.labelSecondary, 7.dp.toPx(), p)
+                            drawCircle(colors.card, 10.dp.toPx(), p); drawCircle(HistoryMapUserMarkerColor, 7.dp.toPx(), p)
                         }
                         request.playhead?.takeIf { historyMapValid(it.latitude, it.longitude) }?.let {
                             val p = point(RideTrackPolicy.normX(it.longitude), RideTrackPolicy.normY(it.latitude))
-                            drawCircle(colors.card, 10.dp.toPx(), p); drawCircle(colors.primary, 6.dp.toPx(), p)
+                            drawCircle(colors.card, 10.dp.toPx(), p); drawCircle(HistoryMapVehicleMarkerColor, 6.dp.toPx(), p)
                         }
                     }
                     if (request.mode != null) {

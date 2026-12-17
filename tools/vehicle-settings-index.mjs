@@ -23,6 +23,7 @@ const navigationFiles = {
   controller: ['CouiControllerPage.kt'],
   cast: ['CouiMediaPages.kt', 'CouiCastStartFlow.kt'],
   carlife: ['CouiCarLifeActivity.kt'],
+  vehicle_link: ['shared:ui/VehicleLinkPage.kt', 'shared:ui/VehicleLinkShell.kt'],
   wallpapers: ['CouiWallpaperPage.kt'],
   ota: ['CouiFirmwareCheckPage.kt'],
   audio: ['CouiMediaPages.kt'],

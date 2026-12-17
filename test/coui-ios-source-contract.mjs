@@ -109,16 +109,18 @@ function references(value) {
 }
 references(project);
 const projectObject=objects[project.rootObject]; assert.equal(projectObject.isa,'PBXProject');
-assert.equal(projectObject.targets.length,3,'Host, Widget extension and shared framework are required');
+assert.equal(projectObject.targets.length,4,'Host, Widget, Broadcast Upload extension and shared framework are required');
 const targets=projectObject.targets.map(id=>objects[id]);
 const targetId=projectObject.targets.find(id=>objects[id].name==='ZeehoCouiApp'), target=objects[targetId];
-const widget=targets.find(item=>item.name==='ZeehoCouiWidgets'), shared=targets.find(item=>item.name==='ZeehoSystemShared');
+const widget=targets.find(item=>item.name==='ZeehoCouiWidgets'), broadcast=targets.find(item=>item.name==='BroadcastUpload'), shared=targets.find(item=>item.name==='ZeehoSystemShared');
 assert.equal(target.productType,'com.apple.product-type.application');
 assert.equal(widget.productType,'com.apple.product-type.app-extension');
 assert.equal(shared.productType,'com.apple.product-type.framework');
+assert.equal(broadcast.productType,'com.apple.product-type.app-extension');
 function dependencies(value) { return value.dependencies.map(id=>objects[objects[id].target].name).sort(); }
-assert.deepEqual(dependencies(target),['ZeehoCouiWidgets','ZeehoSystemShared']);
+assert.deepEqual(dependencies(target),['BroadcastUpload','ZeehoCouiWidgets','ZeehoSystemShared']);
 assert.deepEqual(dependencies(widget),['ZeehoSystemShared']);
+assert.deepEqual(dependencies(broadcast),[]);
 function phaseFiles(value,kind) { return value.buildPhases.filter(id=>objects[id].isa===kind).flatMap(id=>objects[id].files).map(id=>objects[objects[id].fileRef].path); }
 for(const [value,directory] of [[shared,'Shared'],[widget,'Widgets']]) {
   assert.deepEqual(phaseFiles(value,'PBXSourcesBuildPhase').sort(),readdirSync(path.join(root,ios,directory)).filter(file=>file.endsWith('.swift')).sort(),'All native Swift sources must compile in their owning target');
@@ -136,7 +138,7 @@ assert.equal(nativePhase.isa,'PBXShellScriptBuildPhase'); assert.equal(nativePha
 assert.equal(nativePhase.shellScript,'/bin/bash "$SRCROOT/scripts/embed-framework.sh"\n','Gradle shell phase must be correctly quoted');
 const embedExtensions=target.buildPhases.map(id=>objects[id]).filter(item=>item.isa==='PBXCopyFilesBuildPhase');
 assert.equal(embedExtensions.length,1); assert.equal(embedExtensions[0].dstSubfolderSpec,'13');
-assert.deepEqual(embedExtensions[0].files.map(id=>objects[objects[id].fileRef].path),['ZeehoCouiWidgets.appex'],'Embed only the real Widget extension, never static frameworks');
+assert.deepEqual(embedExtensions[0].files.map(id=>objects[objects[id].fileRef].path).sort(),['BroadcastUpload.appex','ZeehoCouiWidgets.appex'],'Embed only the Widget and Broadcast extensions, never static frameworks');
 function groupFiles(id,parent) { const group=objects[id], directory=path.join(parent,group.path??''); for(const childId of group.children??[]) { const child=objects[childId]; if(child.isa==='PBXGroup') groupFiles(childId,directory); else if(child.sourceTree!=='BUILT_PRODUCTS_DIR') { const file=statSync(path.join(directory,child.path)); assert.ok(child.lastKnownFileType==='folder.assetcatalog' ? file.isDirectory() : file.isFile(),'Missing Xcode source '+child.path); } } }
 groupFiles(projectObject.mainGroup,path.join(root,ios));
 const bundled=target.buildPhases.filter(id=>objects[id].isa==='PBXResourcesBuildPhase').flatMap(id=>objects[id].files).map(id=>objects[objects[id].fileRef].path);
@@ -162,7 +164,7 @@ const schemeDir=path.join(root,ios,'ZeehoCouiApp.xcodeproj/xcshareddata/xcscheme
 assert.deepEqual(readdirSync(schemeDir).filter(name=>name.endsWith('.xcscheme')),['ZeehoCouiApp.xcscheme']);
 const scheme=xml(read(ios+'ZeehoCouiApp.xcodeproj/xcshareddata/xcschemes/ZeehoCouiApp.xcscheme'));
 for(const ref of nodes(scheme,'BuildableReference')) { const item=objects[ref.attrs.BlueprintIdentifier]; assert.ok(targets.includes(item)); assert.equal(ref.attrs.ReferencedContainer,'container:ZeehoCouiApp.xcodeproj'); assert.equal(ref.attrs.BuildableName,objects[item.productReference].path); }
-assert.equal(nodes(scheme,'BuildActionEntry').length,3);
+assert.equal(nodes(scheme,'BuildActionEntry').length,4);
 for(const action of ['LaunchAction','ProfileAction']) assert.equal(nodes(nodes(scheme,action)[0],'BuildableReference')[0].attrs.BlueprintIdentifier,targetId);
 assert.equal(nodes(scheme,'LaunchAction')[0].attrs.buildConfiguration,'Debug'); assert.equal(nodes(scheme,'ArchiveAction')[0].attrs.buildConfiguration,'Release');
 assert.equal(xml(read(ios+'ZeehoCouiApp.xcodeproj/project.xcworkspace/contents.xcworkspacedata')).name,'Workspace');
@@ -179,8 +181,16 @@ const surfacesBridge=read(ios+'ZeehoCouiApp/SystemSurfacesBridge.swift');
 assert.match(surfacesBridge,/IosLocationKeepAliveManager[\s\S]*allowsBackgroundLocationUpdates = true/,'location 后台模式必须由保活实现实际使用');
 assert.match(surfacesBridge,/IosKeepAliveMode\(rawValue: saved\) \?\? \.off/,'后台定位默认关闭，须用户显式开启');
 assert.ok(phaseFiles(target,'PBXSourcesBuildPhase').includes('SystemSurfacesBridge.swift'));
+const screenCastBridge = read(ios+'ZeehoCouiApp/ScreenCastBridge.swift');
+assert.match(screenCastBridge,/RPSystemBroadcastPickerView/);
+assert.match(screenCastBridge,/AppGroup\.resolve\(\)/);
+assert.match(screenCastBridge,/final class NativeScreenCastDelegate[\s\S]*IosScreenCastDelegate/);
+assert.doesNotMatch(screenCastBridge,/send.*tap|perform.*click/i);
+const iosMediaHost = read(source+'iosMain/kotlin/io/github/lswlc33/zeehocoui/platform/IosMediaHostPort.kt');
+assert.match(iosMediaHost,/MediaCapability\.ScreenCast/);
+assert.match(iosMediaHost,/override fun ScreenCastPicker/);
 const composeView = read(ios+'ZeehoCouiApp/ComposeView.swift');
-assert.match(composeView,/MainViewControllerKt\.MainViewController\(delegate: IosSystemSurfaces\.shared(?:, carPlay: NativeCarPlayDelegate\.shared)?\)/);
+assert.match(composeView,/MainViewControllerKt\.MainViewController\(delegate: IosSystemSurfaces\.shared(?:, carPlay: NativeCarPlayDelegate\.shared)?(?:, screenCast: NativeScreenCastDelegate\.shared)?\)/);
 assert.doesNotMatch(composeView,/CarPlayHostController|IosCarPlayDelegate|CarPlayPresenter/);
 const mainController = read(source+'iosMain/kotlin/io/github/lswlc33/zeehocoui/MainViewController.kt');
 assert.match(mainController,/captureManual\s*=\s*true/);
@@ -191,7 +201,7 @@ assert.match(read(ios+'Configuration/Base.xcconfig'),/SWIFT_OBJC_BRIDGING_HEADER
 const appEntitlementsForNetwork = plist(read(ios+'Entitlements/App.entitlements'));
 assert.equal(appEntitlementsForNetwork['com.apple.developer.networking.HotspotConfiguration'],true);
 assert.doesNotMatch(read(ios+'ZeehoCouiApp/TaskShortcuts.swift'),/StartCarPlayIntent|StopCarPlayIntent|CarPlay/);
-assert.doesNotMatch(read(ios+'ZeehoCouiApp/Info.plist'),/<key>(NSBonjourServices|NSLocalNetworkUsageDescription|NSCameraUsageDescription|NSMicrophoneUsageDescription|NSSpeechRecognitionUsageDescription)<\/key>/);
+assert.doesNotMatch(read(ios+'ZeehoCouiApp/Info.plist'),/<key>(NSBonjourServices|NSCameraUsageDescription|NSMicrophoneUsageDescription|NSSpeechRecognitionUsageDescription)<\/key>/);
 const privacy=plist(read(ios+'ZeehoCouiApp/PrivacyInfo.xcprivacy'));
 assert.equal(privacy.NSPrivacyTracking,false); assert.deepEqual(privacy.NSPrivacyTrackingDomains,[]);
 assert.deepEqual(privacy.NSPrivacyAccessedAPITypes,[{NSPrivacyAccessedAPIType:'NSPrivacyAccessedAPICategoryUserDefaults',NSPrivacyAccessedAPITypeReasons:['1C8F.1','CA92.1']}]);
