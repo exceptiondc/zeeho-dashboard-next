@@ -1,6 +1,7 @@
 package io.github.lswlc33.zeehowebnext;
 
 import io.github.lswlc33.zeehowebnext.CouiWallpaperManualRoute.WifiRouteCompatibility;
+import io.github.lswlc33.zeehowebnext.cast.CastP2pLink;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -381,7 +382,9 @@ final class WallpaperTransferJobs implements AutoCloseable {
     }
 
     private boolean autoAvailable(Job j) {
-        return j.spec != null && j.spec.autoAvailable && (nativeHost == null || nativeHost.allowAuto());
+        return j.spec != null && j.spec.autoAvailable
+            && (nativeHost == null || nativeHost.allowAuto())
+            && !CastP2pLink.isTargetWifiConnected(app, j.spec.profile);
     }
 
     private boolean current(Job j) {

@@ -13,6 +13,8 @@ const market = source('CouiWallpaperMarket.kt');
 const preview = source('CouiWallpaperPreview.kt');
 const flow = source('CouiWallpaperTransfer.kt');
 const jobs = source('WallpaperTransferJobs.java');
+const activityJava = source('WallpaperActivity.java');
+const visualUi = readFileSync(new URL('../app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidMediaVisual.kt', import.meta.url), 'utf8');
 let checks = 0;
 function verify(source, pattern, message) {
   assert.match(source, pattern, message);
@@ -77,6 +79,9 @@ verify(flow, /LaunchedEffect\(transfer\) \{ transfer\?\.loadTarget\(\) \}/, 'Wi-
 verify(flow, /suspend fun prepare\(read: suspend \(JSONObject\) -> WallpaperTransferInput\)[\s\S]*jobs.prepareNative\(ticket, input.spec[\s\S]*fun connect\(\) \{ scope.launch \{ startOperation\("connection_failed"\)/, 'Both stages share the identity-bound connection ticket');
 verify(jobs, /String prepareNative[\s\S]*!j.spec.wifiAddress.equals\(spec.wifiAddress\) \|\| !j.spec.carIp.equals\(spec.carIp\)[\s\S]*"target_changed"/, 'Package preparation cannot change the selected vehicle route');
 verify(jobs, /if \("apply".equals\(action\) && !j.packageReady\)/, 'Package gate applies to sending, not to connecting');
+verify(jobs, /private boolean autoAvailable\(Job j\)[\s\S]*!CastP2pLink\.isTargetWifiConnected\(app, j\.spec\.profile\)/, 'Detected vehicle Wi-Fi blocks automatic wallpaper transfer');
+verify(activityJava, /manualMode = handoff\.manual \|\| !spec\.autoAvailable \|\| CastP2pLink\.isTargetWifiConnected\(this, spec\.profile\)/, 'Wallpaper UI opens in manual mode while already on vehicle Wi-Fi');
+assert.equal((visualUi.match(/snapshot\.wallpaper\.text\(\"autoAvailable\"\) == \"false\"/g) ?? []).length, 2, 'Both wallpaper apply pages switch to manual when auto transfer is unavailable'); checks++;
 assert.doesNotMatch(jobs, /nativeHost != null && !j.packageReady/, 'Never reinstate a package gate on all native network actions');
 checks++;
 verify(jobs, /if \("apply".equals\(action\) && !nativeApply && !freshRoute\(j\)\)/, 'Native app does not need a previously verified route to attempt transfer');

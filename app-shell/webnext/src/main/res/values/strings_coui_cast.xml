@@ -15,6 +15,8 @@
     <string name="cmc_copy_ssid">复制 Wi-Fi 名称</string>
     <string name="cmc_copy_password">复制 Wi-Fi 密码</string>
     <string name="cmc_copied">已复制</string>
+    <string name="cmc_wifi_quick_connect">快速连接车机 Wi-Fi</string>
+    <string name="cmc_wifi_quick_connect_failed">快速连接未验证成功，请检查密码和车机 Wi-Fi。</string>
     <string name="cmc_wifi_settings">打开系统 Wi-Fi 设置</string>
     <string name="cmc_wifi_settings_failed">无法打开系统 Wi-Fi 设置，请手动打开。</string>
     <string name="cmc_wifi_unverified">未验证到车机 Wi-Fi，请检查网络和定位服务。</string>

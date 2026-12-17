@@ -15,6 +15,8 @@
     <string name="cmc_copy_ssid">Copy Wi-Fi name</string>
     <string name="cmc_copy_password">Copy Wi-Fi password</string>
     <string name="cmc_copied">Copied</string>
+    <string name="cmc_wifi_quick_connect">Quick connect to vehicle Wi-Fi</string>
+    <string name="cmc_wifi_quick_connect_failed">Quick connection was not verified. Check the password and vehicle Wi-Fi.</string>
     <string name="cmc_wifi_settings">Open system Wi-Fi settings</string>
     <string name="cmc_wifi_settings_failed">Could not open Wi-Fi settings. Open them from the Settings app.</string>
     <string name="cmc_wifi_unverified">Vehicle Wi-Fi could not be verified. Check the network and location services.</string>

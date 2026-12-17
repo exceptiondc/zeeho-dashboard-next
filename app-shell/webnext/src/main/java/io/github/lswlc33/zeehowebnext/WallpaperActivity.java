@@ -22,6 +22,7 @@ import android.widget.TextView;
 import android.content.pm.PackageManager;
 import android.view.View;
 import io.github.lswlc33.zeehowebnext.cast.CastProfile;
+import io.github.lswlc33.zeehowebnext.cast.CastP2pLink;
 
 import org.json.JSONObject;
 
@@ -230,7 +231,7 @@ public final class WallpaperActivity extends Activity {
             wifi.setEnabled(false); apply.setEnabled(false); return;
         }
         session = handoff.session; spec = handoff.spec; wallpaperId = handoff.wallpaperId;
-        manualMode = handoff.manual || !spec.autoAvailable;
+        manualMode = handoff.manual || !spec.autoAvailable || CastP2pLink.isTargetWifiConnected(this, spec.profile);
         manual.setOnClickListener(v -> { if (!busy) { manualMode = true; fallback = true; status.setText(R.string.cwp_manual_hint); controls(); } });
         fetch.setOnClickListener(v -> prepare(null));
         pick.setOnClickListener(v -> selectFile());

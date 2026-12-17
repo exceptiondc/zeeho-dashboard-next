@@ -162,8 +162,9 @@ internal fun AndroidMediaSoundApplyPage(route:String,state:AppState,onBack:()->U
     var name by remember { mutableStateOf("") }
     val review=stringResource(Res.string.media_host_review);val writeNote=stringResource(Res.string.media_cs_write_note)
     fun refresh() { session.launch {
-        options=loadAudio();selected=options[slot.toString()]?.singleOrNull { it.text("id","audioId")==id }
-            ?: rows("custom_audio_list").singleOrNull { it.text("id","audioId")==id };payload=null
+        options=loadAudio();selected=options[slot.toString()]?.firstOrNull { it.text("id","audioId")==id }
+            ?: options.values.asSequence().flatten().firstOrNull { it.text("id","audioId")==id }
+            ?: rows("custom_audio_list").firstOrNull { it.text("id","audioId")==id };payload=null
     } }
     LaunchedEffect(session,slot) { if(state.vehicle!=null) refresh() }
     val actions = audioActions(session.obj("custom_audio_list"))
