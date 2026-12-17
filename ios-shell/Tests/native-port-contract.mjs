@@ -70,7 +70,7 @@ assert.equal(consume(tick('keepalive-foreign','other-owner','epoch-a',3_000,63_0
 assert.equal(consume(tick('keepalive-expired','anon-owner','epoch-a',-200_000,-140_000),4_000),false);
 assert.equal(consume(tick('keepalive-1','anon-owner','epoch-a',1000,61_000),4_000),false);
 assert.equal(refreshes,2,'each valid tick must trigger exactly one refresh');
-has(read('ZeehoCouiApp/ComposeView.swift'),'MainViewController(delegate: IosSystemSurfaces.shared)');
+has(read('ZeehoCouiApp/ComposeView.swift'),'MainViewController(delegate: IosSystemSurfaces.shared, carPlay: NativeCarPlayDelegate.shared)');
 // iOS rejects a second provider at packaging time ("Only 1 'AppIntents.AppShortcutsProvider'
 // conformance is allowed per app"), after the whole 40-minute build; keep that check instant here.
 const swiftUnder=dir=>readdirSync(resolve(root,dir),{recursive:true}).map(String).filter(x=>x.endsWith('.swift')).map(x=>dir+'/'+x);
@@ -89,7 +89,7 @@ const live=read('Widgets/LiveActivityWidget.swift');
 for(const m of ['ActivityConfiguration','DynamicIslandExpandedRegion(.leading)','DynamicIslandExpandedRegion(.trailing)','DynamicIslandExpandedRegion(.bottom)','compactLeading','compactTrailing','minimal:'])has(live,m);
 has(read('Widgets/WidgetPresentation.swift'),'hasPrefix("zh")');
 const client=read('Shared/WidgetVehicleClient.swift');
-for(const m of ['measurement(battery[\"current\"], range: -500...500)','measurement(battery[\"power\"], range: -30_000...30_000)','chargeState(home[\"chargeState\"])'])has(client,m);
+for(const m of ['measurement(value(\"current\"), range: -500...500)','measurement(value(\"power\"), range: -30_000...30_000)','chargeCode(home[\"chargeState\"])'])has(client,m);
 for(const m of ['correctedCurrent','correctedPower','power / voltage','voltage * current'])not(client,m);
 const source=read('Shared/WidgetDataSource.swift');
 has(source,'currentOwner == activeOwner');has(source,'WidgetCredentialStore.read(at: completedAt) == credential');
