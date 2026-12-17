@@ -4,6 +4,7 @@ package io.github.lswlc33.zeehocoui.surfaces
 public interface IosSystemSurfacesDelegate {
     public fun synchronize(payload: String): String
     public fun pollAction(): String?
+    public fun appGroupIdentifier(): String
 }
 
 public class IosPlatformSystemSurfaces(private val delegate: IosSystemSurfacesDelegate) : PlatformSystemSurfaces {
