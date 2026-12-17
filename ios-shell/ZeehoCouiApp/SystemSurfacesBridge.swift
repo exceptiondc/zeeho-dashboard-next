@@ -77,6 +77,8 @@ final class IosSystemSurfaces: NSObject, IosSystemSurfacesDelegate {
         let vehicleArtURL: String?
     }
 
+    func appGroupIdentifier() -> String { AppGroup.current() }
+
     func synchronize(payload: String) -> String {
         lock.lock(); defer { lock.unlock() }
         guard let data = payload.data(using: .utf8), data.count <= 40 * 1024 else {

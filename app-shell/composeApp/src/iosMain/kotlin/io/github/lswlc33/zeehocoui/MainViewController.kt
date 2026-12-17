@@ -72,7 +72,7 @@ private fun createMainViewController(
         val carPlayBridge = remember(carPlay) { carPlay?.let { IosNativeCarPlayBridge(it) } }
         val mallPort = remember(repository, client) { IosMallHostPort(repository, client) }
         val vehicleSettingsPort = remember { IosVehicleSettingsPlatformPort() }
-        val historyPort = remember(repository) { IosHistoryHostPort(repository) }
+        val historyPort = remember(repository, delegate) { IosHistoryHostPort(repository, delegate?.appGroupIdentifier()) }
         val phoneLoginPort = remember(repository, client) { IosPhoneLoginHostPort(repository, client) }
         val scope = rememberCoroutineScope()
         val surfaces = remember(repository, delegate) { delegate?.let {

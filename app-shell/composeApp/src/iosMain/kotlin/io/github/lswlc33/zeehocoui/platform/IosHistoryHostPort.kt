@@ -55,7 +55,9 @@ private fun NSData.toWidgetHistoryBytes(): ByteArray {
  */
 public class IosHistoryHostPort(
     private val repository: AppRepository,
+    appGroupIdentifier: String? = null,
 ) : HistoryHostPort {
+    private val widgetAppGroupIdentifier = appGroupIdentifier?.trim()?.takeIf { it.startsWith("group.") }
     private val defaults = NSUserDefaults.standardUserDefaults
     private val json = Json { ignoreUnknownKeys = true }
     private val chargeLog = SharedChargeLog()
@@ -87,8 +89,7 @@ public class IosHistoryHostPort(
     private fun telemetryKey(scope: IosLedgerScope): String = "zeehocoui.ios.telemetry.v2." + scope.key
 
     private fun importWidgetHistory(scope: IosLedgerScope, now: Long) {
-        val groupIdentifier = NSUserDefaults.standardUserDefaults.stringForKey("zeehocoui.ios.app-group.identifier.v1") ?: "group.io.github.lswlc33.zeehocoui.ios"
-        val defaults = NSUserDefaults(suiteName = groupIdentifier) ?: return
+        val defaults = widgetAppGroupIdentifier?.let { NSUserDefaults(suiteName = it) } ?: return
         val active = defaults.stringForKey("zeehocoui.ios.widget-history.active-owner.v1") ?: return
         val ownerHash = repository.state.value.account?.let { account ->
             val vehicle = repository.state.value.vehicle ?: return@let null

@@ -50,15 +50,6 @@ internal fun CarPlayEntryPage(state: AppState, onBack: () -> Unit, modifier: Mod
                 item { ArrowPreference(title = stringResource(Res.string.carplay_stop), enabled = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming), onClick = { bridge.stop() }) }
             }
         }
-        item("tools") {
-            PreferenceCategory(title = stringResource(Res.string.carplay_tools_category))
-            RowsCard {
-                item { ArrowPreference(title = stringResource(Res.string.carplay_wifi), enabled = bridge.available, onClick = { bridge.action("wifi") }) }
-                item { ArrowPreference(title = stringResource(Res.string.carplay_system_wifi), enabled = bridge.available, onClick = { bridge.action("systemWifi") }) }
-                item { ArrowPreference(title = stringResource(Res.string.carplay_obd), enabled = bridge.available, onClick = { bridge.action("obd") }) }
-                item { ArrowPreference(title = stringResource(Res.string.carplay_market), enabled = bridge.available, onClick = { bridge.action("market") }) }
-            }
-        }
         item("logs") {
             PreferenceCategory(title = stringResource(Res.string.carplay_logs_category))
             RowsCard { if (carPlayState.logs.isEmpty()) item { BasicComponent(summary = stringResource(Res.string.carplay_logs_empty)) } else carPlayState.logs.takeLast(20).forEach { log -> item { BasicComponent(summary = log) } } }
