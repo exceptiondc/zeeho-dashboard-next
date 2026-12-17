@@ -263,7 +263,7 @@ private fun CarLifeSettings(service: ProjectionService, state: ProjectionState) 
             item {
                 CarLifeChoice(
                     stringResource(R.string.cl_fps), stringResource(R.string.cl_fps_value, state.fps),
-                    !state.carLifeRunning && !state.outputRunning, stringResource(R.string.cl_keys_rate_help),
+                    !state.carLifeRunning && !state.outputRunning,
                     listOf(20, 25, 30, 60).map { rate ->
                         DropdownItem(text = stringResource(R.string.cl_fps_value, rate),
                             selected = state.fps == rate, enabled = rate != 60 || state.highRateSupported, onClick = { service.selectFps(rate) })
@@ -283,7 +283,7 @@ private fun CarLifeSettings(service: ProjectionService, state: ProjectionState) 
                 item {
                     val selected = state.keyActions[binding] ?: binding.defaultAction
                     CarLifeChoice(
-                        stringResource(binding.label), stringResource(selected.label), true, null,
+                        stringResource(binding.label), stringResource(selected.label), true,
                         CarLifeKeyAction.entries.map { action ->
                             DropdownItem(text = stringResource(action.label),
                                 selected = selected == action, onClick = { service.selectKeyAction(binding, action) })
