@@ -78,3 +78,12 @@ const zh = keys(read('res/values/strings_coui_cast.xml'));
 assert.deepEqual(zh, keys(read('res/values-en/strings_coui_cast.xml')));
 assert.deepEqual(zh, new Set([...page.matchAll(/R\.string\.(cmc_\w+)/g)].map(match => match[1])));
 console.log('PASS COUI integrated cast start wiring and bilingual resources (static; no Android device or vehicle network)');
+
+const sharedCast = readFileSync(new URL('../app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidMediaProjection.kt', import.meta.url), 'utf8');
+const mediaHost = readFileSync(new URL('../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/AndroidMediaHostPort.kt', import.meta.url), 'utf8');
+assert.match(sharedCast, /session.host.castSettings\(\)/);
+assert.match(sharedCast, /session.host.saveCastSettings/);
+assert.match(sharedCast, /host.cast\(checkNotNull\(identity\), "start", home, tierId, displayModeId, fps, bitrate\)/);
+assert.match(mediaHost, /getString\("cast_" \+ key, null\)/);
+assert.match(mediaHost, /editor.putString\("cast_" \+ key, value\)/);
+console.log('PASS shared cast settings persistence and capture parameter wiring (static)');

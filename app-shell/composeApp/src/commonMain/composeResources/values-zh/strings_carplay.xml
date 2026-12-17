@@ -21,4 +21,9 @@
     <string name="carplay_obd">OBD 设置</string>
     <string name="carplay_market">打开车辆应用市场</string>
     <string name="carplay_logs_empty">暂无会话日志。</string>
+    <string name="carplay_settings">CarPlay 设置</string>
+    <string name="carplay_fps">画面帧率</string>
+    <string name="carplay_quality">画质</string>
+    <string name="carplay_quality_high">高清 · 1280 × 720</string>
+    <string name="carplay_quality_standard">标准 · 1024 × 600</string>
 </resources>

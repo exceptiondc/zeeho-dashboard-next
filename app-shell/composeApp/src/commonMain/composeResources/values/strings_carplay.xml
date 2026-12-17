@@ -21,4 +21,9 @@
     <string name="carplay_obd">OBD settings</string>
     <string name="carplay_market">Open vehicle app market</string>
     <string name="carplay_logs_empty">No session logs yet.</string>
+    <string name="carplay_settings">CarPlay settings</string>
+    <string name="carplay_fps">Frame rate</string>
+    <string name="carplay_quality">Quality</string>
+    <string name="carplay_quality_high">High · 1280 × 720</string>
+    <string name="carplay_quality_standard">Standard · 1024 × 600</string>
 </resources>

@@ -67,23 +67,34 @@ final class TailingConnection implements AutoCloseable {
         String host = route.remote().getHostAddress();
         int advertisedPort = zeeho() ? EasyConnDiscovery.findPort(context, route.network(), host, () -> !closed) : 0;
         if (zeeho() && !closed) diagnostic("status-discovery", "info", "port=" + advertisedPort);
-        try(Socket s=CastStatusSocket.connect(host,3000,zeeho(),advertisedPort,this::announcementSocket,
-                (port, socket, error, elapsed) -> diagnostic("status-connect", error == null ? "info" : "warn",
-                    "port=" + port + ";socketCreated=" + (socket != null) + ";elapsedMs=" + elapsed
-                        + ";error=" + InstrumentSocketDiagnostics.errorCode(error)))) {
-            s.setSoTimeout(3000);
-            try {
-                s.getOutputStream().write(TailingProtocol.message(0x70000010,new JSONObject().put("phoneType","Android").put("packageName",context.getPackageName()).toString()));
+        String requestedMode = zeeho() ? listener.displayMode() : "original";
+        boolean fullscreen = "fullscreen".equals(requestedMode);
+        for (int attempt = 0; ; attempt++) {
+            try(Socket s=CastStatusSocket.connect(host,3000,zeeho(),advertisedPort,this::announcementSocket,
+                    (port, socket, error, elapsed) -> diagnostic("status-connect", error == null ? "info" : "warn",
+                        "port=" + port + ";socketCreated=" + (socket != null) + ";elapsedMs=" + elapsed
+                            + ";error=" + InstrumentSocketDiagnostics.errorCode(error)))) {
+                s.setSoTimeout(3000);
+                JSONObject request = new JSONObject().put("phoneType","Android").put("packageName",context.getPackageName());
+                if (fullscreen) request.put("displayMode", "fullscreen");
+                s.getOutputStream().write(TailingProtocol.message(0x70000010,request.toString()));
                 diagnostic("status-request-sent", "info", "port=" + s.getPort());
                 TailingProtocol.Message reply=TailingProtocol.read(s.getInputStream(),zeeho());
                 boolean accepted=reply.command()==0x70000011 && json(reply).optBoolean("status");
+                if (accepted && fullscreen && !"fullscreen".equals(json(reply).optString("displayMode"))) {
+                    listener.log("仪表未确认全屏模式，使用已接受的原版投屏会话");
+                }
                 diagnostic("status-reply", accepted ? "info" : "warn", "command=" + Integer.toHexString(reply.command())
                         + ";accepted=" + accepted);
                 if(!accepted)throw new IOException("仪表未接受投屏连接请求");
             } catch(Exception error) {
-                diagnostic("status-exchange-failed", "warn", "port=" + s.getPort() + ";error=" + InstrumentSocketDiagnostics.errorCode(error));
-                throw error;
+                diagnostic("status-exchange-failed", "warn", "error=" + InstrumentSocketDiagnostics.errorCode(error));
+                if (!fullscreen || attempt != 0 || closed) throw error;
+                fullscreen = false;
+                listener.log("仪表未确认全屏模式，回退原版投屏");
+                continue;
             }
+            break;
         }
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
         while(!closed && failure==null && (identified.getCount()!=0||videoArrived.getCount()!=0||mediaStarted.getCount()!=0)) {
@@ -256,14 +267,17 @@ final class TailingConnection implements AutoCloseable {
                 case 16:
                     if(payload.length<32)throw new IOException("台铃媒体配置过短");
                     int dimensions=ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).getInt();
-                    int expected=zeeho()?(488<<16|1024):(272<<16|480);
+                    StreamProfile negotiated = profile.forZeehoCapture(payload, listener.requestedFps());
+                    int expected = profile.transport() == StreamProfile.Transport.ZEEHO_TCP && profile.width() == 1024
+                            ? negotiated.height() << 16 | negotiated.width()
+                            : zeeho() ? 488 << 16 | 1024 : 272 << 16 | 480;
                     if(dimensions!=expected)throw new IOException("仪表媒体参数与配置不符："+(dimensions&65535)+"×"+(dimensions>>>16));
                     if(!identified.await(5,TimeUnit.SECONDS))throw new IOException("媒体配置早于有效仪表身份");
                     byte[] echoed=Base64.decode(Arrays.copyOfRange(payload,32,payload.length),Base64.DEFAULT);
                     if(!Arrays.equals(echoed,signedIdentity))throw new IOException("台铃媒体身份回显不匹配");
                     Cipher rsa=Cipher.getInstance("RSA/ECB/PKCS1Padding");rsa.init(Cipher.DECRYPT_MODE,keys.getPublic());
                     if(!instrumentIdentity.equals(new String(rsa.doFinal(echoed),StandardCharsets.UTF_8)))throw new IOException("台铃媒体身份校验失败");
-                    byte[] response=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(zeeho()?2:1).putShort((short)profile.width()).putShort((short)profile.height()).array();
+                    byte[] response=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(zeeho()?2:1).putShort((short)negotiated.width()).putShort((short)negotiated.height()).array();
                     if (zeeho()) captureConfiguration = Arrays.copyOf(payload, 32);
                     out.write(TailingProtocol.auxiliary(17,token,response));out.flush();configured=true;
                     listener.log("台铃媒体配置已回应："+payload.length+"字节，身份回显核对通过");break;

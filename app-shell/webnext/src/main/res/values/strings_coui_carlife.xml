@@ -31,4 +31,12 @@
     <string name="cl_bottom">下留白</string>
     <string name="cl_reset">恢复默认</string>
     <string name="cl_open_car_plus">请打开兼容的 Car+ 并进入 CarLife 连接界面</string>
+    <string name="cl_projection_settings">投屏设置</string>
+    <string name="cl_display_mode">投屏模式</string>
+    <string name="cl_mode_fullscreen">全屏投屏</string>
+    <string name="cl_mode_original">原版投屏</string>
+    <string name="cl_mode_fallback">优先全屏，仪表未确认支持时自动回退原版。帧率和画质以仪表协商结果为准。</string>
+    <string name="cl_quality">画质</string>
+    <string name="cl_quality_high">高清 · 6.29 Mbps</string>
+    <string name="cl_quality_standard">车型标准</string>
 </resources>

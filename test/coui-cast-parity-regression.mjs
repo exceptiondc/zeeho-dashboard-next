@@ -478,6 +478,7 @@ public class CastLifecycleCase {
        "a non-AVC config cannot enable enhanced performance");
    CastProfile wsProfile = profile();
    s.getSharedPreferences(CastService.PREFS_LEARNED, 0).edit().putString(wsProfile.p2pMac, CastTiers.BALANCED).apply();
+   s.getSharedPreferences(CastService.PREFS_LEARNED, 0).edit().putString(wsProfile.p2pMac + ":60fps", CastTiers.BALANCED).apply();
    set(s, "profile", wsProfile); set(s, "automaticTier", true); set(s, "tier", CastTiers.BALANCED);
    CastTiers.Plan enhanced = s.onConfigure(high);
    check(enhanced.fps == 60 && enhanced.bitrate == 6291456 && enhanced.levelId == 1024,
@@ -492,6 +493,23 @@ public class CastLifecycleCase {
    CastTiers.Plan capped = CastTiers.plan(high, CastTiers.PERFORMANCE, CastTiers.CHIPSET_GENERIC, limits);
    check(capped.fps == 30 && capped.bitrate == 2000000 && capped.levelId == 512,
        "enhanced plan respects caps and computes AVC level after FPS capping");
+   set(s, "tier", CastTiers.PERFORMANCE);
+   s.onConfigure(high);
+   android.media.MediaCodec.maximumFps=30;
+   check(s.onStartCasting() && s.currentPlan().fps==30 && manager.next.creates==1,
+       "60 FPS initialization failure retries at 30 FPS using the single projection display");
+   android.media.MediaCodec.maximumFps=60;
+   set(s, "plan", enhanced);
+   call(s,"handleEncoderFailure",new Class[]{String.class,String.class},CastErrors.ENCODER_UNAVAILABLE,"fixture runtime failure");
+   check(s.currentPlan().fps==30 && manager.next.creates==1 && manager.next.stops==0,
+       "60 FPS runtime failure downgrades once and retains projection authorization");
+   s.onStartCommand(new Intent().setAction(CastService.ACTION_STOP),0,2);
+   int stoppedCodecs=android.media.MediaCodec.created;
+   call(s,"handleEncoderFailure",new Class[]{String.class,String.class},CastErrors.ENCODER_UNAVAILABLE,"late failure");
+   check(android.media.MediaCodec.created==stoppedCodecs,"late encoder failure after stop cannot restart capture");
+   s.onDestroy();
+   manager=new MediaProjectionManager();s=service(manager);s.onStartCommand(consent(),0,1);
+   set(s,"sessionActive",true);set(s,"sessionId",1L);((AtomicLong)field(s,"sessionSerial")).set(1);
    set(s, "tier", CastTiers.PERFORMANCE);
    set(s,"frameFormat","extended");CastFramePuller configuredPuller=new CastFramePuller(s,new AtomicLong(1));set(s,"framePuller",configuredPuller);
    s.onConfigure(new CastWire.CaptureConfig(1024,600,30,2,2097152,true));

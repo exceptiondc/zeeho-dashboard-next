@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import platform.UIKit.UIView
+import platform.Foundation.NSUserDefaults
 
 /** Swift owns the actual CarPlaySessionController; this is the narrow Kotlin/Native seam. */
 public interface IosCarPlayDelegate {
@@ -34,6 +35,17 @@ public class IosNativeCarPlayBridge(private val delegate: IosCarPlayDelegate) : 
         }
     }
 
+    private val projectionDefaults = NSUserDefaults(suiteName = "coui_ui")
+    override fun projectionSettings(): Map<String, String> = buildMap {
+        listOf("fps", "quality").forEach { key ->
+            projectionDefaults.stringForKey("carplay_" + key)?.let { put(key, it) }
+        }
+    }
+    override fun saveProjectionSettings(options: Map<String, String>) {
+        options.filterKeys { it == "fps" || it == "quality" }.forEach { (key, value) ->
+            projectionDefaults.setObject(value, forKey = "carplay_" + key)
+        }
+    }
     override fun start(options: Map<String, String>): Boolean = delegate.start(options)
     override fun stop(): Boolean = delegate.stop()
     override fun action(action: String): Boolean = delegate.action(action)

@@ -135,12 +135,12 @@ class CouiCarLifeActivity : ComponentActivity() {
                     return@COUITheme
                 }
                 CouiPage(
-                    title = stringResource(if (settingsOpen) R.string.cl_keys_settings else R.string.cl_title),
+                    title = stringResource(if (settingsOpen) R.string.cl_projection_settings else R.string.cl_title),
                     listState = listState,
                     onBack = { if (settingsOpen) settingsOpen = false else finish() },
                     actions = {
-                        if (!settingsOpen && state.highRateSupported) IconButton(onClick = { settingsOpen = true }) {
-                            Icon(CouiMaterialSymbols.Settings, stringResource(R.string.cl_keys_settings),
+                        if (!settingsOpen) IconButton(onClick = { settingsOpen = true }) {
+                            Icon(CouiMaterialSymbols.Settings, stringResource(R.string.cl_projection_settings),
                                 Modifier.size(20.dp), tint = COUITheme.colorScheme.labelPrimary)
                         }
                     },
@@ -262,11 +262,36 @@ private fun CarLifeSettings(service: ProjectionService, state: ProjectionState) 
         CardListGroup {
             item {
                 CarLifeChoice(
+                    stringResource(R.string.cl_display_mode),
+                    stringResource(if (state.displayMode == "fullscreen") R.string.cl_mode_fullscreen else R.string.cl_mode_original),
+                    !state.carLifeRunning && !state.outputRunning,
+                    listOf("fullscreen" to R.string.cl_mode_fullscreen, "original" to R.string.cl_mode_original).map { (mode, label) ->
+                        DropdownItem(text = stringResource(label), selected = state.displayMode == mode,
+                            onClick = { service.selectDisplayMode(mode) })
+                    },
+                )
+            }
+            item {
+                CarLifeChoice(
+                    stringResource(R.string.cl_quality),
+                    stringResource(if (state.highQuality) R.string.cl_quality_high else R.string.cl_quality_standard),
+                    !state.carLifeRunning && !state.outputRunning,
+                    listOf(true to R.string.cl_quality_high, false to R.string.cl_quality_standard).map { (high, label) ->
+                        DropdownItem(text = stringResource(label), selected = state.highQuality == high,
+                            onClick = { service.selectQuality(high) })
+                    },
+                )
+            }
+            item {
+                BasicComponent(summary = stringResource(R.string.cl_mode_fallback))
+            }
+            item {
+                CarLifeChoice(
                     stringResource(R.string.cl_fps), stringResource(R.string.cl_fps_value, state.fps),
                     !state.carLifeRunning && !state.outputRunning,
                     listOf(20, 25, 30, 60).map { rate ->
                         DropdownItem(text = stringResource(R.string.cl_fps_value, rate),
-                            selected = state.fps == rate, enabled = rate != 60 || state.highRateSupported, onClick = { service.selectFps(rate) })
+                            selected = state.fps == rate, onClick = { service.selectFps(rate) })
                     },
                 )
             }

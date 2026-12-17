@@ -59,7 +59,7 @@ internal class CarLifeKeys(
         val down = type == 1 || type == 2
         if (!down && type != 0) return
         when (code) {
-            0x0414, 0x1020 -> if (down && !backDown) {
+            0x0414, 0x1020, 0x2012 -> if (down && !backDown) {
                 backDown = true
                 backLong = false
                 post(backHold, 600)

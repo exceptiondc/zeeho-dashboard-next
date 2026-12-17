@@ -12,11 +12,13 @@ import java.util.concurrent.locks.LockSupport;
 public final class MirrorSession {
     public interface Listener {void log(String message);void stats(String message);void finished();
         default void highRateSupported(boolean supported) {}
-        default int requestedFps() { return 25; }
+        default int requestedFps() { return 60; }
+        default String displayMode() { return "fullscreen"; }
         default void key(int code, int type) {}
     }
     public interface FrameSource {
         boolean draw(Canvas canvas, Paint paint, int frame);
+        default void configure(StreamProfile profile) {}
         default long freshFrames() { return -1; }
         default long captureStartedNs() { return 0; }
         default long readyNs() { return 0; }
@@ -65,19 +67,32 @@ public final class MirrorSession {
         if (stopped) return;
         if(profile.transport()==StreamProfile.Transport.TAILING_TCP && route!=null){runTailing();return;}
         if(profile.codec()==StreamProfile.Codec.JPEG){runJpeg();return;}
+        ProjectionRateFallback fallback = new ProjectionRateFallback(listener.requestedFps());
+        try {
+            fallback.run(() -> stopped, this::runH264Attempt,
+                    () -> listener.log("60 FPS 编码失败，降至 30 FPS 重试一次"));
+        } finally {
+            source.close();
+            listener.finished();
+        }
+    }
+    private int runH264Attempt(int maximumFps) {
         boolean zeeho=profile.isZeeho() && route!=null;
         TailingConnection pxc=zeeho?new TailingConnection(context,route,profile,listener):null;
         tailing=pxc;
         MediaCodec codec=null;GpuEncoderSurface gpu=null;Bitmap bitmap=null;FileOutputStream saved=null;
         long[] packets={0},bytes={0};int frames=0,replies=0,counter=0;long lastReply=0;
+        int activeFps = 0;
+        int failedFps = 0;
         try {
-            if(stopped)return;
+            if(stopped)return 0;
             StreamProfile profile = this.profile;
             boolean self=route==null;
             if(pxc!=null) {
                 pxc.start();
                 listener.highRateSupported(pxc.supportsHighRate());
-                profile = pxc.negotiatedProfile(listener.requestedFps());
+                profile = pxc.negotiatedProfile(maximumFps);
+                source.configure(profile);
                 listener.log("极核 H.264 输出目标："+profile.fps()+" FPS · "+profile.bitrate()+" bit/s");
             } else if(!self) {
                 video=socket(5012);control=socket(5013);
@@ -85,6 +100,7 @@ public final class MirrorSession {
                     (route.network()==null?"（P2P 本地地址绑定）":"（P2P Network 绑定）"));
             }
             if(capture!=null)saved=new FileOutputStream(capture);
+            activeFps = profile.fps();
             int width=profile.width(),height=profile.height();
             MediaFormat format=MediaFormat.createVideoFormat("video/avc",width,height);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
@@ -230,6 +246,10 @@ public final class MirrorSession {
                     }
                 }
                 now=SystemClock.elapsedRealtime();
+                if (profile.fps() > 30 && !inFlight.isEmpty()
+                        && now - (lastOutputNs > 0 ? lastOutputNs / 1_000_000 : began) > 8_000) {
+                    throw new IllegalStateException("高帧率编码器输出超时");
+                }
                 long fresh=source.freshFrames();sourceFrames=Math.max(sourceFrames,fresh<0?submitted:fresh);
                 if(kcpRef!=null && video!=null) {
                     for(int n=0;n<16;n++) {
@@ -278,17 +298,21 @@ public final class MirrorSession {
             }
             listener.log((self?"SELF_TEST_OK":"发送结束")+"：来源更新 "+sourceFrames+" 帧，编码 "+frames+" 帧，封包 "+packets[0]+" 个"+(zeeho?"（TCP）":"，RTCP 回应 "+replies+" 次")+
                 (capture==null?"":"，本机视频="+capture.getName()));
-        } catch(Exception e) {if(!stopped)listener.log("会话失败："+e.getClass().getSimpleName()+" / "+e.getMessage());}
+        } catch(Exception e) {
+            if(!stopped) {
+                failedFps = activeFps;
+                listener.log("会话失败："+e.getClass().getSimpleName()+" / "+e.getMessage());
+            }
+        }
         finally {
             if(pxc!=null){pxc.finishMedia();pxc.close();tailing=null;}
             if(control!=null) {try {byte[] b=NinebotProtocol.bye();control.send(new DatagramPacket(b,b.length));}catch(Exception ignored){} control.close();control=null;}
             if(video!=null){video.close();video=null;}
-            if(codec!=null){try{codec.stop();}catch(Exception ignored){}codec.release();}
-            if(gpu!=null)gpu.close();
+            if(codec!=null){try{codec.stop();}catch(Exception ignored){}try{codec.release();}catch(Exception ignored){}}
+            if(gpu!=null)try{gpu.close();}catch(Exception ignored){}
             if(bitmap!=null)bitmap.recycle();if(saved!=null)try{saved.close();}catch(IOException ignored){}
-            source.close();
-            listener.finished();
         }
+        return failedFps;
     }
     private void runJpeg() {
         Bitmap bitmap=null;FileOutputStream saved=null;

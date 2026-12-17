@@ -118,6 +118,12 @@ public final class CastTiers {
             this.extended = extended;
         }
 
+        public Plan withFps(int value) {
+            LevelRow level = pickLevelRow(width, height, value);
+            return new Plan(tier, width, height, value, bitrate, codec, level.id, level.name,
+                    baselineProfile, extended);
+        }
+
         public JSONObject toJson() {
             JSONObject json = new JSONObject();
             put(json, "compatibilityTier", tier);

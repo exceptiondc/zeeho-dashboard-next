@@ -46,6 +46,8 @@ internal class VideoPreview {
     }
 
     fun source(profile: StreamProfile, margins: DisplayArea): MirrorSession.FrameSource = object : MirrorSession.FrameSource {
+        private var outputProfile = profile
+        override fun configure(profile: StreamProfile) { outputProfile = profile; drawn = -1L }
         private var drawn = -1L
         private var fresh = false
         private var updates = 0L
@@ -54,6 +56,8 @@ internal class VideoPreview {
         override fun draw(canvas: Canvas, paint: Paint, frame: Int): Boolean = synchronized(this@VideoPreview) {
             val picture = bitmap ?: return@synchronized false
             if (drawn != serial) {
+                val profile = outputProfile
+                val margins = margins.takeIf { it.validFor(profile.width(), profile.height()) } ?: DisplayArea.FULL
                 val bounds = profile.rect(picture.width, picture.height, margins)
                 area.set(bounds[0], bounds[1], bounds[2], bounds[3])
                 canvas.drawColor(Color.BLACK)
@@ -84,22 +88,29 @@ internal class InstrumentOutput(
     margins: DisplayArea,
     preview: VideoPreview?,
     requestedFps: Int,
+    displayMode: String,
     onKey: (Int, Int) -> Unit,
     onHighRate: (Boolean) -> Unit,
     onStatus: (String) -> Unit,
     onLog: (String) -> Unit,
     onFinished: () -> Unit,
 ) {
-    private val frameSource = preview?.source(profile, margins) ?: MirrorSession.FrameSource { canvas, paint, frame ->
-        canvas.drawColor(Color.BLACK)
-        canvas.save()
-        canvas.clipRect(margins.left(), margins.top(), profile.width() - margins.right(), profile.height() - margins.bottom())
-        canvas.translate(margins.left().toFloat(), margins.top().toFloat())
-        canvas.scale((profile.width() - margins.left() - margins.right()).toFloat() / TestPattern.WIDTH,
-            (profile.height() - margins.top() - margins.bottom()).toFloat() / TestPattern.HEIGHT)
-        TestPattern.draw(canvas, paint, frame, profile.fps())
-        canvas.restore()
-        true
+    private val frameSource = preview?.source(profile, margins) ?: object : MirrorSession.FrameSource {
+        private var outputProfile = profile
+        override fun configure(profile: StreamProfile) { outputProfile = profile }
+        override fun draw(canvas: Canvas, paint: Paint, frame: Int): Boolean {
+            val profile = outputProfile
+            val area = margins.takeIf { it.validFor(profile.width(), profile.height()) } ?: DisplayArea.FULL
+            canvas.drawColor(Color.BLACK)
+            canvas.save()
+            canvas.clipRect(area.left(), area.top(), profile.width() - area.right(), profile.height() - area.bottom())
+            canvas.translate(area.left().toFloat(), area.top().toFloat())
+            canvas.scale((profile.width() - area.left() - area.right()).toFloat() / TestPattern.WIDTH,
+                (profile.height() - area.top() - area.bottom()).toFloat() / TestPattern.HEIGHT)
+            TestPattern.draw(canvas, paint, frame, profile.fps())
+            canvas.restore()
+            return true
+        }
     }
     private val session = MirrorSession(context, route, null, false, profile, frameSource, object : MirrorSession.Listener {
         override fun log(message: String) {
@@ -112,6 +123,7 @@ internal class InstrumentOutput(
         override fun finished() = onFinished()
         override fun highRateSupported(supported: Boolean) = onHighRate(supported)
         override fun requestedFps() = requestedFps
+        override fun displayMode() = displayMode
         override fun key(code: Int, type: Int) = onKey(code, type)
     })
 

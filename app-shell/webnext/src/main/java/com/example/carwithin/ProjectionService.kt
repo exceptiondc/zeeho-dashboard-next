@@ -34,7 +34,9 @@ internal data class ProjectionState(
     val height: Int = InstrumentOutput.HEIGHT,
     val outputRunning: Boolean = false,
     val testPattern: Boolean = false,
-    val fps: Int = 20,
+    val fps: Int = 60,
+    val displayMode: String = "fullscreen",
+    val highQuality: Boolean = true,
     val highRateSupported: Boolean = false,
     val keyActions: Map<CarLifeKeyBinding, CarLifeKeyAction> = emptyMap(),
     val model: InstrumentModel = InstrumentModel.ZEEHO,
@@ -99,7 +101,9 @@ class ProjectionService : Service() {
         val savedArea = DisplayArea(settings.getInt("zeeho_area_left", 0), settings.getInt("zeeho_area_right", 0),
             settings.getInt("zeeho_area_top", 0), settings.getInt("zeeho_area_bottom", 0))
         mutableState.update {
-            it.copy(fps = settings.getInt("fps", 20).takeIf { fps -> fps in listOf(20, 25, 30) } ?: 20,
+            it.copy(fps = settings.getInt("fps", 60).takeIf { fps -> fps in listOf(20, 25, 30, 60) } ?: 60,
+                displayMode = settings.getString("display_mode", "fullscreen").takeIf { it == "original" } ?: "fullscreen",
+                highQuality = settings.getBoolean("high_quality", true),
                 model = savedModel,
                 hostMode = savedHostMode,
                 keyActions = CarLifeKeyBinding.entries.associateWith { binding ->
@@ -114,7 +118,7 @@ class ProjectionService : Service() {
             override fun route(next: P2pController.Route?) {
                 if (next != route) {
                     stopOutput()
-                    mutableState.update { it.copy(highRateSupported = false, fps = if (it.fps == 60) 30 else it.fps) }
+                    mutableState.update { it.copy(highRateSupported = false) }
                 }
                 route = next
                 mutableState.update { it.copy(
@@ -201,17 +205,28 @@ class ProjectionService : Service() {
 
     internal fun selectFps(fps: Int) {
         if (source != null || output != null || fps !in listOf(20, 25, 30, 60)) return
-        if (fps == 60 && !state.value.highRateSupported) return
         mutableState.update { it.copy(fps = fps) }
         settings.edit().putInt("fps", fps).apply()
     }
 
-    internal fun startCarLife(withInstrument: Boolean = false, canReconnect: Boolean = false) {
+    internal fun selectDisplayMode(mode: String) {
+        if (source != null || output != null || mode !in listOf("original", "fullscreen")) return
+        settings.edit().putString("display_mode", mode).apply()
+        mutableState.update { it.copy(displayMode = mode) }
+    }
+
+    internal fun selectQuality(high: Boolean) {
+        if (source != null || output != null) return
+        settings.edit().putBoolean("high_quality", high).apply()
+        mutableState.update { it.copy(highQuality = high) }
+    }
+
+    internal fun startCarLife(withInstrument: Boolean = false, canReconnect: Boolean = false, requestedFps: Int = state.value.fps) {
         if (source != null) return
         if (state.value.testPattern) stopOutput()
         keepRunning()
         val host = resolvedHost()
-        val session = CarLifeSession(state.value.fps)
+        val session = CarLifeSession(requestedFps)
         if (host != null) {
             session.link.configureHost(host.protocolMinor, host.defersChannels, host.officialDeviceInfo)
         }
@@ -231,7 +246,7 @@ class ProjectionService : Service() {
         }, 50_000)
         main.postDelayed({
             if (source === session && !session.hasPicture) {
-                finishSource(session, "等待 " + hostLabel + " 首帧超时，请检查车联版本与无线连接界面")
+                failSource(session, "等待 " + hostLabel + " 首帧超时，请检查车联版本与无线连接界面")
             }
         }, 75_000)
     }
@@ -263,6 +278,21 @@ class ProjectionService : Service() {
         source?.let { finishSource(it, "CarLife 已停止") }
     }
 
+    private fun failSource(session: CarLifeSession, message: String) {
+        if (source !== session) return
+        if (!session.fallback.downgrade(false)) {
+            finishSource(session, message)
+            return
+        }
+        val resumeOutput = autoOutput
+        source = null
+        stopOutput()
+        session.close()
+        record(message + " · 降至 30 FPS 重试一次")
+        startCarLife(withInstrument = resumeOutput, requestedFps = 30)
+        launchHost(this)
+    }
+
     private fun finishSource(session: CarLifeSession, message: String) {
         if (source !== session) return
         source = null
@@ -285,8 +315,9 @@ class ProjectionService : Service() {
         val settings = state.value
         var failed: String? = null
         session = InstrumentOutput(
-            this, target, settings.model.profile, settings.displayArea, if (testPattern) null else preview,
-            requestedFps = settings.fps,
+            this, target, settings.model.profile.withBitrate(if (settings.highQuality) maxOf(settings.model.profile.bitrate(), 6_291_456) else settings.model.profile.bitrate()), settings.displayArea, if (testPattern) null else preview,
+            requestedFps = minOf(settings.fps, source?.fallback?.fps() ?: settings.fps),
+            displayMode = settings.displayMode,
             onKey = { code, type ->
                 val now = SystemClock.uptimeMillis()
                 main.post { if (output === session) keys.handle(code, type, now) }
@@ -295,7 +326,7 @@ class ProjectionService : Service() {
                 main.post {
                     if (output === session && route == target) {
                         mutableState.update {
-                            it.copy(highRateSupported = supported, fps = if (!supported && it.fps == 60) 30 else it.fps)
+                            it.copy(highRateSupported = supported)
                         }
                     }
                 }
@@ -417,7 +448,8 @@ class ProjectionService : Service() {
     }
 
     private inner class CarLifeSession(fps: Int) : CarLifeLink.Callback, H264Decoder.Listener {
-        val link = CarLifeLink(this, InstrumentOutput.WIDTH, InstrumentOutput.HEIGHT, fps)
+        val fallback = ProjectionRateFallback(fps)
+        val link = CarLifeLink(this, state.value.model.profile.width(), state.value.model.profile.height(), fps)
         private val surfaceDecoder = SurfaceAvcDecoder(main)
         private var instrumentDecoder: H264Decoder? = null
         private var instrumentWaitingForKey = false
@@ -443,13 +475,16 @@ class ProjectionService : Service() {
         @Synchronized
         override fun onVideoInit(width: Int, height: Int, fps: Int) {
             if (width !in 16..3840 || height !in 16..2160) {
-                dispatch { finishSource(this, "收到不支持的 CarLife 画布 " + width + "×" + height) }
+                dispatch { failSource(this, "收到不支持的 CarLife 画布 " + width + "×" + height) }
                 return
             }
             this.width = width
             this.height = height
             dispatch { mutableState.update { it.copy(width = width, height = height) } }
             onState("CarLife 已协商 " + width + "×" + height + " · " + fps + " FPS，等待画面")
+            main.postDelayed({
+                if (source === this && !hasPicture) failSource(this, "CarLife 首帧超时")
+            }, 15_000)
         }
 
         @Synchronized
@@ -470,15 +505,14 @@ class ProjectionService : Service() {
                 feedInstrument(bytes, key)
                 report()
             } catch (error: Exception) {
-                dispatch { finishSource(this, "CarLife 视频格式异常 · " + error.message) }
+                dispatch { failSource(this, "CarLife 视频格式异常 · " + error.message) }
             }
         }
 
-        override fun onClosed(reason: String) = dispatch { finishSource(this, reason) }
+        override fun onClosed(reason: String) = dispatch { failSource(this, reason) }
         override fun onDecoderReady(width: Int, height: Int) = Unit
         override fun onDecoderError(message: String) = dispatch {
-            stopOutput("仪表转码失败 · " + message)
-            record(message)
+            failSource(this, "仪表转码失败 · " + message)
         }
 
         override fun onBitmap(bitmap: Bitmap) = preview.update(bitmap)

@@ -527,7 +527,24 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         }
     }
 
-    override suspend fun cast(identity:AppFeatureIdentity,action:String,home:JsonObject,tier:String,displayMode:String):Boolean {
+    override fun castSettings(): Map<String, String> {
+        val preferences = app.getSharedPreferences("coui_ui", Context.MODE_PRIVATE)
+        return buildMap {
+            listOf("displayMode", "fps", "quality").forEach { key ->
+                preferences.getString("cast_" + key, null)?.let { put(key, it) }
+            }
+        }
+    }
+
+    override fun saveCastSettings(options: Map<String, String>) {
+        val editor = app.getSharedPreferences("coui_ui", Context.MODE_PRIVATE).edit()
+        options.filterKeys { it in setOf("displayMode", "fps", "quality") }.forEach { (key, value) ->
+            editor.putString("cast_" + key, value)
+        }
+        editor.apply()
+    }
+
+    override suspend fun cast(identity:AppFeatureIdentity,action:String,home:JsonObject,tier:String,displayMode:String,fps:Int,bitrate:Int):Boolean {
         if (!current(identity)) return false
         if(action=="stop") {
             clearCastLink(); CastService.stopSession(app); castOwner=null
@@ -630,6 +647,8 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
                 .put("frameFormat", "traditional")
                 .put("tier", effectiveTier)
                 .put("displayMode", displayMode)
+                .put("fps", fps)
+                .put("bitrate", bitrate)
             appendCastLog("启动车机投屏（档位：" + effectiveTier + "）")
             val started=CastService.startSession(context,options.toString()) { current(identity) && NativeStore.receiptState(frame)==1 }
             if (started) {
@@ -652,6 +671,7 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
                     put("connected",state.connected);put("connecting",state.connecting);put("carLifeRunning",state.carLifeRunning)
                     put("outputRunning",state.outputRunning);put("testPattern",state.testPattern);put("width",state.width);put("height",state.height)
                     put("fps",state.fps);put("highRateSupported",state.highRateSupported)
+                    put("displayMode",state.displayMode);put("highQuality",state.highQuality)
                     put("outputWidth",state.model.profile.width());put("outputHeight",state.model.profile.height())
                     put("minAreaSize",DisplayArea.MIN_SIZE);put("modelTitle",state.model.title);put("model",state.model.name)
                     put("models",JsonArray(com.example.carwithin.InstrumentModel.entries.map { m -> buildJsonObject { put("id",m.name);put("title",m.title) } }))
@@ -709,8 +729,20 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
             "fps" -> {
                 val fps=(args["fps"] as? JsonPrimitive)?.intOrNull ?: return false
                 check(!held.state.value.carLifeRunning && !held.state.value.outputRunning)
-                require(fps in listOf(20,25,30,60) && (fps!=60 || held.state.value.highRateSupported))
+                require(fps in listOf(20,25,30,60))
                 held.selectFps(fps)
+            }
+            "display-mode" -> {
+                check(!held.state.value.carLifeRunning && !held.state.value.outputRunning)
+                val mode = (args["displayMode"] as? JsonPrimitive)?.content ?: return false
+                require(mode in listOf("fullscreen", "original"))
+                held.selectDisplayMode(mode)
+            }
+            "quality" -> {
+                check(!held.state.value.carLifeRunning && !held.state.value.outputRunning)
+                val quality = (args["quality"] as? JsonPrimitive)?.content ?: return false
+                require(quality in listOf("high", "standard"))
+                held.selectQuality(quality == "high")
             }
             "key-action" -> {
                 val binding=CarLifeKeyBinding.entries.firstOrNull { it.name==(args["binding"] as? JsonPrimitive)?.content } ?: return false

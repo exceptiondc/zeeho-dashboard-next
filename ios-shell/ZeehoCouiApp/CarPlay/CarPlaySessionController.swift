@@ -32,22 +32,35 @@ final class CarPlaySessionController {
         let codec: VideoCodec = options["codec"] == "h265" ? .h265 : .h264
         let config = ReceiverConfiguration(name: options["name"] ?? "Zeeho CarPlay", address: address, ssid: options["ssid"] ?? "", password: options["password"] ?? "", port: UInt16(options["port"] ?? "7000") ?? 7000, width: Int(options["width"] ?? "1280") ?? 1280, height: Int(options["height"] ?? "720") ?? 720, maxFPS: Int(options["fps"] ?? "60") ?? 60, videoCodec: codec, wifiChannel: UInt8(options["channel"] ?? "36") ?? 36, audioEnabled: options["audio"] != "false", browserAudio: false, externalMapEnabled: false, usesLocalIOS16Compatibility: ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 17, widthPhysicalMM: 200, rightHandDrive: false, viewArea: .full, deviceID: options["deviceID"] ?? UUID().uuidString)
         guard let identity = try? AccessoryIdentityStore.load() else { fail("MFi accessory identity is unavailable"); return false }
-        self.config = config; self.identity = identity; generation = UUID(); setPhase(.starting, "正在启动本机 CarPlay 配件")
+        queue.async { [weak self] in self?.begin(configuration: config, identity: identity) }
+        return true
+    }
+
+    private func begin(configuration: ReceiverConfiguration, identity: AccessoryIdentity) {
+        self.config = configuration
+        self.identity = identity
+        generation = UUID()
         let run = generation
-        queue.async { [weak self] in
-            guard let self, self.generation == run else { return }
-            self.startListener(configuration: config, identity: identity, generation: run)
-            let probe = SameDeviceProbe()
-            probe.onLog = { [weak self] in self?.log($0) }
-            probe.onStage = { [weak self] in self?.setPhase(.connected, $0) }
-            probe.onFinished = { [weak self] message in self?.fail(message) }
-            self.probe = probe
-            DispatchQueue.main.async { [weak self, weak probe] in
-                guard let self, let probe, self.generation == run else { return }
-                probe.start(configuration: config, identity: identity, expectsLocalControl: true)
+        setPhase(.starting, "正在启动本机 CarPlay 配件（\(configuration.maxFPS) FPS）")
+        startListener(configuration: configuration, identity: identity, generation: run)
+        let probe = SameDeviceProbe()
+        probe.onLog = { [weak self] in self?.log($0) }
+        probe.onStage = { [weak self] message in
+            self?.queue.async { [weak self] in
+                guard let self, self.generation == run else { return }
+                self.setPhase(.connected, message)
             }
         }
-        return true
+        probe.onFinished = { [weak self] message in self?.fail(message, generation: run) }
+        self.probe = probe
+        DispatchQueue.main.async { [weak self, weak probe] in
+            guard let self, let probe, self.generation == run else { return }
+            probe.start(configuration: configuration, identity: identity, expectsLocalControl: true)
+        }
+        queue.asyncAfter(deadline: .now() + 45) { [weak self] in
+            guard let self, self.generation == run, !self.receivedVideo else { return }
+            self.fail("CarPlay 45 秒内未收到视频", generation: run)
+        }
     }
 
     @discardableResult
@@ -76,7 +89,7 @@ final class CarPlaySessionController {
             listener.stateUpdateHandler = { [weak self, weak listener] state in
                 guard let self, let listener, self.generation == generation, self.listener === listener else { return }
                 if case .ready = state { self.log("RTSP 接收端口已就绪") }
-                if case .failed(let error) = state { self.fail(error.localizedDescription) }
+                if case .failed(let error) = state { self.fail(error.localizedDescription, generation: generation) }
             }
             listener.newConnectionHandler = { [weak self] connection in
                 guard let self, self.connection == nil, self.generation == generation else { connection.cancel(); return }
@@ -85,13 +98,13 @@ final class CarPlaySessionController {
                 connection.stateUpdateHandler = { [weak self, weak connection] state in
                     guard let self, let connection, self.generation == generation else { return }
                     if case .ready = state { self.setPhase(.connected, "CarPlay 控制连接已建立"); self.receive(connection, configuration: configuration, identity: identity, generation: generation) }
-                    if case .failed = state { self.connection = nil }
+                    if case .failed(let error) = state { self.fail(error.localizedDescription, generation: generation) }
                     if case .cancelled = state { self.connection = nil }
                 }
                 connection.start(queue: self.queue)
             }
             listener.start(queue: queue)
-        } catch { fail(error.localizedDescription) }
+        } catch { fail(error.localizedDescription, generation: generation) }
     }
 
     private final class Session {
@@ -125,12 +138,15 @@ final class CarPlaySessionController {
                         input = Data()
                         if session.cipher == nil, let keys = session.verify?.keys {
                             session.cipher = ControlCipher(readKey: keys.read, writeKey: keys.write)
-                            DispatchQueue.main.async { [weak self] in self?.probe?.didVerifyControl() }
+                            DispatchQueue.main.async { [weak self] in
+                                guard let self, self.generation == generation else { return }
+                                self.probe?.didVerifyControl()
+                            }
                             input = session.parser.takeBufferedData()
                         }
                     }
                 }
-                if complete || error != nil { self.connection = nil; session.media?.stop(); return }
+                if complete || error != nil { self.fail(error?.localizedDescription ?? "CarPlay 控制连接已断开", generation: generation); return }
                 self.receive(connection, configuration: configuration, identity: identity, generation: generation)
             } catch { self.log("CarPlay 控制失败：\(error.localizedDescription)"); connection.cancel(); self.connection = nil }
         }
@@ -152,10 +168,19 @@ final class CarPlaySessionController {
             if session.media == nil {
                 let media = CarPlayMediaSession(queue: queue, secret: session.verify?.mediaSecret ?? SymmetricKey(size: .bits256), peerAddress: session.peerAddress, audioEnabled: configuration.audioEnabled, hevc: configuration.videoCodec == .h265, verifiedStreams: session.verified)
                 media.onLog = { [weak self] in self?.log($0) }
+                let run = generation
                 media.onStartupMilestone = { [weak self] milestone in
-                    DispatchQueue.main.async { [weak self] in self?.probe?.noteStartupMilestone(milestone) }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.generation == run else { return }
+                        self.probe?.noteStartupMilestone(milestone)
+                    }
                 }
-                media.onVideo = { [weak self] data, codec in self?.deliverVideo(data, codec: codec) }
+                media.onVideo = { [weak self] data, codec in
+                    guard let self, self.generation == run else { return }
+                    if !self.receivedVideo { self.setPhase(.streaming, "CarPlay 正在输出视频") }
+                    self.receivedVideo = true
+                    self.deliverVideo(data, codec: codec, generation: run)
+                }
                 session.media = media
                 self.media = media
             }
@@ -166,14 +191,10 @@ final class CarPlaySessionController {
         }
     }
 
-    private func deliverVideo(_ data: Data, codec: VideoCodec) {
+    private func deliverVideo(_ data: Data, codec: VideoCodec, generation: UUID) {
         let consume = { [weak self] in
-            guard let self else { return }
-            if !self.receivedVideo {
-                self.receivedVideo = true
-                self.probe?.didReceiveVideo()
-                self.setPhase(.streaming, "CarPlay 正在输出视频")
-            }
+            guard let self, self.generation == generation else { return }
+            self.probe?.didReceiveVideo()
             try? self.previewView.enqueue(accessUnit: data, codec: codec)
             self.onInstrumentVideo?(data, codec, codec.isRandomAccess(data))
         }
@@ -186,5 +207,18 @@ final class CarPlaySessionController {
         } }
     private func setPhase(_ phase: Phase, _ message: String) { DispatchQueue.main.async { [weak self] in self?.onState?(phase, message) } }
     private func log(_ message: String) { DispatchQueue.main.async { [weak self] in self?.onLog?(message) } }
-    private func fail(_ message: String) { stopOnQueue(emitIdle: false); setPhase(.failed, message) }
+    private func fail(_ message: String, generation run: UUID? = nil) {
+        queue.async { [weak self] in
+            guard let self, run == nil || self.generation == run else { return }
+            if var config = self.config, config.maxFPS > 30, let identity = self.identity {
+                config.maxFPS = 30
+                self.log("CarPlay 60 FPS 会话失败，回退 30 FPS：\(message)")
+                self.stopOnQueue(emitIdle: false)
+                self.begin(configuration: config, identity: identity)
+                return
+            }
+            self.stopOnQueue(emitIdle: false)
+            self.setPhase(.failed, message)
+        }
+    }
 }

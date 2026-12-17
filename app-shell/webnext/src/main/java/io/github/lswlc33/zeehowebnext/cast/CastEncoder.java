@@ -186,6 +186,10 @@ public final class CastEncoder {
             }
         }
         if (codec == null) {
+            if (plan.fps > 30) {
+                Log.w(TAG, "60 FPS unavailable, retrying at 30 FPS");
+                return start(plan.withFps(30));
+            }
             listener.onFatal(CastErrors.ENCODER_UNAVAILABLE, failure);
             return false;
         }
@@ -273,6 +277,8 @@ public final class CastEncoder {
         return (containsNalType(csd0, NAL_SPS) || containsNalType(csd1, NAL_SPS))
                 && (containsNalType(csd0, NAL_PPS) || containsNalType(csd1, NAL_PPS));
     }
+
+    public int getFps() { return fps; }
 
     public String getCodecName() {
         return codecName;

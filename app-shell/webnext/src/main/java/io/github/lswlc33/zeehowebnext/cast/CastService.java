@@ -1075,7 +1075,8 @@ public final class CastService extends Service implements
         boolean enhanced = config.supportsEnhancedPerformance();
         if (automaticTier && retries == 0 && enhancedRequest != enhanced) {
             CastProfile current = profile;
-            tier = loadLearnedTier(current == null ? null : current.p2pMac, enhanced);
+            tier = enhanced ? CastTiers.DEFAULT_TIER
+                    : loadLearnedTier(current == null ? null : current.p2pMac, false);
             learnedTier = tier;
         }
         enhancedRequest = enhanced;
@@ -1117,13 +1118,17 @@ public final class CastService extends Service implements
         final long sid = sessionId;
         final long transport = transportSerial.get();
         CastEncoder created = new CastEncoder(new CastEncoder.Listener() {
-            @Override public void onFormatChanged(int w, int h, String name, String mode) { postSession(sid, () -> CastService.this.onFormatChanged(w, h, name, mode)); }
+            @Override public void onFormatChanged(int w, int h, String name, String mode) { postSession(sid, () -> { if (transportSerial.get() == transport) CastService.this.onFormatChanged(w, h, name, mode); }); }
             @Override public void onFramesDropped(int count) { if (transportSerial.get() == transport) CastService.this.onFramesDropped(count); }
-            @Override public void onFirstKeyFrame() { postSession(sid, () -> CastService.this.onFirstKeyFrame()); }
-            @Override public void onFatal(String code, String detail) { postSession(sid, () -> { if (transportSerial.get() == transport) fail(code, detail); }); }
+            @Override public void onFirstKeyFrame() { postSession(sid, () -> { if (transportSerial.get() == transport) CastService.this.onFirstKeyFrame(); }); }
+            @Override public void onFatal(String code, String detail) { postSession(sid, () -> { if (transportSerial.get() == transport) handleEncoderFailure(code, detail); }); }
             @Override public void onProjectionStopped() { }
         });
         if (!created.start(current)) { created.stop(); return false; }
+        if (created.getFps() != current.fps) {
+            current = current.withFps(created.getFps());
+            plan = current;
+        }
         try {
             if (virtualDisplay == null) {
                 // API34 一次授权只能创建一次 VD；失败也不隐式拿旧 token 重试。
@@ -1385,6 +1390,28 @@ public final class CastService extends Service implements
     @Override
     public void onFirstKeyFrame() {
         record("encoder-key-frame", new JSONObject());
+    }
+
+    private void handleEncoderFailure(String code, String detail) {
+        if (!sessionActive) return;
+        if (plan != null && plan.fps > 30 && encoder != null) {
+            transportSerial.incrementAndGet();
+            CastEncoder previous = encoder;
+            encoder = null;
+            try {
+                if (virtualDisplay != null) virtualDisplay.setSurface(null);
+            } catch (RuntimeException error) {
+                previous.stop();
+                fail(CastErrors.PROJECTION_UNAVAILABLE, "detach rejected during frame-rate fallback");
+                return;
+            }
+            previous.stop();
+            plan = plan.withFps(30);
+            caps.maxFps = Math.min(caps.maxFps, 30);
+            onStartCasting();
+            return;
+        }
+        fail(code, detail);
     }
 
     @Override

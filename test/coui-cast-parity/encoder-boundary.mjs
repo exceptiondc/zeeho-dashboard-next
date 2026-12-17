@@ -30,6 +30,7 @@ public class MediaCodec {
     public static final List<MediaCodec> instances=new ArrayList<>();
     public static final Set<String> rejectCreate=new HashSet<>(),rejectConfigure=new HashSet<>(),rejectStart=new HashSet<>(),rejectProfile=new HashSet<>();
     public static volatile boolean rejectDrain;
+    public static int maximumFps=60;
     public java.nio.ByteBuffer output; public MediaFormat outputFormat=new MediaFormat(); public int syncRequests;
     public final String name; public boolean released,stopped,started; public android.view.Surface surface;
     MediaCodec(String name) { this.name=name; }
@@ -39,6 +40,7 @@ public class MediaCodec {
         MediaCodec codec=new MediaCodec(name);instances.add(codec);return codec;
     }
     public void configure(MediaFormat format,android.view.Surface surface,Object crypto,int flags) {
+        if(format.getInteger(MediaFormat.KEY_FRAME_RATE)>maximumFps)throw new IllegalArgumentException("fixture FPS failure");
         if(rejectConfigure.contains(name)||rejectProfile.contains(name)&&format.containsKey(MediaFormat.KEY_PROFILE))throw new IllegalArgumentException("fixture configure failure");
     }
     public void reset() {}
@@ -55,7 +57,7 @@ public class MediaCodec {
     public MediaFormat getOutputFormat() { return outputFormat; }
     public void setParameters(android.os.Bundle bundle) { syncRequests++; }
     public static void resetFixtures() {
-        created=0;attempts.clear();instances.clear();rejectCreate.clear();rejectConfigure.clear();rejectStart.clear();rejectProfile.clear();rejectDrain=false;MediaCodecList.reset();
+        maximumFps=60;created=0;attempts.clear();instances.clear();rejectCreate.clear();rejectConfigure.clear();rejectStart.clear();rejectProfile.clear();rejectDrain=false;MediaCodecList.reset();
     }
     public static class BufferInfo { public int flags,size,offset;public long presentationTimeUs; }
 }`,

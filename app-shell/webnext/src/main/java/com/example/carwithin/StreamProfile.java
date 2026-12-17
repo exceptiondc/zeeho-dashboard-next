@@ -40,9 +40,24 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
         var fields = java.nio.ByteBuffer.wrap(configuration).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         return fields.getInt(4) == 60 && fields.getInt(8) == 2 && fields.getInt(20) == 6_291_456;
     }
+    public StreamProfile withBitrate(int bitrate) {
+        return new StreamProfile(width, height, fps, bitrate, rotation, scale, codec, jpegQuality, transport);
+    }
     public StreamProfile forZeehoCapture(byte[] configuration, int requestedFps) {
-        if (requestedFps != 60 || !supportsZeehoHighRate(configuration)) return this;
-        return new StreamProfile(width, height, 60, 6_291_456, rotation, scale, codec, jpegQuality, transport);
+        if (configuration == null || configuration.length < 32 || transport != Transport.ZEEHO_TCP) return this;
+        var fields = java.nio.ByteBuffer.wrap(configuration).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int configuredFps = fields.getInt(4);
+        int maximumFps = configuredFps >= 5 && configuredFps <= 60 ? configuredFps : 60;
+        int rate = Math.min(requestedFps, maximumFps);
+        int w = width == 1024 ? fields.getShort(0) & 0xffff : width;
+        int h = width == 1024 ? fields.getShort(2) & 0xffff : height;
+        if (width != 1024) {
+            return new StreamProfile(w, h, rate, bitrate, rotation, scale, codec, jpegQuality, transport);
+        }
+        int requestedBitrate = fields.getInt(20);
+        int negotiatedBitrate = requestedBitrate >= 250000 && requestedBitrate <= 8000000
+                ? Math.min(bitrate, requestedBitrate) : bitrate;
+        return new StreamProfile(w, h, rate, negotiatedBitrate, rotation, scale, codec, jpegQuality, transport);
     }
     public String label(){return transport==Transport.ZEEHO_TCP?"极核 6.2 寸 H.264 / TCP":transport==Transport.TAILING_TCP?"台铃 4.3 寸 JPEG / TCP":codec==Codec.JPEG?"九号 4.3 寸 JPEG（测试）":transport==Transport.KCP?"九号 7 寸 H.264 / KCP（实验）":"九号 H.264";}
     public String encode(){return width+","+height+","+fps+","+bitrate+","+rotation+","+scale.ordinal()+","+codec.ordinal()+","+jpegQuality+","+transport.ordinal();}
@@ -64,7 +79,7 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
         if((transport==Transport.ZEEHO_SE_PLUS_TCP || transport==Transport.ZEEHO_AE2_TCP) && codec!=Codec.H264)
             throw new IllegalArgumentException("极核 TCP 模式需要 H.264");
         if(transport==Transport.ZEEHO_TCP && (codec!=Codec.H264 ||
-                !(width==1024 && (height==480 || height==600) || width==2048 && height==968 || width==1600 && height==770)))
+                !(width==1024 && (height==480 || height==488 || height==600) || width==2048 && height==968 || width==1600 && height==770)))
             throw new IllegalArgumentException("极核 TCP 模式需要预设对应的 H.264 尺寸");
         if(transport==Transport.TAILING_TCP && codec!=Codec.JPEG)throw new IllegalArgumentException("台铃TCP模式仅支持JPEG");
         int maxWidth=transport==Transport.ZEEHO_TCP?2048:1920;
