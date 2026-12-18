@@ -20,8 +20,8 @@ internal fun VehicleLinkPage(
     settings: Boolean = false,
 ) {
     when (LocalAppHostCapabilities.current.platform) {
-        AppHostPlatform.Ios -> CarPlayEntryPage(state, onBack, modifier)
+        AppHostPlatform.Ios -> CarPlayEntryPage(state, onBack, modifier, onOpenSettings, settings)
         AppHostPlatform.Android -> AndroidMediaCarLifePage(state, onBack, modifier, onOpenSettings, settings)
-        AppHostPlatform.Other -> if (LocalAppHostCapabilities.current.carPlay) CarPlayEntryPage(state, onBack, modifier) else AndroidMediaCarLifePage(state, onBack, modifier, onOpenSettings, settings)
+        AppHostPlatform.Other -> if (LocalAppHostCapabilities.current.carPlay) CarPlayEntryPage(state, onBack, modifier, onOpenSettings, settings) else AndroidMediaCarLifePage(state, onBack, modifier, onOpenSettings, settings)
     }
 }

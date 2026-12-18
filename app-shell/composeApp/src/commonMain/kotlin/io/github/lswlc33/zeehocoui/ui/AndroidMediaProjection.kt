@@ -47,7 +47,7 @@ internal fun mediaCastStage(status: JsonObject): MediaCastStage {
     if (status.text("sessionActive") == "true") return when (phase) {
         "handshaking" -> MediaCastStage.Handshaking
         "ready" -> MediaCastStage.Waiting
-        "casting" -> MediaCastStage.Casting
+        "casting", "active" -> MediaCastStage.Casting
         "adapting" -> MediaCastStage.Adapting
         "stopping" -> MediaCastStage.Stopping
         else -> MediaCastStage.Starting

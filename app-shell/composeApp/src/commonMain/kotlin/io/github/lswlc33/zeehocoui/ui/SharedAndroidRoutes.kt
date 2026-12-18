@@ -133,7 +133,7 @@ internal fun SharedAndroidRoutePage(
         root == "capabilities" -> CapabilitiesPage(onBack)
         root in androidSystemFeatureRoutes -> AndroidSystemFeaturePage(root, state, onBack)
         root in androidSystemRoutes -> AndroidSystemPage(root, state, onBack, onOpen)
-        root == "carplay" -> CarPlayEntryPage(state, onBack)
+        root == "carplay" -> CarPlayEntryPage(state, onBack, settings = path == "carplay/settings", onOpenSettings = { onOpen("carplay/settings") })
         root == "vehicle_link" -> CompositionLocalProvider(LocalMediaRepository provides repository) {
             val settings = path == "vehicle_link/settings"
             VehicleLinkPage(

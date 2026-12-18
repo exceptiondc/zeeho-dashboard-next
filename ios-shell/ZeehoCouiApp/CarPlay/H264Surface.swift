@@ -37,7 +37,8 @@ final class H264Surface: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = .black
+        backgroundColor = .clear
+        isOpaque = false
         installDisplay()
         isUserInteractionEnabled = true
         isMultipleTouchEnabled = true
@@ -54,6 +55,8 @@ final class H264Surface: UIView {
 
     private func installDisplay() {
         display.videoGravity = .resizeAspect
+        display.backgroundColor = UIColor.clear.cgColor
+        display.isOpaque = false
         display.frame = bounds
         layer.insertSublayer(display, at: 0)
         NotificationCenter.default.addObserver(self, selector: #selector(decodeFailed(_:)),

@@ -30,7 +30,9 @@ console.log('PASS iOS CarPlay-only, dynamic App Group, and truthful action contr
 
 // Retries retain the same configuration and identity, and are bounded by the reduced frame rate.
 has(controller, 'config.maxFPS > 30, let identity = self.identity');
-has(page, 'setOf(IosCarPlayPhase.Starting, IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming), onClick = { bridge.stop() }');
+has(page, 'setOf(IosCarPlayPhase.Starting, IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming)');
+has(page, 'onClick = { if (canStop) bridge.stop() else bridge.start(options()) }');
+has(page, 'bridge.available && carPlayState.phase in activePhases');
 has(controller, 'config.maxFPS = 30');
 has(controller, 'self.begin(configuration: config, identity: identity)');
 has(controller, 'run == nil || self.generation == run');
@@ -38,5 +40,8 @@ has(controller, 'self.generation == run, !self.receivedVideo');
 has(controller, 'deadline: .now() + 45');
 has(controller, 'self.generation == generation else { return }');
 has(page, 'Res.string.carplay_settings');
+has(page, 'onOpenSettings');
+has(page, 'Res.string.media_cl_target_model');
+has(page, 'carplay_quality_high');
 has(page, '\"fps\" to fps.toString()');
 console.log('PASS iOS CarPlay frame-rate settings, bounded fallback and stale callback guards (source checks only)');

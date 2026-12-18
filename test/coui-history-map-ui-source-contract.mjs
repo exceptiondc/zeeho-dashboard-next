@@ -24,6 +24,6 @@ assert.match(legacy, /private enum class MapMode \{ Both, Car, Me \}/);
 assert.match(legacy, /val modes = listOf\(MapMode\.Both, MapMode\.Car, MapMode\.Me\)/);
 assert.match(legacy, /mutableIntStateOf\(0\)/);
 assert.match(legacy, /tabs = listOf\(\s*stringResource\(R\.string\.map_mode_both\),\s*stringResource\(R\.string\.map_mode_car\),\s*stringResource\(R\.string\.map_mode_me\)/);
-assert.match(ios, /AnnotationStyle\(\"user\", \"location\.fill\", UIColor\.systemPurpleColor/);
-assert.match(ios, /\"车辆位置\" -> AnnotationStyle\(\"vehicle\", \"car\.fill\", UIColor\.systemOrangeColor/);
+assert.match(ios, /AnnotationStyle\(\"user\", UIColor\.systemPurpleColor/);
+assert.match(ios, /\"车辆位置\" -> AnnotationStyle\(\"vehicle\", UIColor\.systemOrangeColor/);
 console.log('PASS shared map UI source: Both default, explicit mode mapping, ordered labels, solid color legend, native iOS marker colors pinned');

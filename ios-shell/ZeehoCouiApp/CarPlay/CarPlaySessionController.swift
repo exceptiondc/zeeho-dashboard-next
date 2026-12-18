@@ -31,7 +31,7 @@ final class CarPlaySessionController {
         guard let address = options["address"] ?? ReceiverConfiguration.wifiIPv4Address() else { fail("Wi-Fi IPv4 address unavailable"); return false }
         let codec: VideoCodec = options["codec"] == "h265" ? .h265 : .h264
         let config = ReceiverConfiguration(name: options["name"] ?? "Zeeho CarPlay", address: address, ssid: options["ssid"] ?? "", password: options["password"] ?? "", port: UInt16(options["port"] ?? "7000") ?? 7000, width: Int(options["width"] ?? "1280") ?? 1280, height: Int(options["height"] ?? "720") ?? 720, maxFPS: Int(options["fps"] ?? "60") ?? 60, videoCodec: codec, wifiChannel: UInt8(options["channel"] ?? "36") ?? 36, audioEnabled: options["audio"] != "false", browserAudio: false, externalMapEnabled: false, usesLocalIOS16Compatibility: ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 17, widthPhysicalMM: 200, rightHandDrive: false, viewArea: .full, deviceID: options["deviceID"] ?? UUID().uuidString)
-        guard let identity = try? AccessoryIdentityStore.load() else { fail("MFi accessory identity is unavailable"); return false }
+        guard let identity = (try? AccessoryIdentityStore.load()) ?? (try? AccessoryIdentityStore.loadFromBundle()) ?? (try? AccessoryIdentityStore.importFromDocuments()) else { fail("MFi accessory identity is unavailable"); return false }
         queue.async { [weak self] in self?.begin(configuration: config, identity: identity) }
         return true
     }

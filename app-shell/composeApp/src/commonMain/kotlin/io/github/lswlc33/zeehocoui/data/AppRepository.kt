@@ -58,6 +58,28 @@ internal fun profileSocialResponsesAfterReply(
     return responses + ("$prefix$page" to reply)
 }
 
+internal fun profileSigninReplyIsUsable(reply: AppReply, expectedUid: String): Boolean {
+    if (!reply.ok || reply.auth || expectedUid.isBlank()) return false
+    var current = reply.data ?: return false
+    val owners = mutableListOf<JsonObject>()
+    var depth = 0
+    while (depth++ < 4) {
+        val layer = current as? JsonObject ?: break
+        owners += layer
+        val nested = layer["data"]?.takeUnless { it is JsonNull } ?: break
+        if (nested !is JsonObject && nested !is JsonArray) break
+        current = nested
+    }
+    val wrongOwner = owners.any { layer ->
+        listOf("uid", "userId", "userid").any { key ->
+            layer[key]?.takeUnless { it is JsonNull }?.let { (it as? JsonPrimitive)?.content != expectedUid } == true
+        }
+    }
+    if (wrongOwner) return false
+    val payload = current as? JsonObject ?: return false
+    return payload["integral"] != null || payload["nowSignDetailVos"] is JsonArray
+}
+
 /** StateFlow is the sole published state. No constructor/load method sends requests or imports accounts. */
 public class AppRepository(
     private val store: SecureAppStore, private val platform: AppPlatform, private val transport: AppTransport,
@@ -73,6 +95,7 @@ public class AppRepository(
     private var featureAttempts: Set<String> = emptySet()
     private var homeRideSequence = 0L
     private var profileSequence = 0L
+    private var profileSigninSequence = 0L
     private val profileSocialSequences = MutableStateFlow<Map<String, Long>>(emptyMap())
     private var parkingSequence = 0L
     // Hiding is a session privacy deny, even when durable storage is slow or unavailable.
@@ -1102,6 +1125,39 @@ public class AppRepository(
                 current.responses, frame.accountEpoch, frame.vehicleEpoch, kind, page, reply, frame.account?.userid.orEmpty(),
             )
             if (responses !== current.responses) mutableState.value = current.copy(responses = responses)
+        }
+        return reply
+    }
+
+    /** Sign-in calendar is fetched only while its sheet is open; the month and identity are bound to the request. */
+    public suspend fun refreshProfileSignin(localMonth: String): AppReply {
+        if (!Regex("[0-9]{4}-(0[1-9]|1[0-2])").matches(localMonth)) fail("MONTH_REQUIRED")
+        ensureLoaded()
+        val (frame, sequence, token) = mutex.withLock {
+            val captured = frameLocked()
+            val account = captured.account ?: fail("NO_ACCOUNT")
+            if (account.token.isBlank()) fail("NO_ACCOUNT")
+            Triple(captured, ++profileSigninSequence, account.token)
+        }
+        fun guard() {
+            requireCurrent(frame)
+            if (sequence != profileSigninSequence) fail("STALE_RESULT")
+        }
+        val endpoint = AppFeatureEndpoints.byId["signin_info"] ?: fail("ENDPOINT_UNKNOWN")
+        if (endpoint.method != "GET" || endpoint.write || endpoint.vehicle) fail("PROFILE_SIGNIN_ENDPOINT_INVALID")
+        val spec = mutex.withLock {
+            guard(); currentCoroutineContext().ensureActive()
+            appFeatureRequestSpec(endpoint, mapOf("month" to localMonth), null, state.value, platform.nowMillis())
+        }
+        val reply = executeCaptured(
+            AppRequest(endpoint.id, spec.path, token, spec.query, endpoint.method, spec.body, endpoint.h5, guard = ::guard),
+            frame, ::guard,
+        )
+        mutex.withLock {
+            guard(); currentCoroutineContext().ensureActive()
+            if (!reply.ok || reply.auth) return@withLock
+            val current = state.value
+            mutableState.value = current.copy(responses = current.responses + ("profile:signin_info" to reply))
         }
         return reply
     }

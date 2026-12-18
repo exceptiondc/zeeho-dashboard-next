@@ -1334,15 +1334,15 @@ private class IosMapViewDelegate : NSObject(), MKMapViewDelegateProtocol {
         // with a small explicit image instead of MapKit's oversized default pin.
         val style = if (viewForAnnotation is MKUserLocation) {
             // The coordinate is the visual center; no unverified screen offset is applied.
-            AnnotationStyle("user", "location.fill", UIColor.systemPurpleColor, 0.0, 0.0)
+            AnnotationStyle("user", UIColor.systemPurpleColor, 0.0, 0.0)
         } else {
             val title = viewForAnnotation.title ?: return null
             when (title) {
-                // Endpoint/playhead graphics remain distinct; all are anchored at their exact coordinate.
-                "轨迹起点" -> AnnotationStyle("start", "flag.fill", UIColor.systemGreenColor, 0.0, 0.0)
-                "轨迹终点" -> AnnotationStyle("end", "flag.checkered", UIColor.systemRedColor, 0.0, 0.0)
-                "回放位置" -> AnnotationStyle("playhead", "play.fill", UIColor.systemBlueColor, 0.0, 0.0)
-                "车辆位置" -> AnnotationStyle("vehicle", "car.fill", UIColor.systemOrangeColor, 0.0, 0.0)
+                // Colored dots stay legible in both map themes without relying on tinted SF Symbols.
+                "轨迹起点" -> AnnotationStyle("start", UIColor.systemGreenColor, 0.0, 0.0)
+                "轨迹终点" -> AnnotationStyle("end", UIColor.systemRedColor, 0.0, 0.0)
+                "回放位置" -> AnnotationStyle("playhead", UIColor.systemBlueColor, 0.0, 0.0)
+                "车辆位置" -> AnnotationStyle("vehicle", UIColor.systemOrangeColor, 0.0, 0.0)
                 else -> return null
             }
         }
@@ -1351,17 +1351,29 @@ private class IosMapViewDelegate : NSObject(), MKMapViewDelegateProtocol {
             ?: MKAnnotationView(annotation = viewForAnnotation, reuseIdentifier = reuseIdentifier)
         view.annotation = viewForAnnotation
         view.setFrame(CGRectMake(0.0, 0.0, 24.0, 24.0))
-        view.image = UIImage.systemImageNamed(style.symbol)
-        view.tintColor = style.tint
+        view.image = markerDotImage(style.color)
         view.canShowCallout = false
         view.centerOffset = CGPointMake(style.centerOffsetX, style.centerOffsetY)
         return view
     }
 
+    private fun markerDotImage(color: UIColor): UIImage {
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(24.0, 24.0), false, UIScreen.mainScreen.scale)
+        try {
+            val context = UIGraphicsGetCurrentContext() ?: return UIImage()
+            CGContextSetFillColorWithColor(context, UIColor.whiteColor.CGColor)
+            CGContextFillEllipseInRect(context, CGRectMake(2.0, 2.0, 20.0, 20.0))
+            CGContextSetFillColorWithColor(context, color.CGColor)
+            CGContextFillEllipseInRect(context, CGRectMake(5.0, 5.0, 14.0, 14.0))
+            return UIGraphicsGetImageFromCurrentImageContext() ?: UIImage()
+        } finally {
+            UIGraphicsEndImageContext()
+        }
+    }
+
     private data class AnnotationStyle(
         val key: String,
-        val symbol: String,
-        val tint: UIColor,
+        val color: UIColor,
         val centerOffsetX: Double,
         val centerOffsetY: Double,
     )

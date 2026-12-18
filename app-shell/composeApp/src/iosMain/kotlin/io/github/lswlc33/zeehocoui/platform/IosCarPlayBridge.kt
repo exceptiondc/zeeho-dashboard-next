@@ -37,12 +37,12 @@ public class IosNativeCarPlayBridge(private val delegate: IosCarPlayDelegate) : 
 
     private val projectionDefaults = NSUserDefaults(suiteName = "coui_ui")
     override fun projectionSettings(): Map<String, String> = buildMap {
-        listOf("fps", "quality").forEach { key ->
+        listOf("fps", "quality", "model").forEach { key ->
             projectionDefaults.stringForKey("carplay_" + key)?.let { put(key, it) }
         }
     }
     override fun saveProjectionSettings(options: Map<String, String>) {
-        options.filterKeys { it == "fps" || it == "quality" }.forEach { (key, value) ->
+        options.filterKeys { it == "fps" || it == "quality" || it == "model" }.forEach { (key, value) ->
             projectionDefaults.setObject(value, forKey = "carplay_" + key)
         }
     }
