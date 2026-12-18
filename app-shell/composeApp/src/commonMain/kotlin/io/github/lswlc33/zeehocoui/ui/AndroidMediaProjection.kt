@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -69,18 +68,7 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
     val snapshot by session.host.snapshot.collectAsState()
     var manualMode by remember(session) { mutableStateOf(false) }
     var tier by remember { mutableIntStateOf(0) }
-    val savedSettings = remember(session) { session.host.castSettings() }
-    var displayMode by remember(session) { mutableIntStateOf(if (savedSettings["displayMode"] == "fullscreen") 1 else 0) }
-    var fps by remember(session) { mutableIntStateOf(savedSettings["fps"]?.toIntOrNull()?.takeIf { it == 30 || it == 60 } ?: 60) }
-    var highQuality by remember(session) { mutableStateOf(savedSettings["quality"] != "standard") }
-    fun saveSettings() { session.host.saveCastSettings(mapOf("displayMode" to if (displayMode == 1) "fullscreen" else "original", "fps" to fps.toString(), "quality" to if (highQuality) "high" else "standard")) }
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
-    val bitrate = if (highQuality) 6_291_456 else 2_097_152
-    val registerBack = LocalRideBackHandler.current
-    DisposableEffect(settingsOpen, registerBack) {
-        if (settingsOpen) registerBack { settingsOpen = false }
-        onDispose { if (settingsOpen) registerBack(null) }
-    }
+    var displayMode by remember { mutableIntStateOf(0) }
     val displayModeId = if (displayMode == 1) "fullscreen" else "original"
     val tierId = listOf("auto", "compatibility", "performance", "safe")[tier]
     val home = session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
@@ -100,42 +88,14 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
     }
     fun native(action: String) = session.launch {
         if (!available) return@launch
-        if (!host.cast(checkNotNull(identity), action, home, tierId, displayModeId, fps, bitrate)) feedback(when (action) {
+        if (!host.cast(checkNotNull(identity), action, home, tierId, displayModeId)) feedback(when (action) {
             "connect" -> Res.string.media_cmc_wifi_auto_failed
             "check" -> Res.string.media_cmc_wifi_unverified
             else -> Res.string.media_host_failed
         })
     }
-    CouiPage(title = stringResource(if (settingsOpen) Res.string.media_cl_settings else Res.string.media_cm_cast_title),
-        modifier = modifier, onBack = { if (settingsOpen) settingsOpen = false else onBack() },
-        actions = { if (!settingsOpen) IconButton(onClick = { settingsOpen = true }) {
-            Icon(io.github.suqi8.coui.kmp.icon.COUIIcons.Settings, stringResource(Res.string.media_cl_settings))
-        } }, snackbarHostState = session.snackbar) {
-        if (settingsOpen) {
-            item("settings") {
-                AndroidMediaCard {
-                    item { CouiOverlayLifetime {
-                        OverlayDropdownPreference(title = stringResource(Res.string.media_cl_display_mode),
-                            items = listOf(stringResource(Res.string.media_cm_display_original), stringResource(Res.string.media_cm_display_fullscreen)),
-                            selectedIndex = displayMode, enabled = !active && !session.busy,
-                            onSelectedIndexChange = { displayMode = it; saveSettings() })
-                    } }
-                    item { CouiOverlayLifetime {
-                        OverlayDropdownPreference(title = stringResource(Res.string.media_cl_fps),
-                            summary = stringResource(Res.string.media_cl_rate_help),
-                            items = listOf("30 FPS", "60 FPS"), selectedIndex = if (fps == 60) 1 else 0,
-                            enabled = !active && !session.busy, onSelectedIndexChange = { fps = if (it == 0) 30 else 60; saveSettings() })
-                    } }
-                    item { CouiOverlayLifetime {
-                        OverlayDropdownPreference(title = stringResource(Res.string.media_cl_quality),
-                            items = listOf(stringResource(Res.string.media_cl_quality_high), stringResource(Res.string.media_cl_quality_standard)),
-                            selectedIndex = if (highQuality) 0 else 1, enabled = !active && !session.busy,
-                            onSelectedIndexChange = { highQuality = it == 0; saveSettings() })
-                    } }
-                }
-            }
-            return@CouiPage
-        }
+    CouiPage(title = stringResource(Res.string.media_cm_cast_title), modifier = modifier, onBack = onBack,
+        snackbarHostState = session.snackbar) {
         item("wifi") {
             PreferenceCategory(title = stringResource(Res.string.media_cmc_step_wifi))
             AndroidMediaCard {
@@ -184,11 +144,14 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
                     stringResource(Res.string.media_cm_quality_performance), stringResource(Res.string.media_cm_quality_safe)),
                     selectedIndex = tier, onSelectedIndexChange = { if (!session.busy) { tier = it } },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
+                SegmentButton(items = listOf(stringResource(Res.string.media_cm_display_original), stringResource(Res.string.media_cm_display_fullscreen)),
+                    selectedIndex = displayMode, onSelectedIndexChange = { if (!session.busy) displayMode = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp))
                 AndroidMediaNote(stringResource(if (stage.canStart) Res.string.media_cmc_start_hint else Res.string.media_meter_wifi_required))
                 AndroidMediaAction(stringResource(Res.string.media_cm_start), {
                     // The Android screen-capture consent dialog is the only confirmation.
                     session.launch {
-                        if (!host.cast(checkNotNull(identity), "start", home, tierId, displayModeId, fps, bitrate)) feedback(Res.string.media_cm_cast_failed)
+                        if (!host.cast(checkNotNull(identity), "start", home, tierId, displayModeId)) feedback(Res.string.media_cm_cast_failed)
                     }
                 }, enabled = startEnabled)
             }
@@ -210,6 +173,10 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
     val connecting = status.text("connecting") == "true"
     val sourceRunning = status.text("carLifeRunning") == "true"
     val outputRunning = status.text("outputRunning") == "true"
+    val castStatus = snapshot.cast
+    val castStage = mediaCastStage(castStatus)
+    val castActive = castStatus.text("sessionActive") == "true"
+    val castAvailable = session.identity != null && MediaCapability.ScreenCast in session.host.capabilities
     val fullCarLife = session.identity != null && MediaCapability.CarLife in session.host.capabilities
     val available = fullCarLife || (session.identity != null && LocalAppHostCapabilities.current.carWithin)
     var settingsOpen by remember(session) { mutableStateOf(false) }
@@ -224,7 +191,13 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
         if (!available) { feedback(Res.string.media_host_native_unsupported);return@launch }
         check(host.carLife(checkNotNull(identity), action, args))
     } }
+    fun castNative(action: String) { session.launch {
+        if (!castAvailable) { feedback(Res.string.media_host_native_unsupported); return@launch }
+        if (!host.cast(checkNotNull(identity), action, session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }))
+            feedback(if (action == "connect") Res.string.media_cmc_wifi_auto_failed else Res.string.media_host_failed)
+    } }
     LaunchedEffect(session) { if (available) native("status") }
+    LaunchedEffect(session, castAvailable) { if (castAvailable) session.launch { host.cast(checkNotNull(identity), "status", session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }) } }
     val registerBack = LocalRideBackHandler.current
     DisposableEffect(settingsOpen, registerBack) {
         val registered = settingsOpen
@@ -312,6 +285,14 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                         )
                     }
                 }
+            }
+        }
+        item("projection") {
+            PreferenceCategory(title = stringResource(Res.string.media_cmc_step_cast))
+            AndroidMediaCard {
+                item { BasicComponent(title = stringResource(castStage.label), summary = castStatus.text("ssid").ifBlank { stringResource(Res.string.media_cmc_profile_unavailable) }) }
+                item { BasicComponent(title = stringResource(if (castActive) Res.string.media_cm_stop else Res.string.media_cmc_wifi_connect_now), enabled = castAvailable && !session.busy && (castActive || castStage.canConnect), onClick = { castNative(if (castActive) "stop" else "connect") }) }
+                item { BasicComponent(title = stringResource(Res.string.media_cm_start), summary = stringResource(Res.string.media_cmc_step_cast), enabled = castAvailable && !session.busy && castStage.canStart && !castActive, onClick = { castNative("start") }) }
             }
         }
         },
@@ -482,33 +463,15 @@ private fun AndroidMediaLogCard(
 
 @Composable
 private fun AndroidMediaCarLifeSettings(status: JsonObject, enabled: Boolean, native: (String, JsonObject) -> Unit) {
-    val rates = listOf(20, 25, 30, 60)
-    val settingsEnabled = enabled && status.text("carLifeRunning") != "true" && status.text("outputRunning") != "true"
-    AndroidMediaCard {
-        item { CouiOverlayLifetime {
-            OverlayDropdownPreference(title = stringResource(Res.string.media_cl_display_mode),
-                summary = stringResource(Res.string.media_cl_mode_help),
-                items = listOf(stringResource(Res.string.media_cm_display_fullscreen), stringResource(Res.string.media_cm_display_original)),
-                selectedIndex = if (status.text("displayMode") == "original") 1 else 0,
-                enabled = settingsEnabled,
-                onSelectedIndexChange = { native("display-mode", mediaJson("displayMode" to if (it == 0) "fullscreen" else "original")) })
-        } }
-        item { CouiOverlayLifetime {
-            OverlayDropdownPreference(title = stringResource(Res.string.media_cl_quality),
-                items = listOf(stringResource(Res.string.media_cl_quality_high), stringResource(Res.string.media_cl_quality_standard)),
-                selectedIndex = if (status.text("highQuality") == "false") 1 else 0,
-                enabled = settingsEnabled,
-                onSelectedIndexChange = { native("quality", mediaJson("quality" to if (it == 0) "high" else "standard")) })
-        } }
-        item { CouiOverlayLifetime {
-            OverlayDropdownPreference(title = stringResource(Res.string.media_cl_fps),
-                summary = stringResource(Res.string.media_cl_rate_help),
-                items = rates.map { stringResource(Res.string.media_cl_fps_value, it) },
-                selectedIndex = rates.indexOf(status.text("fps").toIntOrNull()).coerceAtLeast(0),
-                enabled = settingsEnabled,
-                onSelectedIndexChange = { native("fps", mediaJson("fps" to rates[it])) })
-        } }
-    }
+    val rates = listOf(20, 25, 30) + if (status.text("highRateSupported") == "true") listOf(60) else emptyList()
+    AndroidMediaCard { item { CouiOverlayLifetime {
+        OverlayDropdownPreference(title = stringResource(Res.string.media_cl_fps),
+            summary = stringResource(Res.string.media_cl_rate_help),
+            items = rates.map { stringResource(Res.string.media_cl_fps_value, it) },
+            selectedIndex = rates.indexOf(status.text("fps").toIntOrNull()).coerceAtLeast(0),
+            enabled = enabled && status.text("carLifeRunning") != "true" && status.text("outputRunning") != "true",
+            onSelectedIndexChange = { native("fps", mediaJson("fps" to rates[it])) })
+    } } }
     PreferenceCategory(title = stringResource(Res.string.media_cl_keys_group))
     AndroidMediaCard {
         item { BasicComponent(title = stringResource(Res.string.media_cl_keys_exit), summary = stringResource(Res.string.media_cl_keys_exit_fixed)) }

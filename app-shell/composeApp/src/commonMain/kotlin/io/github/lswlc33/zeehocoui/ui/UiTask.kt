@@ -24,6 +24,7 @@ internal class UiTask(
         private set
     private var job: Job? = null
     private var generation = 0L
+    private var reportedError = ""
 
     fun run(block: suspend () -> Unit) {
         if (busy) return
@@ -46,7 +47,11 @@ internal class UiTask(
                 if (current == generation) {
                     busy = false
                     job = null
-                    if (error.isNotBlank() && error !in setOf("STALE_RESULT", "CANCELLED")) reportError(error)
+                    if (error.isBlank()) reportedError = ""
+                    else if (error !in setOf("STALE_RESULT", "CANCELLED") && error != reportedError) {
+                        reportedError = error
+                        reportError(error)
+                    }
                 }
             }
         }
@@ -94,7 +99,7 @@ internal fun AppRepository.requireUiSuccess() {
 internal fun errorResource(code: String): StringResource = when {
     safeStorageDiagnostic(code)?.endsWith("_-25308") == true -> Res.string.ios_error_storage_locked
     safeStorageDiagnostic(code)?.endsWith("_-34018") == true -> Res.string.ios_error_storage_signing
-    code.startsWith("STORAGE_READ") -> Res.string.ios_error_storage
+    code.startsWith("STORAGE_READ") || code == "STORAGE_UNAVAILABLE" -> Res.string.ios_error_storage
     code.contains("AUTH") || code.contains("TOKEN") || code.contains("LOGIN") -> Res.string.ios_error_auth
     code.contains("STALE") || code.contains("EXPIRED") || code.contains("IDENTITY") -> Res.string.ios_error_stale
     code.contains("IMPORT") || code.contains("JSON") || code.contains("DUPLICATE") || code.contains("LIMIT") -> Res.string.ios_error_import

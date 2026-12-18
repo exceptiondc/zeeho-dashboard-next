@@ -123,7 +123,7 @@ public fun ZeehoCouiApp(
         initialTask.run {
             if (initialRefresh == null) repository.loadAndRefresh() else initialRefresh.await()
             val loaded = repository.state.value
-            if (loaded.error.isNotBlank() && loaded.error !in setOf("CANCELLED", "STALE_RESULT")) {
+            if (loaded.error.isNotBlank() && !loaded.error.startsWith("STORAGE_READ") && loaded.error !in setOf("CANCELLED", "STALE_RESULT")) {
                 val message = operationErrorMessage(loaded.error, loaded.responses)
                 if (repository.state.value.accountEpoch == loaded.accountEpoch &&
                     repository.state.value.vehicleEpoch == loaded.vehicleEpoch) {

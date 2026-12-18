@@ -181,7 +181,7 @@ object CouiVehicleSettingCatalog {
         VehicleEntryDefinition("local-controller", VehicleGroup.Ride, VehicleSettingsText.cc_title,
             kind = VehicleEntryKind.Navigation, slot = VehicleEntrySlot.Append, destination = "controller"),
         VehicleEntryDefinition("action-cast", VehicleGroup.Meter, VehicleSettingsText.cm_cast_title,
-            kind = VehicleEntryKind.Navigation, slot = VehicleEntrySlot.Append, destination = "cast"),
+            kind = VehicleEntryKind.Navigation, slot = VehicleEntrySlot.Append, destination = "vehicle_link"),
         VehicleEntryDefinition("action-carlife", VehicleGroup.Meter, VehicleSettingsText.cl_title,
             kind = VehicleEntryKind.Navigation, slot = VehicleEntrySlot.Append, destination = "vehicle_link"),
         VehicleEntryDefinition("action-wallpaper", VehicleGroup.Meter, VehicleSettingsText.cv_tool_wallpaper,

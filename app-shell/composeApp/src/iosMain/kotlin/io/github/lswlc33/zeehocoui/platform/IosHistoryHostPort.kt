@@ -754,14 +754,7 @@ private class IosMapHolder {
         mapView.showsScale = request.interactive
         mapView.showsBuildings = true
         mapView.showsPointsOfInterest = true
-        mapView.pointOfInterestFilter = MKPointOfInterestFilter(
-            includingCategories = listOf(
-                MKPointOfInterestCategoryParking,
-                MKPointOfInterestCategoryEVCharger,
-                MKPointOfInterestCategoryGasStation,
-                MKPointOfInterestCategoryPublicTransport,
-            ),
-        )
+        mapView.pointOfInterestFilter = null
         applyInteraction(mapView, request.interactive)
         updateMapView(mapView, request, isDark)
         return mapView

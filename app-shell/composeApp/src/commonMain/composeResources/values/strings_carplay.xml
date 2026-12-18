@@ -4,6 +4,10 @@
     <string name="carplay_status_category">Connection status</string>
     <string name="carplay_preview_category">Instrument preview</string>
     <string name="carplay_session_category">CarPlay session</string>
+    <string name="carplay_projection_category">Send to instrument</string>
+    <string name="carplay_connect_instrument">Connect instrument</string>
+    <string name="carplay_send_to_instrument">Send current frame</string>
+    <string name="carplay_dynamic_test">Dynamic projection test</string>
     <string name="carplay_tools_category">Vehicle tools</string>
     <string name="carplay_logs_category">Session log</string>
     <string name="carplay_state_idle">Ready</string>
@@ -21,9 +25,9 @@
     <string name="carplay_obd">OBD settings</string>
     <string name="carplay_market">Open vehicle app market</string>
     <string name="carplay_logs_empty">No session logs yet.</string>
-    <string name="carplay_settings">CarPlay settings</string>
-    <string name="carplay_fps">Frame rate</string>
-    <string name="carplay_quality">Quality</string>
-    <string name="carplay_quality_high">High · 1280 × 720</string>
-    <string name="carplay_quality_standard">Standard · 1024 × 600</string>
+    <string name="carplay_launch_mode">Launch mode</string>
+    <string name="carplay_launch_mode_summary">Choose how to start the session</string>
+    <string name="carplay_launch_mode_auto">Automatic</string>
+    <string name="carplay_launch_mode_manual">Manual</string>
+    <string name="carplay_try_start">Try start CarPlay</string>
 </resources>
