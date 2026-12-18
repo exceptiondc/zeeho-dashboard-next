@@ -37,7 +37,14 @@ public final class ScreenCastBridge: NSObject {
 
     @objc public init(targetBundleIdentifier: String? = nil) {
         targetOverride = targetBundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
-        pickerView = RPSystemBroadcastPickerView(frame: .zero)
+        // A zero-sized RPSystemBroadcastPickerView often lays out its system button
+        // outside the visible area and shows as a blank hole in the Compose host.
+        let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 56, height: 56))
+        picker.autoresizingMask = []
+        picker.backgroundColor = .clear
+        picker.isOpaque = false
+        picker.tintColor = .label
+        pickerView = picker
         super.init()
         pickerView.showsMicrophoneButton = false
         pickerView.preferredExtension = resolvedTargetBundleIdentifier

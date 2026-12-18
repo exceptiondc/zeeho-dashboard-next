@@ -31,4 +31,6 @@
     <string name="carplay_quality">画质</string>
     <string name="carplay_quality_high">高清 · 1280 × 720</string>
     <string name="carplay_quality_standard">标准 · 1024 × 600</string>
+    <string name="carplay_identity_required">CarPlay 启动失败：未找到可用的 MFi 配件身份。请安装包含身份资源的完整构建。</string>
+    <string name="carplay_wifi_unavailable">CarPlay 启动失败：未找到 Wi-Fi IPv4 地址，请先连接可用的 Wi-Fi。</string>
 </resources>

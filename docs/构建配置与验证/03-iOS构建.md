@@ -39,6 +39,8 @@ bash tools/ci-build-ios.sh
 
 脚本复用共享 scheme，只构建一次 Kotlin framework，再把实际 `.app` 放进 `Payload/` 打包成 IPA，并输出 `ipa_path`（CI 直接读这个输出）。它不 archive、不 export、不上传、不发布。
 
+CarPlay 虚拟配件需要 MFi 身份文件。`certificate.p7b`、`leaf.cer`、`private.x963` 作为宿主 target 的 Copy Bundle Resources 资源随包进入 `ZeehoCouiApp.app` 根目录，用户无需额外导入，构建脚本也不下载身份文件。
+
 **unsigned IPA 不能直接安装**：需要有效证书、描述文件和正确的 App Group / Keychain entitlement 重签。这条通道不需要 Apple 证书或 App Store Connect 密钥，也不代表 App Store 可提交。
 
 ## 改动顺序与排错

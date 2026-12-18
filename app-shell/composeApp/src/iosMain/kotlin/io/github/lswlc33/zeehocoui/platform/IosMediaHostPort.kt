@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -139,7 +140,9 @@ public class IosMediaHostPort(
     @Composable
     override fun ScreenCastPicker(modifier: Modifier) {
         val delegate = screenCast ?: return
-        UIKitView(modifier = modifier, factory = { delegate.pickerView }, update = {})
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            UIKitView(modifier = Modifier.size(56.dp), factory = { delegate.pickerView }, update = {})
+        }
     }
     private val mutable = MutableStateFlow(MediaHostSnapshot())
     override val snapshot: StateFlow<MediaHostSnapshot> = mutable.asStateFlow()

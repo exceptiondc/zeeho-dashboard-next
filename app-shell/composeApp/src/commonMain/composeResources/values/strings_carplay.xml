@@ -31,4 +31,6 @@
     <string name="carplay_quality">Quality</string>
     <string name="carplay_quality_high">High · 1280 × 720</string>
     <string name="carplay_quality_standard">Standard · 1024 × 600</string>
+    <string name="carplay_identity_required">CarPlay could not start because no MFi accessory identity is available. Install the complete build that includes the identity resources.</string>
+    <string name="carplay_wifi_unavailable">CarPlay could not start because no Wi-Fi IPv4 address was found. Connect to a usable Wi-Fi network first.</string>
 </resources>

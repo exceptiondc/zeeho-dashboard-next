@@ -37,7 +37,7 @@ enum AccessoryIdentityStore {
         let chainURL = directory.appendingPathComponent("certificate.p7b")
         let leafURL = directory.appendingPathComponent("leaf.cer")
         let keyURL = directory.appendingPathComponent("private.x963")
-        defer { try? FileManager.default.removeItem(at: keyURL) }
+        defer { try? FileManager.default.removeItem(at: directory) }
 
         let chain = try readBounded(chainURL)
         let leaf = try readBounded(leafURL)

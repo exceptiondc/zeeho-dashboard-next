@@ -89,8 +89,8 @@ internal fun CarPlayEntryPage(
 
     fun options() = mapOf(
         "fps" to fps.toString(),
-        "width" to target.width.toString(),
-        "height" to target.height.toString(),
+        "width" to (if (highQuality) target.width else minOf(target.width, 1024)).toString(),
+        "height" to (if (highQuality) target.height else maxOf(1, target.height * minOf(target.width, 1024) / target.width)).toString(),
         "model" to target.id,
         "dark" to colors.isDark.toString(),
         "page" to "background", "surface" to "card", "inset" to "background",
@@ -149,7 +149,15 @@ internal fun CarPlayEntryPage(
                             }
                         } else {
                             Text(
-                                text = if (carPlayState.phase == IosCarPlayPhase.Failed) carPlayState.message.ifBlank { phaseText } else stringResource(Res.string.vehicle_link_preview_empty),
+                                text = if (carPlayState.phase == IosCarPlayPhase.Failed) {
+                                    when (carPlayState.message) {
+                                        "MFi accessory identity is unavailable" -> stringResource(Res.string.carplay_identity_required)
+                                        "Wi-Fi IPv4 address unavailable" -> stringResource(Res.string.carplay_wifi_unavailable)
+                                        else -> carPlayState.message.ifBlank { phaseText }
+                                    }
+                                } else {
+                                    stringResource(Res.string.vehicle_link_preview_empty)
+                                },
                                 modifier = Modifier.padding(16.dp),
                                 color = COUITheme.colorScheme.labelTertiary,
                                 style = COUITheme.textStyles.bodyS,

@@ -75,6 +75,8 @@ if [[ "${GITHUB_ACTIONS:-false}" == "true" && -n "$update_channel" ]]; then
     plist_set ZeehoCiVersionName "$version_name"
 fi
 
+# CarPlay MFi identity files are Xcode bundle resources in ios-shell/ZeehoCouiApp/CarPlay.
+
 mkdir -p "$output_directory/Payload"
 ditto "$app" "$output_directory/Payload/ZeehoCouiApp.app"
 (
