@@ -173,10 +173,6 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
     val connecting = status.text("connecting") == "true"
     val sourceRunning = status.text("carLifeRunning") == "true"
     val outputRunning = status.text("outputRunning") == "true"
-    val castStatus = snapshot.cast
-    val castStage = mediaCastStage(castStatus)
-    val castActive = castStatus.text("sessionActive") == "true"
-    val castAvailable = session.identity != null && MediaCapability.ScreenCast in session.host.capabilities
     val fullCarLife = session.identity != null && MediaCapability.CarLife in session.host.capabilities
     val available = fullCarLife || (session.identity != null && LocalAppHostCapabilities.current.carWithin)
     var settingsOpen by remember(session) { mutableStateOf(false) }
@@ -191,13 +187,7 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
         if (!available) { feedback(Res.string.media_host_native_unsupported);return@launch }
         check(host.carLife(checkNotNull(identity), action, args))
     } }
-    fun castNative(action: String) { session.launch {
-        if (!castAvailable) { feedback(Res.string.media_host_native_unsupported); return@launch }
-        if (!host.cast(checkNotNull(identity), action, session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }))
-            feedback(if (action == "connect") Res.string.media_cmc_wifi_auto_failed else Res.string.media_host_failed)
-    } }
     LaunchedEffect(session) { if (available) native("status") }
-    LaunchedEffect(session, castAvailable) { if (castAvailable) session.launch { host.cast(checkNotNull(identity), "status", session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }) } }
     val registerBack = LocalRideBackHandler.current
     DisposableEffect(settingsOpen, registerBack) {
         val registered = settingsOpen
@@ -285,14 +275,6 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                         )
                     }
                 }
-            }
-        }
-        item("projection") {
-            PreferenceCategory(title = stringResource(Res.string.media_cmc_step_cast))
-            AndroidMediaCard {
-                item { BasicComponent(title = stringResource(castStage.label), summary = castStatus.text("ssid").ifBlank { stringResource(Res.string.media_cmc_profile_unavailable) }) }
-                item { BasicComponent(title = stringResource(if (castActive) Res.string.media_cm_stop else Res.string.media_cmc_wifi_connect_now), enabled = castAvailable && !session.busy && (castActive || castStage.canConnect), onClick = { castNative(if (castActive) "stop" else "connect") }) }
-                item { BasicComponent(title = stringResource(Res.string.media_cm_start), summary = stringResource(Res.string.media_cmc_step_cast), enabled = castAvailable && !session.busy && castStage.canStart && !castActive, onClick = { castNative("start") }) }
             }
         }
         },
