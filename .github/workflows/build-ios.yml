@@ -30,8 +30,9 @@ concurrency:
 jobs:
   build-ios:
     name: Release iphoneos (unsigned)
-    # Use Apple Silicon (M-series) runner for faster Kotlin/Native arm64 linking & Xcode builds.
-    runs-on: macos-15
+    # Intel x64 runner avoids the capacity-limited Apple Silicon macOS-15 queue;
+    # the image includes Xcode 26.2 (see DEVELOPER_DIR below).
+    runs-on: macos-15-intel
     timeout-minutes: 90
     env:
       # Compose UIKit native code references iOS 26 SDK symbols.
