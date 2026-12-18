@@ -83,6 +83,7 @@ assert.match(chartPolicy, /androidRideChartFitControlValue/);
 assert.match(chartPolicy, /point.gapBefore \|\| \(current.lastOrNull\(\)\?\.let \{ point.timeMs - it.timeMs > maxGapMs \}/);
 assert.match(charts, /if \(soc\) 0.0/);
 assert.match(charts, /if \(soc\) 100.0/);
+assert.match(charts, /unit == "%"\) androidRideNumber\(values\.max\(\)\) \+ "–" \+ androidRideNumber\(values\.min\(\)\)/);
 ordered(charge, ['item("charge_summary")', 'item("charge_records")']);
 for (const name of ['HomeChargePanels', 'BatteryChargeHistoryPanel', 'BatteryChargeRecords', 'BatteryChargeCurrent', 'BatteryChargeSessionContent', 'BatteryChargeCurve']) assert.ok(charge.includes('fun ' + name + '('), 'Missing charge flow: ' + name);
 assert.match(charge, /CouiBottomSheet\(show = selectedKey != null/);
