@@ -76,6 +76,13 @@ internal fun iosProtectedDirectory(parent: NSURL, name: String): NSURL {
     return url
 }
 
+/** Read-only directory lookup: never mutates file protection or backup xattrs on an existing directory. */
+internal fun iosExistingProtectedDirectoryOrNull(parent: NSURL, name: String): NSURL? {
+    val url = parent.URLByAppendingPathComponent(name, isDirectory = true) ?: throw AppFailure("FILE_PATH")
+    val path = url.path ?: throw AppFailure("FILE_PATH")
+    return if (NSFileManager.defaultManager.fileExistsAtPath(path)) url else null
+}
+
 internal fun iosWriteProtected(url: NSURL, bytes: ByteArray) {
     if (!bytes.iosData().writeToURL(url,
             options = NSDataWritingAtomic or NSDataWritingFileProtectionComplete, error = null)) {

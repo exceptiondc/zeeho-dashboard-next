@@ -15,6 +15,9 @@ class StorageFailureUiTest {
     @Test fun diagnosticOnlyAllowsKnownStagesAndNumericStatus() {
         assertEquals("FILE_BACKUP_POLICY", safeStorageDiagnostic("STORAGE_READ:FILE_BACKUP_POLICY"))
         assertEquals("SECURE_STORE_KEYCHAIN_READ_-50", safeStorageDiagnostic("STORAGE_READ:SECURE_STORE_KEYCHAIN_READ_-50"))
+        assertEquals("STORAGE_SOURCE", safeStorageDiagnostic("STORAGE_READ:STORAGE_SOURCE"))
+        assertEquals("STORAGE_RECOVERY", safeStorageDiagnostic("STORAGE_READ:STORAGE_RECOVERY"))
+        assertEquals("SECURE_STORE_LEGACY_GROUP", safeStorageDiagnostic("STORAGE_READ:SECURE_STORE_LEGACY_GROUP"))
         for (error in listOf("synthetic private path", "SECURE_STORE_synthetic_private",
             "SECURE_STORE_UNKNOWN", "SECURE_STORE_KEYCHAIN_READ_-50 synthetic private path",
             "SECURE_STORE_KEYCHAIN_READ_9999999999")) assertNull(safeStorageDiagnostic(error))

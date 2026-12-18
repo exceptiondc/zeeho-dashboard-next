@@ -224,8 +224,11 @@ internal fun HomePage(
     val shownPrimary = if (primaryMetric == "range") {
         if (readOnlyPreview) null else homeRangeKmForHero(heroRangeReadout, parkingIdentity)
     } else voltage
-    val vehicleName = if (readOnlyPreview) stringResource(Res.string.home_dashboard_preview_vehicle)
-        else state.vehicle?.name?.ifBlank { null } ?: stringResource(Res.string.ios_no_vehicle)
+    val vehicleName = when {
+        readOnlyPreview -> stringResource(Res.string.home_dashboard_preview_vehicle)
+        !state.accountsLoaded -> stringResource(Res.string.ios_app_name)
+        else -> state.vehicle?.name?.ifBlank { null } ?: stringResource(Res.string.ios_no_vehicle)
+    }
     val vehicleModel = HomePageModel(
         identity = if (readOnlyPreview) null else state.vehicle?.let {
             HomePageIdentity(state.currentAccountId, it.ownerAccountId, it.vin)
@@ -474,7 +477,9 @@ internal fun HomePage(
         }
         if (!state.accountsLoaded) {
             if (!busy && state.error.isNotBlank()) item(key = "home_loading_error") {
+                val diagnostic = safeStorageDiagnostic(state.error)
                 EmptyState(title = stringResource(errorResource(state.error)),
+                    subtitle = diagnostic?.let { stringResource(Res.string.ios_storage_diagnostic, it) },
                     actionText = stringResource(Res.string.ios_retry), onActionClick = { initialTask.run { repository.refreshForUi() } },
                     modifier = Modifier.fillMaxWidth().height(260.dp))
             } else item(key = "home_loading_skeleton") {

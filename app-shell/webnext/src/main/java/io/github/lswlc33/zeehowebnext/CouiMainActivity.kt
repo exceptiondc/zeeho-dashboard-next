@@ -80,8 +80,14 @@ class CouiMainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 // The launch request covers the first resume. Later resumes still poll immediately.
                 while (isActive) {
-                    if (!firstResume && initialRefresh.isCompleted && foregroundRoute !in setOf("big_map", "location") &&
-                        runtime.repository.state.value.accountsLoaded && runtime.repository.state.value.account != null) {
+                    val snapshot = runtime.repository.state.value
+                    if (!firstResume && initialRefresh.isCompleted && !snapshot.accountsLoaded && !snapshot.busy &&
+                        snapshot.error.startsWith("STORAGE_READ")) {
+                        try { withContext(Dispatchers.Default) { runtime.repository.loadAndRefresh() } }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { /* Keep current error state until next resume or explicit retry. */ }
+                    } else if (!firstResume && initialRefresh.isCompleted && foregroundRoute !in setOf("big_map", "location") &&
+                        snapshot.accountsLoaded && snapshot.account != null) {
                         try { withContext(Dispatchers.Default) { runtime.repository.refreshForeground() } }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { /* Silent polling keeps existing UI state; explicit refresh exposes retry feedback. */ }

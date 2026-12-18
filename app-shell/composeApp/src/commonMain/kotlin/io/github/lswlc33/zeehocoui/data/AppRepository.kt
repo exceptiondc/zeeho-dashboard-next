@@ -459,8 +459,8 @@ public class AppRepository(
         val showing = showMapVersion != null && showMapVersion == mapDisplayIntent.value.version
         val candidate = if (mapDisplayIntent.value.hidden && !showing) next.copy(mapVisible = false) else next
         // Platform roots provide Default; keeping the optional seam preserves deterministic offline hosts.
-        val encode = { AppFeatureUploadJournal.encode(AppSnapshotCodec.encode(candidate), attempts) }
-        val text = snapshotDispatcher?.let { withContext(it) { encode() } } ?: encode()
+        val encode = { encodeSnapshotBounded(candidate, attempts) }
+        val (bounded, text) = snapshotDispatcher?.let { withContext(it) { encode() } } ?: encode()
         currentCoroutineContext().ensureActive()
         withContext(NonCancellable) {
             try {
@@ -469,7 +469,20 @@ public class AppRepository(
             } catch (_: Exception) { fail("STORAGE_WRITE") }
             featureAttempts=attempts
             if (showing) mapDisplayIntent.update { intent -> if (intent.version == showMapVersion) intent.copy(hidden = false) else intent }
-            mutableState.value=if (mapDisplayIntent.value.hidden) candidate.copy(mapVisible = false) else candidate
+            mutableState.value=if (mapDisplayIntent.value.hidden) bounded.copy(mapVisible = false) else bounded
+        }
+    }
+    /** If long-term history growth pushes a snapshot over MAX_BYTES, drop oldest history first so writes stay durable. */
+    private fun encodeSnapshotBounded(candidate: AppState, attempts: Set<String>): Pair<AppState, String> {
+        var current = candidate
+        while (true) {
+            try {
+                return current to AppFeatureUploadJournal.encode(AppSnapshotCodec.encode(current), attempts)
+            } catch (failure: AppFailure) {
+                if (failure.code != "JSON_SIZE" || current.history.isEmpty()) throw failure
+                val keep = current.history.size / 2
+                current = current.copy(history = if (keep == 0) emptyList() else current.history.takeLast(keep))
+            }
         }
     }
     private fun advanced(s: AppState): AppState {
@@ -1061,6 +1074,7 @@ public class AppRepository(
             val before = state.value
             val captured = frame.account ?: return@withLock
             val nickname = profileNicknameFromResponses(before)
+                .filterNot { it.code < 32 || it.code == 127 }.trim().take(80)
             if (nickname.isBlank()) return@withLock
             val accounts = before.accounts.map { saved ->
                 if (saved.id == captured.id && saved.userid == captured.userid && saved.token == captured.token &&

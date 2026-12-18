@@ -32,7 +32,12 @@ import io.github.lswlc33.zeehocoui.platform.LocalSystemHostPort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
+import platform.UIKit.UIApplicationProtectedDataDidBecomeAvailable
 import platform.UIKit.UIApplicationState
 import io.github.lswlc33.zeehocoui.platform.IosPlatformFileExchange
 import io.github.lswlc33.zeehocoui.platform.IosVehicleSettingsPlatformPort
@@ -103,6 +108,31 @@ private fun createMainViewController(
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { /* Silent foreground polling matches Android CouiMainActivity. */ }
                 }
+            }
+        }
+        DisposableEffect(repository, scope) {
+            val center = NSNotificationCenter.defaultCenter
+            val retryIfStorageBlocked: (platform.Foundation.NSNotification?) -> Unit = {
+                val cur = repository.state.value
+                if (!cur.accountsLoaded && !cur.busy && cur.error.startsWith("STORAGE_READ")) {
+                    scope.launch { try { repository.loadAndRefresh() } catch (_: Exception) { } }
+                }
+            }
+            val activeObserver = center.addObserverForName(
+                name = UIApplicationDidBecomeActiveNotification,
+                `object` = null,
+                queue = NSOperationQueue.mainQueue,
+                usingBlock = retryIfStorageBlocked,
+            )
+            val unlockObserver = center.addObserverForName(
+                name = UIApplicationProtectedDataDidBecomeAvailable,
+                `object` = null,
+                queue = NSOperationQueue.mainQueue,
+                usingBlock = retryIfStorageBlocked,
+            )
+            onDispose {
+                center.removeObserver(activeObserver)
+                center.removeObserver(unlockObserver)
             }
         }
         DisposableEffect(client, transport, surfaces) {
