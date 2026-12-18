@@ -71,7 +71,11 @@ internal object CouiWallpaperCanvasPolicy {
         if (unspecified(rawWidth) && unspecified(rawHeight)) {
             val direct = screens.filter { model in it.models }
             var preset = direct.singleOrNull()
-            val presetModel = if (model == "AE5IPRO26") "AE5IPRO26款" else model
+            val presetModel = when (model) {
+                "AE5I26" -> "AE5I26款"
+                "AE5IPRO26" -> "AE5IPRO26款"
+                else -> model
+            }
             val family = family(presetModel)
             if (direct.isEmpty() && family == "AE5") preset = screens.first { "AE5I" in it.models }
             else if (direct.isEmpty() && family != model) {

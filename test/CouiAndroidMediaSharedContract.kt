@@ -57,6 +57,8 @@ fun main() {
         put("vehiclePicUrl", "https://example.invalid/actual.png")
     }) == "https://example.invalid/actual.png")
     check(AndroidMediaWallpaperCanvasPolicy.resolve("AE7", null, null)?.let { it.width == 1024 && it.height == 600 } == true)
+    check(AndroidMediaWallpaperCanvasPolicy.resolve("AE5i 26", null, null)?.let { it.width == 1024 && it.height == 600 } == true)
+    check(AndroidMediaWallpaperCanvasPolicy.resolve("AE5I26", null, null)?.let { it.width == 1024 && it.height == 600 } == true)
     check(AndroidMediaWallpaperCanvasPolicy.resolve("AE6", null, null) == null)
     check(AndroidMediaWallpaperCanvasPolicy.resolve("AE8S+", null, null) == null)
     check(AndroidMediaWallpaperCanvasPolicy.resolve("unknown", null, null) == null)
