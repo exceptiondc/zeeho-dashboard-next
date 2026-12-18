@@ -78,6 +78,8 @@ for(const config of extensionConfigs){
   assert.ok(config.includes('PRODUCT_NAME = BroadcastUpload;'));
   assert.ok(config.includes('PRODUCT_MODULE_NAME = ZeehoScreenCast;'));
   assert.ok(config.includes('APPLICATION_EXTENSION_API_ONLY = YES;'));
+  assert.ok(config.includes('ARCHS = arm64;'),'BroadcastUpload must build arm64 only');
+  assert.ok(config.includes('CODE_SIGN_STYLE = Automatic;'),'BroadcastUpload must use automatic signing style in Debug and Release');
   assert.ok(config.includes('INFOPLIST_FILE = BroadcastUpload/Info.plist;'));
   assert.ok(config.includes('CODE_SIGN_ENTITLEMENTS = BroadcastUpload/BroadcastUpload.entitlements;'));
   for(const framework of ['Network','ReplayKit','VideoToolbox']) assert.ok(config.includes('"-framework", '+framework),'BroadcastUpload does not link '+framework);
