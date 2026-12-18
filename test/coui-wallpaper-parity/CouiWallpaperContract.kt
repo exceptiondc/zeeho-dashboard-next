@@ -23,7 +23,7 @@ fun main() = runBlocking {
     verify(canvas("AE4 Pro2")?.let { it.width == 800 && it.height == 480 } == true, "800×480 fallback")
     for (model in listOf("AE4PRO2", "AE2PRO", "AE3PRO", "AEONE", "MO3PRO", "AE8S+MY24", "AE4SE+升级版"))
         verify(canvas(model)?.width == 800, "compact: " + model)
-    for (model in listOf("AE7", "AE626款", "AE62026", "AE4PROMY25", "AE4MAXMY25", "AE4PRO2+", "AE4MAX2+", "AE5I", "AE5IPRO26", "AE5MY25", "EZ4MAXLI"))
+    for (model in listOf("AE7", "AE626款", "AE62026", "AE4PROMY25", "AE4MAXMY25", "AE4PRO2+", "AE4MAX2+", "AE5I", "AE5I26", "AE5i 26", "AE5IPRO26", "AE5MY25", "EZ4MAXLI"))
         verify(canvas(model)?.width == 1024, "wide: " + model)
     for (model in listOf("unknown", "AE6", "AE8S+", "AE8S+MY25", "AE4SE+", "AE4", "AE3LR", "MO2I"))
         verify(canvas(model) == null, "unknown or ambiguous: " + model)
