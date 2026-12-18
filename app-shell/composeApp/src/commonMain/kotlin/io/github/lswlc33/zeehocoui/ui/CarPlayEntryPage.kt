@@ -9,8 +9,9 @@ import io.github.lswlc33.zeehocoui.platform.*
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
-import io.github.suqi8.coui.kmp.preference.PreferenceCategory
+import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.preference.OverlayDropdownPreference
+import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -36,41 +37,40 @@ internal fun CarPlayEntryPage(state: AppState, onBack: () -> Unit, modifier: Mod
         IosCarPlayPhase.Stopping -> stringResource(Res.string.carplay_state_stopping)
         IosCarPlayPhase.Failed -> stringResource(Res.string.carplay_state_failed)
     }
+    val canStart = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Idle, IosCarPlayPhase.Failed)
+    val canStop = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming)
+    val canSend = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming)
     VehicleLinkShell(
         title = stringResource(Res.string.carplay_title), onBack = onBack, modifier = modifier,
-        status = {
-        item("status") {
-            PreferenceCategory(title = stringResource(Res.string.carplay_status_category))
-            RowsCard { item { BasicComponent(title = phaseText, summary = carPlayState.message.ifBlank { stringResource(if (bridge.available) Res.string.carplay_ready else Res.string.carplay_unavailable) }) } }
-        }
-        },
-        preview = { item("preview") {
-            PreferenceCategory(title = stringResource(Res.string.carplay_preview_category))
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                bridge.Preview(Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 300.dp))
+        startup = {
+            item("startup") {
+                PreferenceCategory(title = stringResource(Res.string.vehicle_link_start_category))
+                RowsCard {
+                    item { OverlayDropdownPreference(title = stringResource(Res.string.carplay_launch_mode), summary = stringResource(Res.string.carplay_launch_mode_summary), items = launchModes.map { it.second }, selectedIndex = launchModeIndex, enabled = bridge.available && carPlayState.phase == IosCarPlayPhase.Idle, onSelectedIndexChange = { launchModeIndex = it }) }
+                    item { ArrowPreference(title = stringResource(if (canStop) Res.string.carplay_stop else Res.string.carplay_try_start), enabled = canStop || canStart, onClick = { if (canStop) bridge.stop() else bridge.start(options()) }) }
+                    item { BasicComponent(title = stringResource(Res.string.vehicle_link_preview_window), summary = phaseText) }
+                }
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                    bridge.Preview(Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 300.dp))
+                }
             }
-        }
         },
-        session = { item("session") {
-            PreferenceCategory(title = stringResource(Res.string.carplay_session_category))
-            RowsCard {
-                item { OverlayDropdownPreference(title = stringResource(Res.string.carplay_launch_mode), summary = stringResource(Res.string.carplay_launch_mode_summary), items = launchModes.map { it.second }, selectedIndex = launchModeIndex, enabled = bridge.available && carPlayState.phase == IosCarPlayPhase.Idle, onSelectedIndexChange = { launchModeIndex = it }) }
-                item { ArrowPreference(title = stringResource(Res.string.carplay_try_start), enabled = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Idle, IosCarPlayPhase.Failed), onClick = { bridge.start(options()) }) }
-                item { ArrowPreference(title = stringResource(Res.string.carplay_stop), enabled = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming), onClick = { bridge.stop() }) }
+        projection = {
+            item("projection") {
+                PreferenceCategory(title = stringResource(Res.string.vehicle_link_projection_category))
+                RowsCard {
+                    item { BasicComponent(title = stringResource(Res.string.media_cl_target_model), summary = vehicle?.name ?: stringResource(Res.string.media_cs_vehicle)) }
+                    item { ArrowPreference(title = stringResource(Res.string.carplay_connect_instrument), enabled = canStart, onClick = { bridge.start(options()) }) }
+                    item { ArrowPreference(title = stringResource(Res.string.carplay_send_to_instrument), enabled = canSend, onClick = { bridge.action("keyframe") }) }
+                    item { ArrowPreference(title = stringResource(Res.string.vehicle_link_dynamic_test), enabled = canSend, onClick = { bridge.action("keyframe") }) }
+                }
             }
-        }
         },
-        content = { item("projection") {
-            PreferenceCategory(title = stringResource(Res.string.carplay_projection_category))
-            RowsCard {
-                item { ArrowPreference(title = stringResource(Res.string.carplay_connect_instrument), enabled = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Idle, IosCarPlayPhase.Failed), onClick = { bridge.start(options()) }) }
-                item { ArrowPreference(title = stringResource(Res.string.carplay_send_to_instrument), enabled = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming), onClick = { bridge.action("keyframe") }) }
-                item { ArrowPreference(title = stringResource(Res.string.carplay_dynamic_test), enabled = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming), onClick = { bridge.action("keyframe") }) }
+        logs = {
+            item("logs") {
+                PreferenceCategory(title = stringResource(Res.string.vehicle_link_logs_category))
+                RowsCard { if (carPlayState.logs.isEmpty()) item { BasicComponent(summary = stringResource(Res.string.carplay_logs_empty)) } else carPlayState.logs.takeLast(20).forEach { log -> item { BasicComponent(summary = log) } } }
             }
-        } },
-        logs = { item("logs") {
-            PreferenceCategory(title = stringResource(Res.string.carplay_logs_category))
-            RowsCard { if (carPlayState.logs.isEmpty()) item { BasicComponent(summary = stringResource(Res.string.carplay_logs_empty)) } else carPlayState.logs.takeLast(20).forEach { log -> item { BasicComponent(summary = log) } } }
-        } },
+        },
     )
 }

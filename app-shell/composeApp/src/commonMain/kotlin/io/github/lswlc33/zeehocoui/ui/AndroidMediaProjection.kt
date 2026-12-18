@@ -165,7 +165,13 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
 }
 
 @Composable
-internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifier: Modifier) {
+internal fun AndroidMediaCarLifePage(
+    state: AppState,
+    onBack: () -> Unit,
+    modifier: Modifier,
+    onOpenSettings: () -> Unit,
+    settings: Boolean = false,
+) {
     val session = rememberAndroidMediaSession()
     val snapshot by session.host.snapshot.collectAsState()
     val status = snapshot.carLife
@@ -175,7 +181,6 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
     val outputRunning = status.text("outputRunning") == "true"
     val fullCarLife = session.identity != null && MediaCapability.CarLife in session.host.capabilities
     val available = fullCarLife || (session.identity != null && LocalAppHostCapabilities.current.carWithin)
-    var settingsOpen by remember(session) { mutableStateOf(false) }
     val width = status.text("outputWidth").toIntOrNull() ?: 0
     val height = status.text("outputHeight").toIntOrNull() ?: 0
     val savedArea = MediaCarLifeArea.from(status)
@@ -188,48 +193,35 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
         check(host.carLife(checkNotNull(identity), action, args))
     } }
     LaunchedEffect(session) { if (available) native("status") }
-    val registerBack = LocalRideBackHandler.current
-    DisposableEffect(settingsOpen, registerBack) {
-        val registered = settingsOpen
-        if (registered) registerBack { settingsOpen = false }
-        onDispose { if (registered) registerBack(null) }
-    }
     val editableArea = available && !session.busy && !outputRunning && area.validFor(width, height)
     fun saveArea() { if (editableArea) native("area", area.json()) }
-    VehicleLinkShell(
-        title = stringResource(if (settingsOpen) Res.string.media_cl_settings else Res.string.media_cl_title),
-        modifier = modifier, onBack = { if (settingsOpen) settingsOpen = false else onBack() },
-        actions = { if (!settingsOpen) IconButton(onClick = { settingsOpen = true }, enabled = available) {
-            Icon(io.github.suqi8.coui.kmp.icon.COUIIcons.Settings, stringResource(Res.string.media_cl_settings))
-        } },
+    fun resetArea() {
+        if (!available || session.busy || outputRunning || width <= 0 || height <= 0) return
+        area = MediaCarLifeArea()
+        native("area", area.json())
+    }
+    CouiPage(
+        title = stringResource(if (settings) Res.string.media_cl_settings else Res.string.media_cl_title),
+        modifier = modifier,
+        onBack = onBack,
+        actions = {
+            if (!settings) IconButton(onClick = onOpenSettings) {
+                Icon(io.github.suqi8.coui.kmp.icon.COUIIcons.Settings, stringResource(Res.string.media_cl_settings))
+            }
+        },
         overlays = { AndroidMediaSessionOverlays(session) },
         snackbarHostState = session.snackbar,
-        content = {
-        if(session.unconfirmed) item("unconfirmed") { AndroidMediaNote(stringResource(Res.string.media_host_unconfirmed)) }
-        if (settingsOpen) {
-            item("settings") { AndroidMediaCarLifeSettings(status, available && !session.busy, ::native) }
-            return@VehicleLinkShell
-        }
-        item("setup") {
-            PreferenceCategory(title = stringResource(Res.string.media_cl_setup_category))
-            val remoteModels = (status["models"] as? JsonArray)?.mapNotNull { el ->
-                val obj = el as? JsonObject ?: return@mapNotNull null
-                val id = obj.text("id")
-                val title = obj.text("title")
-                if (id.isNotBlank() && title.isNotBlank()) id to title else null
-            }.orEmpty().ifEmpty {
-                listOf(
-                    "ZEEHO" to "极核 6.2 寸（1024×480）",
-                    "ZEEHO_AE5I" to "极核 AE5i Pro 6.2 寸（1024×600）",
-                    "ZEEHO_AE4I" to "极核 AE4i Pro+ 6.2 寸（2048×968）",
-                    "ZEEHO_AE6" to "极核 AE6 系列 6.2 寸（2048×968）",
-                    "ZEEHO_AE3" to "极核 AE3 / AE3i 5 寸（1600×770）",
-                    "ZEEHO_SEPLUS" to "极核 SE+ 5/5.5 寸（800×480）",
-                    "ZEEHO_AE2" to "极核 AE2 Pro 5 寸（1024×480）",
-                )
+    ) {
+        if (session.unconfirmed) item("unconfirmed") { AndroidMediaNote(stringResource(Res.string.media_host_unconfirmed)) }
+        if (settings) {
+            item("settings") {
+                AndroidMediaCarLifeSettings(status, available && !session.busy, ::native, width, height, area,
+                    { area = it }, { saveArea() }, { resetArea() })
             }
-            val currentModelId = status.text("model").ifBlank { "ZEEHO" }
-            val modelIdx = remoteModels.indexOfFirst { it.first == currentModelId }.coerceAtLeast(0)
+            return@CouiPage
+        }
+        item("startup") {
+            PreferenceCategory(title = stringResource(Res.string.vehicle_link_start_category))
             val protocolOptions = listOf(
                 "AUTO" to stringResource(Res.string.media_cl_protocol_auto),
                 "XIAOMI" to stringResource(Res.string.media_cl_protocol_xiaomi),
@@ -250,6 +242,93 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                 item {
                     CouiOverlayLifetime {
                         OverlayDropdownPreference(
+                            title = stringResource(Res.string.vehicle_link_launch_method),
+                            summary = hostSummary,
+                            items = protocolOptions.map { it.second },
+                            selectedIndex = hostIdx,
+                            enabled = available && !session.busy && !sourceRunning,
+                            onSelectedIndexChange = { idx ->
+                                native("host", mediaJson("host" to protocolOptions[idx].first))
+                            },
+                        )
+                    }
+                }
+                item {
+                    BasicComponent(
+                        title = stringResource(if (sourceRunning) Res.string.media_cl_stop_source else Res.string.vehicle_link_try_start),
+                        summary = status.text("source"),
+                        enabled = fullCarLife && !session.busy,
+                        onClick = { native(if (sourceRunning) "stop-source" else "source") },
+                    )
+                }
+                item {
+                    BasicComponent(
+                        title = stringResource(Res.string.vehicle_link_preview_window),
+                        summary = if (width > 0 && height > 0) {
+                            stringResource(Res.string.media_cl_area_size, width, height)
+                        } else {
+                            stringResource(Res.string.vehicle_link_preview_empty)
+                        },
+                    )
+                }
+            }
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                BoxWithConstraints(
+                    modifier = Modifier.padding(12.dp).fillMaxWidth()
+                        .aspectRatio(if (width > 0 && height > 0) width.toFloat() / height else 16f / 9f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(COUITheme.colorScheme.backgroundWithCard),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (width > 0 && height > 0) {
+                        if (sourceRunning) {
+                            val bounds = mediaCarLifePreviewRect(width, height,
+                                status.text("width").toIntOrNull()?.takeIf { it > 0 } ?: width,
+                                status.text("height").toIntOrNull()?.takeIf { it > 0 } ?: height, area,
+                                status.text("rotation").toIntOrNull() ?: 0, status.text("scale"))
+                            val unit = maxWidth / width
+                            session.host.CarLifePreview(session.identity, Modifier.absoluteOffset(unit * bounds.left, unit * bounds.top)
+                                .size(unit * bounds.width, unit * bounds.height))
+                        } else Canvas(Modifier.fillMaxSize()) {
+                            val scale = size.width / width
+                            drawRect(previewColor, Offset(area.left * scale, area.top * scale),
+                                Size((width - area.left - area.right) * scale, (height - area.top - area.bottom) * scale))
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(Res.string.vehicle_link_preview_empty),
+                            style = COUITheme.textStyles.bodyS,
+                            color = COUITheme.colorScheme.labelTertiary,
+                        )
+                    }
+                }
+            }
+        }
+        item("projection") {
+            PreferenceCategory(title = stringResource(Res.string.vehicle_link_projection_category))
+            val remoteModels = (status["models"] as? JsonArray)?.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val id = obj.text("id")
+                val title = obj.text("title")
+                if (id.isNotBlank() && title.isNotBlank()) id to title else null
+            }.orEmpty().ifEmpty {
+                listOf(
+                    "ZEEHO" to "极核 6.2 寸（1024×480）",
+                    "ZEEHO_AE5I" to "极核 AE5i Pro 6.2 寸（1024×600）",
+                    "ZEEHO_AE4I" to "极核 AE4i Pro+ 6.2 寸（2048×968）",
+                    "ZEEHO_AE6" to "极核 AE6 系列 6.2 寸（2048×968）",
+                    "ZEEHO_AE3" to "极核 AE3 / AE3i 5 寸（1600×770）",
+                    "ZEEHO_SEPLUS" to "极核 SE+ 5/5.5 寸（800×480）",
+                    "ZEEHO_AE2" to "极核 AE2 Pro 5 寸（1024×480）",
+                )
+            }
+            val currentModelId = status.text("model").ifBlank { "ZEEHO" }
+            val modelIdx = remoteModels.indexOfFirst { it.first == currentModelId }.coerceAtLeast(0)
+            val modelTitle = status.text("modelTitle").ifBlank { state.vehicle?.name ?: stringResource(Res.string.media_cs_vehicle) }
+            AndroidMediaCard {
+                item {
+                    CouiOverlayLifetime {
+                        OverlayDropdownPreference(
                             title = stringResource(Res.string.media_cl_target_model),
                             summary = stringResource(Res.string.media_cl_target_model_summary),
                             items = remoteModels.map { it.second },
@@ -262,121 +341,50 @@ internal fun AndroidMediaCarLifePage(state: AppState, onBack: () -> Unit, modifi
                     }
                 }
                 item {
-                    CouiOverlayLifetime {
-                        OverlayDropdownPreference(
-                            title = stringResource(Res.string.media_cl_protocol),
-                            summary = hostSummary,
-                            items = protocolOptions.map { it.second },
-                            selectedIndex = hostIdx,
-                            enabled = available && !session.busy && !sourceRunning,
-                            onSelectedIndexChange = { idx ->
-                                native("host", mediaJson("host" to protocolOptions[idx].first))
-                            },
-                        )
+                    BasicComponent(
+                        title = stringResource(if (connected || connecting) Res.string.media_cl_disconnect else Res.string.media_cl_connect),
+                        summary = status.text("connection").ifBlank { modelTitle },
+                        enabled = available && !session.busy,
+                        onClick = { native(if (connected || connecting) "disconnect" else "scan") },
+                    )
+                }
+                if (!connected && !connecting) androidMediaRows(status["peers"]).forEach { peer ->
+                    item(key = "peer-" + peer.text("address")) {
+                        BasicComponent(title = peer.text("name"), enabled = available && !session.busy,
+                            onClick = { native("connect", mediaJson("address" to peer.text("address"))) })
                     }
                 }
-            }
-        }
-        },
-        status = {
-        item("connection") {
-            PreferenceCategory(title = stringResource(Res.string.media_cl_instrument))
-            AndroidMediaCard {
                 item {
                     BasicComponent(
-                        title = status.text("modelTitle").ifBlank { state.vehicle?.name ?: stringResource(Res.string.media_cs_vehicle) },
-                        summary = status.text("connection").ifBlank { stringResource(Res.string.media_connection_unknown) },
-                        endActions = {
-                            Button(
-                                onClick = { native(if (connected || connecting) "disconnect" else "scan") },
-                                enabled = available && !session.busy,
-                                minWidth = 80.dp,
-                                minHeight = 32.dp,
-                                cornerRadius = 16.dp,
-                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    color = if (connected || connecting) COUITheme.colorScheme.secondaryButton else COUITheme.colorScheme.primary,
-                                    contentColor = if (connected || connecting) COUITheme.colorScheme.labelPrimary else COUITheme.colorScheme.onPrimary,
-                                ),
-                            ) {
-                                Text(
-                                    text = stringResource(if (connected || connecting) Res.string.media_cl_disconnect else Res.string.media_cl_connect),
-                                    style = COUITheme.textStyles.bodyS.copy(fontWeight = FontWeight.Medium),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                )
+                        title = stringResource(if (outputRunning) Res.string.media_cl_stop_output else Res.string.media_cl_send_output),
+                        summary = status.text("output"),
+                        enabled = fullCarLife && !session.busy && (outputRunning || connected && sourceRunning),
+                        onClick = {
+                            if (outputRunning) native("stop-output") else session.offer(review, writeHint) {
+                                session.host.carLife(checkNotNull(session.identity), "output")
                             }
                         },
                     )
                 }
-                if (!connected && !connecting) androidMediaRows(status["peers"]).forEach { peer ->
-                    item(key = peer.text("address")) { BasicComponent(title = peer.text("name"), enabled = available && !session.busy,
-                        onClick = { native("connect", mediaJson("address" to peer.text("address"))) }) }
+                item {
+                    BasicComponent(
+                        title = stringResource(Res.string.vehicle_link_dynamic_test),
+                        enabled = fullCarLife && !session.busy && connected && !outputRunning,
+                        onClick = { session.offer(review, writeHint) { session.host.carLife(checkNotNull(session.identity), "test") } },
+                    )
                 }
             }
         }
-        },
-        session = {
-        item("source") { AndroidMediaCard {
-            item { BasicComponent(title = stringResource(if (sourceRunning) Res.string.media_cl_stop_source else Res.string.media_cl_start_source),
-                summary = status.text("source"), enabled = fullCarLife && !session.busy,
-                onClick = { native(if (sourceRunning) "stop-source" else "source") }) }
-            item { BasicComponent(title = stringResource(if (outputRunning) Res.string.media_cl_stop_output else Res.string.media_cl_send_output),
-                summary = status.text("output"), enabled = fullCarLife && !session.busy && (outputRunning || connected && sourceRunning),
-                onClick = {
-                    if (outputRunning) native("stop-output") else session.offer(review, writeHint) {
-                        session.host.carLife(checkNotNull(session.identity), "output")
-                    }
-                }) }
-            item { BasicComponent(title = stringResource(Res.string.media_cl_test_pattern),
-                enabled = fullCarLife && !session.busy && connected && !outputRunning,
-                onClick = { session.offer(review, writeHint) { session.host.carLife(checkNotNull(session.identity), "test") } }) }
-        } }
-        },
-        preview = {
-        if (width > 0 && height > 0) item("display-area") {
-            PreferenceCategory(title = stringResource(Res.string.media_cl_display))
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                BoxWithConstraints(Modifier.padding(16.dp).fillMaxWidth().aspectRatio(width.toFloat() / height)
-                    .clip(RoundedCornerShape(12.dp)).background(COUITheme.colorScheme.backgroundWithCard)) {
-                    if (sourceRunning) {
-                        val bounds = mediaCarLifePreviewRect(width, height, status.text("width").toIntOrNull()?.takeIf { it > 0 } ?: width,
-                            status.text("height").toIntOrNull()?.takeIf { it > 0 } ?: height, area,
-                            status.text("rotation").toIntOrNull() ?: 0, status.text("scale"))
-                        val unit = maxWidth / width
-                        session.host.CarLifePreview(session.identity, Modifier.absoluteOffset(unit * bounds.left, unit * bounds.top)
-                            .size(unit * bounds.width, unit * bounds.height))
-                    } else Canvas(Modifier.fillMaxSize()) {
-                        val scale = size.width / width
-                        drawRect(previewColor, Offset(area.left * scale, area.top * scale),
-                            Size((width - area.left - area.right) * scale, (height - area.top - area.bottom) * scale))
-                    }
-                }
-                CardListGroup {
-                    item { BasicComponent(title = stringResource(Res.string.media_cl_area_size,
-                        width - area.left - area.right, height - area.top - area.bottom)) }
-                    item { MediaCarLifeMargin(Res.string.media_cl_left, area.left, width - area.right, editableArea, ::saveArea) { area = area.copy(left = it) } }
-                    item { MediaCarLifeMargin(Res.string.media_cl_right, area.right, width - area.left, editableArea, ::saveArea) { area = area.copy(right = it) } }
-                    item { MediaCarLifeMargin(Res.string.media_cl_top, area.top, height - area.bottom, editableArea, ::saveArea) { area = area.copy(top = it) } }
-                    item { MediaCarLifeMargin(Res.string.media_cl_bottom, area.bottom, height - area.top, editableArea, ::saveArea) { area = area.copy(bottom = it) } }
-                    item { BasicComponent(title = stringResource(Res.string.media_cl_reset), enabled = editableArea,
-                        onClick = { area = MediaCarLifeArea();saveArea() }) }
-                }
-            }
-        }
-        },
-        logs = {
         item("logs") {
             val logLines = (status["logs"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
             AndroidMediaLogCard(
                 title = stringResource(Res.string.media_cl_logs_title),
                 lines = logLines,
                 emptyText = stringResource(Res.string.media_cl_logs_empty),
+                categoryTitle = stringResource(Res.string.vehicle_link_logs_category),
             )
         }
-        },
-    )
+    }
 }
 
 @Composable
@@ -384,8 +392,9 @@ private fun AndroidMediaLogCard(
     title: String,
     lines: List<String>,
     emptyText: String,
+    categoryTitle: String = title,
 ) {
-    PreferenceCategory(title = title)
+    PreferenceCategory(title = categoryTitle)
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
         cornerRadius = 18.dp,
@@ -444,7 +453,17 @@ private fun AndroidMediaLogCard(
 }
 
 @Composable
-private fun AndroidMediaCarLifeSettings(status: JsonObject, enabled: Boolean, native: (String, JsonObject) -> Unit) {
+private fun AndroidMediaCarLifeSettings(
+    status: JsonObject,
+    enabled: Boolean,
+    native: (String, JsonObject) -> Unit,
+    width: Int,
+    height: Int,
+    area: MediaCarLifeArea,
+    onAreaChange: (MediaCarLifeArea) -> Unit,
+    onSaveArea: () -> Unit,
+    onResetArea: () -> Unit,
+) {
     val rates = listOf(20, 25, 30) + if (status.text("highRateSupported") == "true") listOf(60) else emptyList()
     AndroidMediaCard { item { CouiOverlayLifetime {
         OverlayDropdownPreference(title = stringResource(Res.string.media_cl_fps),
@@ -465,6 +484,18 @@ private fun AndroidMediaCarLifeSettings(status: JsonObject, enabled: Boolean, na
                     enabled = enabled, onSelectedIndexChange = { native("key-action", mediaJson("binding" to binding, "action" to mediaCarLifeActions[it].first)) })
             }
         } }
+    }
+    if (enabled && width > 0 && height > 0 && status.text("outputRunning") != "true") {
+        PreferenceCategory(title = stringResource(Res.string.media_cl_display))
+        AndroidMediaCard {
+            item { BasicComponent(title = stringResource(Res.string.media_cl_area_size,
+                width - area.left - area.right, height - area.top - area.bottom)) }
+            item { MediaCarLifeMargin(Res.string.media_cl_left, area.left, width - area.right, enabled, onSaveArea) { onAreaChange(area.copy(left = it)) } }
+            item { MediaCarLifeMargin(Res.string.media_cl_right, area.right, width - area.left, enabled, onSaveArea) { onAreaChange(area.copy(right = it)) } }
+            item { MediaCarLifeMargin(Res.string.media_cl_top, area.top, height - area.bottom, enabled, onSaveArea) { onAreaChange(area.copy(top = it)) } }
+            item { MediaCarLifeMargin(Res.string.media_cl_bottom, area.bottom, height - area.top, enabled, onSaveArea) { onAreaChange(area.copy(bottom = it)) } }
+            item { BasicComponent(title = stringResource(Res.string.media_cl_reset), enabled = enabled, onClick = onResetArea) }
+        }
     }
 }
 

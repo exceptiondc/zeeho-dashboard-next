@@ -379,6 +379,14 @@
     <string name="media_cl_protocol_honor">荣耀车联（实验）</string>
     <string name="media_cl_logs_title">运行日志</string>
     <string name="media_cl_logs_empty">暂无运行日志</string>
+    <string name="vehicle_link_start_category">启动 CarPlay / CarLife</string>
+    <string name="vehicle_link_launch_method">启动方式</string>
+    <string name="vehicle_link_try_start">尝试启动</string>
+    <string name="vehicle_link_preview_window">预览窗口</string>
+    <string name="vehicle_link_preview_empty">等待仪表画面</string>
+    <string name="vehicle_link_projection_category">投屏到车机</string>
+    <string name="vehicle_link_dynamic_test">动态图投送测试</string>
+    <string name="vehicle_link_logs_category">日志区</string>
     <string name="media_cl_instrument">仪表</string>
     <string name="media_cl_connect">连接仪表</string>
     <string name="media_cl_disconnect">断开仪表</string>

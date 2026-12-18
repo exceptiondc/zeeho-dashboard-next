@@ -6,10 +6,10 @@
     <string name="carplay_session_category">CarPlay 会话</string>
     <string name="carplay_projection_category">投屏到车机</string>
     <string name="carplay_connect_instrument">连接仪表</string>
-    <string name="carplay_send_to_instrument">发送当前画面</string>
-    <string name="carplay_dynamic_test">动态投屏测试</string>
+    <string name="carplay_send_to_instrument">投送到仪表</string>
+    <string name="carplay_dynamic_test">动态图投送测试</string>
     <string name="carplay_tools_category">车辆工具</string>
-    <string name="carplay_logs_category">会话日志</string>
+    <string name="carplay_logs_category">日志区</string>
     <string name="carplay_state_idle">准备就绪</string>
     <string name="carplay_state_starting">正在启动</string>
     <string name="carplay_state_connected">已连接</string>
@@ -25,9 +25,9 @@
     <string name="carplay_obd">OBD 设置</string>
     <string name="carplay_market">打开车辆应用市场</string>
     <string name="carplay_logs_empty">暂无会话日志。</string>
-    <string name="carplay_launch_mode">启动模式</string>
+    <string name="carplay_launch_mode">启动方式</string>
     <string name="carplay_launch_mode_summary">选择 CarPlay 会话启动方式</string>
     <string name="carplay_launch_mode_auto">自动</string>
     <string name="carplay_launch_mode_manual">手动</string>
-    <string name="carplay_try_start">尝试启动 CarPlay</string>
+    <string name="carplay_try_start">尝试启动</string>
 </resources>

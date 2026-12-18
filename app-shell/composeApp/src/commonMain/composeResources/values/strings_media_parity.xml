@@ -379,6 +379,14 @@
     <string name="media_cl_protocol_honor">Honor Auto (Exp.)</string>
     <string name="media_cl_logs_title">Runtime log</string>
     <string name="media_cl_logs_empty">No runtime logs yet.</string>
+    <string name="vehicle_link_start_category">Start CarPlay / CarLife</string>
+    <string name="vehicle_link_launch_method">Launch method</string>
+    <string name="vehicle_link_try_start">Try to start</string>
+    <string name="vehicle_link_preview_window">Preview window</string>
+    <string name="vehicle_link_preview_empty">Waiting for instrument video</string>
+    <string name="vehicle_link_projection_category">Project to vehicle</string>
+    <string name="vehicle_link_dynamic_test">Animated projection test</string>
+    <string name="vehicle_link_logs_category">Logs</string>
     <string name="media_cl_instrument">Instrument</string>
     <string name="media_cl_connect">Connect instrument</string>
     <string name="media_cl_disconnect">Disconnect instrument</string>

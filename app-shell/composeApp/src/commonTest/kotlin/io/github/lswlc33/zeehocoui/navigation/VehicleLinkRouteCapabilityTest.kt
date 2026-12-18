@@ -11,6 +11,7 @@ class VehicleLinkRouteCapabilityTest {
     @Test
     fun vehicleLinkRouteHasSharedIdentityAndExplicitPlatformMetadata() {
         assertEquals(CouiRoute.VehicleLink, parseCouiRoute("vehicle_link"))
+        assertEquals(CouiRoute.VehicleLinkSettings, parseCouiRoute("vehicle_link/settings"))
         assertTrue(couiRouteMetadata("vehicle_link").isIosOnly.not())
         assertTrue(couiRouteMetadata("vehicle_link").isAndroidOnly.not())
         assertTrue(couiRouteMetadata("carplay").isIosOnly)

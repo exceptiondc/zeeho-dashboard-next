@@ -47,6 +47,7 @@ internal val sharedAndroidDestinations: List<AppRoute> = listOf(
     AppRoute.CarLife,
     AppRoute.CarPlay,
     AppRoute.VehicleLink,
+    AppRoute.VehicleLinkSettings,
     AppRoute.NotificationHistory,
     AppRoute.Background,
     AppRoute.Notifications,
@@ -133,7 +134,14 @@ internal fun SharedAndroidRoutePage(
         root in androidSystemFeatureRoutes -> AndroidSystemFeaturePage(root, state, onBack)
         root in androidSystemRoutes -> AndroidSystemPage(root, state, onBack, onOpen)
         root == "carplay" -> CarPlayEntryPage(state, onBack)
-        root == "vehicle_link" -> VehicleLinkPage(state, onBack)
+        root == "vehicle_link" -> CompositionLocalProvider(LocalMediaRepository provides repository) {
+            val settings = path == "vehicle_link/settings"
+            VehicleLinkPage(
+                state, onBack,
+                settings = settings,
+                onOpenSettings = { onOpen("vehicle_link/settings") },
+            )
+        }
         root in AndroidMediaRoutes -> AndroidMediaPage(path, state, repository, onBack, onOpen)
         root in setOf("controller", "external_devices", "inductive", "inductive3", "gauge", "gauge_settings",
             "vehicle_share", "vehicle_nfc", "ota", "ota_push", "ota_settings", "tire") ->
