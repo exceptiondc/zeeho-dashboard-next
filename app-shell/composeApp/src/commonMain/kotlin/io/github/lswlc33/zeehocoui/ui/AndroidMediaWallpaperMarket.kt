@@ -22,6 +22,8 @@ import io.github.suqi8.coui.kmp.icon.extended.*
 import io.github.suqi8.coui.kmp.preference.*
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.ktor.http.HttpMethod
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
@@ -94,28 +96,61 @@ internal fun LazyListScope.androidMediaWallpaperMarketItems(
 ) {
     item("market-content") { AndroidMediaWallpaperMarketContent(session,state,canvas,onOpen) }
 }
+private object MarketListCache {
+    private data class Entry(val rows: List<JsonObject>, val next: String, val atMs: Long)
+    private var accountId: String = ""
+    private val map = mutableMapOf<Int, Entry>()
+    fun get(id: String, filter: Int): Pair<List<JsonObject>, String>? {
+        if (id.isBlank() || id != accountId) return null
+        val entry = map[filter] ?: return null
+        return if (Clock.System.now().toEpochMilliseconds() - entry.atMs < 5 * 60 * 1000L) entry.rows to entry.next else null
+    }
+    fun put(id: String, filter: Int, rows: List<JsonObject>, next: String) {
+        if (id != accountId) { accountId = id; map.clear() }
+        map[filter] = Entry(rows, next, Clock.System.now().toEpochMilliseconds())
+    }
+}
+
 @Composable
 private fun AndroidMediaWallpaperMarketContent(
     session:AndroidMediaSession,
-    @Suppress("UNUSED_PARAMETER") state:AppState,
+    state:AppState,
     @Suppress("UNUSED_PARAMETER") canvas:AndroidMediaWallpaperCanvas?,
     onOpen:(String)->Unit,
 ) {
-    var rows by remember(session) { mutableStateOf<List<JsonObject>>(emptyList()) }
-    var filter by remember { mutableStateOf(0) };var cursor by remember { mutableStateOf("") };var next by remember { mutableStateOf("") }
-    var marketLoaded by remember(session, filter) { mutableStateOf(false) }
-    suspend fun load(more:Boolean=false) {
+    val accountId = state.account?.id.orEmpty()
+    var filter by remember { mutableStateOf(0) }
+    val initialCached = remember(accountId, filter) { MarketListCache.get(accountId, filter) }
+    var rows by remember(session, filter) { mutableStateOf(initialCached?.first.orEmpty()) }
+    var cursor by remember { mutableStateOf("") }
+    var next by remember(session, filter) { mutableStateOf(initialCached?.second.orEmpty()) }
+    var marketLoaded by remember(session, filter) { mutableStateOf(initialCached != null) }
+    suspend fun load(more:Boolean=false, requestedFilter:Int=filter) {
         try {
             val token=session.marketToken();val cloud=checkNotNull(session.publicCloud)
-            val path=when(filter) { 1->"/wallpapers?sort=hot";2->"/me/favorites";else->"/wallpapers" }
+            val path=when(requestedFilter) { 1->"/wallpapers?sort=hot";2->"/me/favorites";else->"/wallpapers" }
             val value=cloud.json(path+(if(more && cursor.isNotBlank()) (if(path.contains('?')) "&" else "?")+"before="+cursor else ""),marketToken=token).jsonObject
             session.requireCurrent();val loaded=androidMediaRows(value)
-            rows=(if(more) rows+loaded else loaded).distinctBy { mediaId(it) };next=value.text("next").takeIf { it.matches(Regex("[0-9:]{1,64}")) }.orEmpty()
+            val merged=(if(more && filter == requestedFilter) rows+loaded else loaded).distinctBy { mediaId(it) }
+            val nextCursor=value.text("next").takeIf { it.matches(Regex("[0-9:]{1,64}")) }.orEmpty()
+            MarketListCache.put(accountId, requestedFilter, merged, nextCursor)
+            if (filter == requestedFilter) {
+                rows = merged
+                next = nextCursor
+            }
         } finally {
-            marketLoaded = true
+            if (filter == requestedFilter) marketLoaded = true
         }
     }
-    LaunchedEffect(session,filter) { rows = emptyList(); marketLoaded = false; while(session.busy) delay(50);session.launch { load() } }
+    LaunchedEffect(session,filter) {
+        val currentFilter = filter
+        val cached = MarketListCache.get(accountId, currentFilter)
+        if (cached != null) {
+            rows = cached.first; next = cached.second; marketLoaded = true
+        } else {
+            rows = emptyList(); marketLoaded = false; while(session.busy) delay(50); session.launch { load(requestedFilter = currentFilter) }
+        }
+    }
     Column(Modifier.fillMaxWidth()) {
         SegmentButton(items=listOf(stringResource(Res.string.media_host_all),stringResource(Res.string.media_cw_tab_market),stringResource(Res.string.media_host_favorite)),selectedIndex=filter,onSelectedIndexChange={ filter=it;cursor="" },modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp))
         if(rows.isEmpty() && (!marketLoaded || session.busy)) LoadingPlaceholder(height = 160.dp)
@@ -150,11 +185,23 @@ internal fun AndroidMediaWallpaperMarketDetailPage(wallpaperId:String,state:AppS
     LaunchedEffect(session,wallpaperId) {
         session.launch {
             try {
-                if(state.vehicle!=null) read("vehicle_home")
-                val cloud=checkNotNull(publicCloud);val token=marketToken()
-                detail=marketRoot(cloud.json("/wallpapers/"+wallpaperId,marketToken=token))
-                comments=androidMediaRows(cloud.json("/wallpapers/"+wallpaperId+"/comments",marketToken=token))
+                val cloud=checkNotNull(publicCloud)
+                coroutineScope {
+                    val homeJob = if(state.vehicle!=null && androidMediaVehicleHome(state).text("vehicleType").isBlank()) async { read("vehicle_home") } else null
+                    val token = marketToken()
+                    val detailJob = async { marketRoot(cloud.json("/wallpapers/"+wallpaperId,marketToken=token)) }
+                    detail = detailJob.await()
+                    homeJob?.await()
+                }
             } finally { loaded=true }
+        }
+    }
+    LaunchedEffect(session,wallpaperId,detail) {
+        if (detail == null) return@LaunchedEffect
+        runCatching {
+            val cloud = session.publicCloud ?: return@runCatching
+            val token = session.marketToken()
+            comments = androidMediaRows(cloud.json("/wallpapers/"+wallpaperId+"/comments", marketToken=token))
         }
     }
     val row=detail

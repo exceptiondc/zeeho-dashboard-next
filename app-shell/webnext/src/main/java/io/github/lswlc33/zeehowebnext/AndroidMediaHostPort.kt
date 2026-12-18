@@ -107,12 +107,20 @@ fun rememberAndroidMediaHostPort(repository: AppRepository): MediaHostPort {
     return host
 }
 
+private val sharedMediaConnectionPool: okhttp3.ConnectionPool by lazy {
+    okhttp3.ConnectionPool()
+}
+
 private class AndroidMediaHostPort(private val context: Context, private val repository: AppRepository,
     private val scope: CoroutineScope) : MediaHostPort {
     override val capabilities = MediaCapability.entries.toSet()
     private val mutable = MutableStateFlow(MediaHostSnapshot())
     override val snapshot: StateFlow<MediaHostSnapshot> = mutable.asStateFlow()
-    override fun createResourceClient() = HttpClient(OkHttp) { followRedirects = false; expectSuccess = false }
+    override fun createResourceClient() = HttpClient(OkHttp) {
+        engine { config { connectionPool(sharedMediaConnectionPool) } }
+        followRedirects = false
+        expectSuccess = false
+    }
     var selectDocument: suspend (Array<String>) -> Uri? = { null }
     var requestPermissions: suspend (Array<String>) -> Boolean = { false }
     var requestActivity: suspend (Intent) -> Pair<Int,Intent?> = { Activity.RESULT_CANCELED to null }

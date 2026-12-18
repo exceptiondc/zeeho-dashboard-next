@@ -24,9 +24,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.*
+import kotlin.time.Clock
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
+
+private object MarketTokenCache {
+    private var accountId: String = ""
+    private var token: String = ""
+    private var atMs: Long = 0L
+    fun get(id: String): String {
+        val now = Clock.System.now().toEpochMilliseconds()
+        return if (id.isNotBlank() && id == accountId && token.isNotBlank() && now - atMs < 25 * 60 * 1000L) token else ""
+    }
+    fun put(id: String, value: String) {
+        accountId = id; token = value; atMs = Clock.System.now().toEpochMilliseconds()
+    }
+    fun clear() { token = ""; atMs = 0L }
+}
 
 internal val LocalMediaRepository = staticCompositionLocalOf<AppRepository?> { null }
 
@@ -78,12 +93,25 @@ internal class AndroidMediaSession(
         feedbackEvents.trySend(resource)
     }
     private var marketSession = ""
-    suspend fun marketToken(): String {
-        requireCurrent(); if (marketSession.isNotBlank()) return marketSession
-        val token = checkNotNull(repository?.state?.value?.account).token
-        val value = checkNotNull(publicCloud).json("/session", HttpMethod.Post, bearer = token) as? JsonObject ?: error("MARKET_SESSION")
+    suspend fun marketToken(forceRefresh: Boolean = false): String {
+        requireCurrent()
+        val account = checkNotNull(repository?.state?.value?.account)
+        if (!forceRefresh) {
+            if (marketSession.isNotBlank()) return marketSession
+            val cached = MarketTokenCache.get(account.id)
+            if (cached.isNotBlank()) {
+                marketSession = cached
+                return cached
+            }
+        } else {
+            marketSession = ""
+            MarketTokenCache.clear()
+        }
+        val value = checkNotNull(publicCloud).json("/session", HttpMethod.Post, bearer = account.token) as? JsonObject ?: error("MARKET_SESSION")
         requireCurrent(); val result = value.text("token"); require(result.length in 20..1024 && result.all { it.code in 33..126 })
-        marketSession = result; return result
+        marketSession = result
+        MarketTokenCache.put(account.id, result)
+        return result
     }
     fun current(): Boolean = open && (identity == null || repository?.featureIdentityCurrent(identity) == true)
     fun requireCurrent() { if (!current()) throw CancellationException("media_identity_changed") }
@@ -279,7 +307,9 @@ internal class AndroidMediaPublicCloud(private val client: HttpClient, private v
             if (marketToken.isNotBlank()) header("X-Market-Token", marketToken)
             if (bearer.isNotBlank()) { require(url == MARKET + "/session"); header(HttpHeaders.Authorization, "Bearer " + bearer) }
         }.execute { response ->
-            guard(); require(response.status.value in 200..299)
+            guard()
+            if (response.status.value == 401 && url.startsWith(MARKET)) MarketTokenCache.clear()
+            require(response.status.value in 200..299)
             val contentLength = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
             require(contentLength?.let { it <= limit } != false)
             val expectedTotal = contentLength?.takeIf { it > 0L } ?: fallbackTotal?.takeIf { it > 0L }
