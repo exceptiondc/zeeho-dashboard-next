@@ -5,10 +5,10 @@ package io.github.lswlc33.zeehocoui.platform
 import platform.UIKit.UIView
 
 /** Host-side seam for the system ReplayKit picker and its Broadcast Upload extension. */
-public interface IosScreenCastDelegate {
-    public val pickerView: UIView
-    public val targetAvailable: Boolean
-    public fun start(): Boolean
-    public fun stop(): Boolean
-    public fun status(): Int
+public open class IosScreenCastDelegate {
+    public open val pickerView: UIView get() = UIView()
+    public open val targetAvailable: Boolean get() = false
+    public open fun start(): Boolean = false
+    public open fun stop(): Boolean = false
+    public open fun status(): Int = 0
 }

@@ -1,4 +1,5 @@
 import Foundation
+import ZeehoSystemShared
 import ReplayKit
 import UIKit
 
@@ -129,13 +130,13 @@ public extension Notification.Name {
 }
 
 /// Swift adapter exposed to Kotlin/Compose; the ReplayKit picker remains system-owned.
-final class NativeScreenCastDelegate: NSObject, IosScreenCastDelegate {
+final class NativeScreenCastDelegate: IosScreenCastDelegate {
     static let shared = NativeScreenCastDelegate()
     private let bridge = ScreenCastBridge.shared
 
-    var pickerView: UIView { bridge.makePickerView() }
-    var targetAvailable: Bool { bridge.targetAvailable }
-    func start() -> Bool { bridge.start() }
-    func stop() -> Bool { bridge.stop() }
-    func status() -> Int32 { Int32(bridge.status().rawValue) }
+    override var pickerView: UIView { bridge.makePickerView() }
+    override var targetAvailable: Bool { bridge.targetAvailable }
+    override func start() -> Bool { bridge.start() }
+    override func stop() -> Bool { bridge.stop() }
+    override func status() -> Int32 { Int32(bridge.status().rawValue) }
 }
