@@ -186,6 +186,7 @@ assert.match(screenCastBridge,/RPSystemBroadcastPickerView/);
 assert.match(screenCastBridge,/AppGroup\.resolve\(\)/);
 assert.match(screenCastBridge,/final class NativeScreenCastDelegate[\s\S]*IosScreenCastDelegate/);
 assert.doesNotMatch(screenCastBridge,/send.*tap|perform.*click/i);
+assert.match(screenCastBridge,/^import ZeehoCoui$/m,"Swift 适配器必须导入 Kotlin 框架");
 const iosMediaHost = read(source+'iosMain/kotlin/io/github/lswlc33/zeehocoui/platform/IosMediaHostPort.kt');
 assert.match(iosMediaHost,/MediaCapability\.ScreenCast/);
 assert.match(iosMediaHost,/override fun ScreenCastPicker/);
