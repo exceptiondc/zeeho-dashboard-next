@@ -16,6 +16,7 @@ public interface IosCarPlayDelegate {
     public val previewView: UIView
     public var onState: ((String, String) -> Unit)?
     public var onLog: ((String) -> Unit)?
+    public var onPreviewState: ((Boolean) -> Unit)?
     public fun start(options: Map<String, String>): Boolean
     public fun stop(): Boolean
     public fun action(action: String): Boolean
@@ -35,24 +36,29 @@ public class IosNativeCarPlayBridge(private val delegate: IosCarPlayDelegate) : 
         delegate.onLog = { line ->
             mutable.value = mutable.value.copy(logs = (mutable.value.logs + line).takeLast(50))
         }
+        delegate.onPreviewState = { ready -> mutable.value = mutable.value.copy(previewReady = ready) }
     }
 
     private val projectionDefaults = NSUserDefaults(suiteName = "coui_ui")
+    private var passwordRevision = 0
+    private val mutableProjectionSettings = MutableStateFlow(projectionSettings())
+    override val projectionSettingsState: StateFlow<Map<String, String>> = mutableProjectionSettings.asStateFlow()
     override fun projectionSettings(): Map<String, String> = buildMap {
-        listOf("fps", "quality", "model", "ssid", "channel").forEach { key ->
+        listOf("fps", "quality", "model", "wifiMode", "customSsid", "customChannel", "ssid", "channel").forEach { key ->
             projectionDefaults.stringForKey("carplay_" + key)?.let { put(key, it) }
         }
     }
     override fun saveProjectionSettings(options: Map<String, String>) {
-        options.filterKeys { it == "fps" || it == "quality" || it == "model" || it == "ssid" || it == "channel" }.forEach { (key, value) ->
+        options.filterKeys { it in setOf("fps", "quality", "model", "wifiMode", "customSsid", "customChannel", "ssid", "channel") }.forEach { (key, value) ->
             projectionDefaults.setObject(value, forKey = "carplay_" + key)
         }
+        mutableProjectionSettings.value = projectionSettings() + ("passwordRevision" to passwordRevision.toString())
     }
     override fun start(options: Map<String, String>): Boolean = delegate.start(options)
     override fun stop(): Boolean = delegate.stop()
     override fun action(action: String): Boolean = delegate.action(action)
     override fun wifiPassword(ssid: String): String = delegate.wifiPassword(ssid)
-    override fun saveWifiPassword(ssid: String, password: String): Boolean = delegate.saveWifiPassword(ssid, password)
+    override fun saveWifiPassword(ssid: String, password: String): Boolean = delegate.saveWifiPassword(ssid, password).also { if (it) { passwordRevision++; mutableProjectionSettings.value = projectionSettings() + ("passwordRevision" to passwordRevision.toString()) } }
 
     @Composable
     override fun Preview(modifier: Modifier) {
