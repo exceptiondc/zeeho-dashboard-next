@@ -86,9 +86,11 @@ internal class AndroidSystemSession(
                 if (current()) {
                     after(result)
                     if (action == "logs.clear") readArgs = JsonObject(emptyMap())
-                    load()
-                    val partial = (result["failed"] as? JsonArray)?.isNotEmpty() == true
-                    snackbar.showSnackbar(getString(if (partial) Res.string.sys_partial_clear else Res.string.sys_done))
+                    if (!action.startsWith("settings.")) {
+                        load()
+                        val partial = (result["failed"] as? JsonArray)?.isNotEmpty() == true
+                        snackbar.showSnackbar(getString(if (partial) Res.string.sys_partial_clear else Res.string.sys_done))
+                    }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { if (current()) snackbar.showSnackbar(getString(Res.string.sys_failed)) }

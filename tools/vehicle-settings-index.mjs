@@ -16,7 +16,7 @@ const resourceDir = path.join(root, 'app-shell/webnext/src/main/res');
 
 // These are implementation destinations, not a parallel inventory of settings or commands.
 const navigationFiles = {
-  inductive: ['CouiInductiveUnlockPage.kt'],
+  inductive: ['shared:ui/AndroidDeviceConnectionPages.kt'],
   inductive3: ['shared:ui/AndroidDeviceConnectionPages.kt'],
   themes: ['shared:ui/AndroidMediaThemeShop.kt', 'shared:ui/ThemeShopModel.kt'],
   custom_drive_mode: ['shared:ui/CustomDriveModePage.kt'],
@@ -25,12 +25,12 @@ const navigationFiles = {
   carlife: ['CouiCarLifeActivity.kt'],
   vehicle_link: ['shared:ui/VehicleLinkPage.kt', 'shared:ui/VehicleLinkShell.kt'],
   wallpapers: ['CouiWallpaperPage.kt'],
-  ota: ['CouiFirmwareCheckPage.kt'],
+  ota: ['shared:ui/AndroidDevicePage.kt', 'shared:ui/AndroidDeviceOtaPages.kt'],
   audio: ['CouiMediaPages.kt'],
   external_devices: ['CouiExternalDevicesPage.kt'],
-  widgets: ['CouiWidgetSettingsPage.kt'],
-  vehicle_nfc: ['CouiNfcPage.kt'],
-  vehicle_share: ['CouiVehicleSharePage.kt'],
+  widgets: ['shared:ui/AndroidSystemPage.kt', 'shared:ui/AndroidSystemWidgetPage.kt'],
+  vehicle_nfc: ['shared:ui/AndroidDeviceConnectionPages.kt'],
+  vehicle_share: ['shared:ui/AndroidDeviceConnectionPages.kt'],
 };
 
 // Human-readable rule legend only. Permission decisions remain in the production Resolver/Guard.

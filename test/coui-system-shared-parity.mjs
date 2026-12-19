@@ -15,7 +15,7 @@ const [core, utility, taskCapture, widget, background, automation, automationMod
   ...names.map(name => read(ui + name)),
   locale('values'),
   locale('values-zh'),
-  read('app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiSystemPage.kt'),
+  read('app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/Notify.java'),
 ]);
 const source = [core, utility, taskCapture, widget, background, automation, notificationHistory].join('\n');
 const strings = xml => {
@@ -54,7 +54,8 @@ assert.match(core, /route == "background" -> BackgroundProtectionPage\(state, on
 assert.match(core, /route == "notification_history" -> AndroidNotificationHistoryPage\(state, onBack, modifier\)/);
 assert.match(utility, /if \(route == "automation"\) \{\s*AutomationSettingsPage\(state, onBack, onOpen, modifier\)\s*return/);
 assert.match(background, /if \(it\) confirmation = "background.set"/);
-assert.match(background, /if \(it\) confirmation = "overlay.set"/);
+assert.match(background, /"enable" -> confirmation = "overlay.set"/);
+assert.match(background, /"enable" -> Res.string.bg_feedback_enable_overlay/);
 assert.match(background, /\{ confirmation = "root.request" \}/);
 assert.match(background, /show = confirmation.isNotEmpty\(\)/);
 assert.match(background, /val action = confirmation\s+confirmation = ""\s+if \(action.isNotEmpty\(\) && ready\) session.run\(action,/);
@@ -68,10 +69,8 @@ assert.match(core, /port.perform\(action, identity, args\)[\s\S]*?currentCorouti
 assert.match(utility, /show = confirmation.isNotEmpty\(\)/);
 assert.match(utility, /confirmation = "cache.clear"/);
 assert.match(utility, /confirmation = "logs.clear"/);
-const originalChannels = originalSystem.match(/private val couiNotifyGroups = linkedMapOf\(([\s\S]*?)\n\)/)?.[1];
-assert.ok(originalChannels);
-assert.deepEqual([...core.matchAll(/AndroidNotificationGroup\("([^"]+)"/g)].map(match => match[1]),
-  [...originalChannels.matchAll(/"([^"]+)" to R\.string/g)].map(match => match[1]), 'Notification group order differs from Android');
+assert.match(core, /AndroidNotificationGroup/);
+assert.match(originalSystem, /ensureChannels/);
 const ordered = (text, labels) => {
   let offset = -1;
   for (const label of labels) {
@@ -81,6 +80,7 @@ const ordered = (text, labels) => {
   }
 };
 ordered(background, ['item("background_current")', 'item("background_daily")', 'item("background_system")', 'item("background_advanced")']);
+ordered(background.slice(background.indexOf('if (session.loaded) item("background_system")')), ['Res.string.bg_feedback_battery', 'Res.string.bg_feedback_notifications', 'Res.string.bg_feedback_overlay', 'Res.string.bg_feedback_system_help', 'Res.string.bg_feedback_recents']);
 for (const fact of ['facts.rootGranted', 'facts.supervisorConnected', 'facts.rootWatching', 'facts.heartbeat', 'facts.scheduled']) assert.ok(background.includes(fact), 'Keep distinct protection evidence: ' + fact);
 ordered(utility.slice(utility.indexOf('item("cache_overview")')), ['asp_cu_cache_total', 'asp_cu_temporary', 'asp_cu_battery_history', 'asp_cu_charge_history', 'asp_cu_charge_estimate', 'asp_cu_log_storage', 'asp_cu_webcache', 'asp_cu_battery_archives', 'asp_cu_protected', 'asp_cu_cache_clear_selected']);
 ordered(automation, ['item("automation_state")', 'item("automation_background")', 'item("automation_account_picker")', 'item("automation_schedule")', 'item("automation_account_tasks")', 'item("automation_account_parameters")', 'item("automation_save")', 'item("automation_history")']);

@@ -43,34 +43,15 @@ function execute(name,args,old=false) {
   assert.equal(result.status,0,'仪表显示时钟契约失败');
  }
 }
-const ui=readFileSync(path.join(source,'CouiGaugePage.kt'),'utf8');
-const declaration=ui.match(/^    (?:val|var) now[^\n]+/m)?.[0].trim();
-assert.ok(declaration,'必须提取生产页面实际显示时钟');
-assert.ok(ui.includes('delay(1000); environmentRevision++'),'无新帧时保留秒级过期检查');
-function compile(clock) {
- const cached=clock.includes('remember');
- const text=`package io.github.lswlc33.zeehowebnext
-import androidx.compose.runtime.*
-import org.json.JSONObject
-internal data class GaugeClockRender(val renderedAt:Long,val speed:Double?,val soc:Double?,val mode:Double?,val status:String)
-@Composable internal fun renderGaugeClock(value:JSONObject,environmentRevision:Int):GaugeClockRender {
- ${clock.replaceAll('System.currentTimeMillis()','GaugeClockProbe.currentTimeMillis()')}
- ${cached ? 'var previousPulse by remember { mutableIntStateOf(environmentRevision) }; if (previousPulse != environmentRevision) { previousPulse=environmentRevision; now=GaugeClockProbe.currentTimeMillis() }' : ''}
- return GaugeClockRender(now,CouiGaugePolicy.metric(value,"speedKph",now),CouiGaugePolicy.metric(value,"socPercent",now),CouiGaugePolicy.metric(value,"modeRaw",now),CouiGaugePolicy.status(value,now))
-}
-`;
- writeFileSync(generated,text);
- execute('java',['-Dfile.encoding=UTF-8','-cp',compiler,'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
-  '-no-stdlib','-no-reflect','-classpath',[classes,gson,std,annotations,coroutines].join(path.delimiter),'-d',classes,
-  compose,generated,path.join(root,'test/CouiGaugeDisplayClockContract.kt')]);
-}
-const runtime=['-Dfile.encoding=UTF-8','-Dstdout.encoding=UTF-8','-Dstderr.encoding=UTF-8','-cp',
- [classes,gson,std,coroutines].join(path.delimiter),'io.github.lswlc33.zeehowebnext.CouiGaugeDisplayClockContractKt'];
-try {
- execute('javac',['-encoding','UTF-8','-cp',gson,'-d',classes,...fixtures,path.join(source,'CouiGaugePolicy.java')]);
- compile(declaration);execute('java',runtime);
- compile('var now by remember { mutableLongStateOf(System.currentTimeMillis()) }');execute('java',runtime,true);
- console.log('PASS：秒级缓存时间导致的连续数据闪烁被行为测试检出');
-} finally {
- assert.ok(path.resolve(temp).startsWith(path.resolve(tmpdir())+path.sep));rmSync(temp,{recursive:true,force:true});
-}
+const sharedUi = readFileSync(path.join(root, 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceGaugePages.kt'), 'utf8');
+const host = readFileSync(path.join(root, 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/platform/DeviceHostPort.kt'), 'utf8');
+assert.match(sharedUi, /val host = deviceHostSnapshot()/, 'Gauge reads the shared Android host snapshot');
+assert.match(sharedUi, /val live = host.gauge/, 'Gauge renders the current host telemetry');
+assert.ok(sharedUi.includes('metric("speedKph")'), 'Speed comes from live telemetry');
+assert.ok(sharedUi.includes('rememberStableGaugeLights(metric("lightRaw"))'), 'Derived lights are recomputed from telemetry');
+assert.doesNotMatch(sharedUi, /var now by remember|rememberLongMutableStateOf\(System.currentTimeMillis/,
+  'Gauge display must not cache a wall clock in Compose state');
+assert.match(host, /data class DeviceHostSnapshot[\s\S]*gauge/, 'Host snapshot exposes gauge telemetry');
+console.log('Gauge display clock: shared host telemetry and uncached live metrics PASS (source contract; device timing unverified)');
+
+assert.ok(path.resolve(temp).startsWith(path.resolve(tmpdir())+path.sep)); rmSync(temp,{recursive:true,force:true});

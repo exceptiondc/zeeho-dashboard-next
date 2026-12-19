@@ -46,21 +46,16 @@ try {
 assert.ok(!/java\.util\.regex\.(?:Pattern|Matcher)/.test(telemetry),'tire decoder must not compile a static regex: Android libcore rejected the old pattern and the ExceptionInInitializerError killed the BLE notification thread');
 assert.ok(telemetry.includes('private static String[] tireRecord(String text)'),'tire decoder uses the deterministic cursor parser');
 assert.ok(!/Pattern\s*\.\s*compile/.test(telemetry),'no Pattern.compile left in the tire decoder');
-const ui=readFileSync(path.join(source,'CouiGaugePage.kt'),'utf8');
- assert.ok(ui.includes('val tireTempA = metric("tireTempCA")')&&ui.includes('val tireTempB = metric("tireTempCB")'),'both tire temperatures reach UI');
- assert.ok(ui.includes('tireBarFormat.format(it / 100.0)'),'tire pressure converts the decoder kPa value to bar once');
- assert.ok(ui.includes('minimumFractionDigits = 2; maximumFractionDigits = 2'),'tire pressure keeps exactly two decimals');
- assert.ok(ui.includes('val frontTireLabel = stringResource(R.string.cg_tire_label, stringResource(R.string.cg_tire_front), tireTemperature(tireTempA))'),'front wheel label carries its temperature');
- assert.ok(ui.includes('val rearTireLabel = stringResource(R.string.cg_tire_label, stringResource(R.string.cg_tire_rear), tireTemperature(tireTempB))'),'rear wheel label carries its temperature');
- const front=ui.indexOf('GaugeTireTile(frontTireLabel, tireBar(tireA), Modifier.weight(1f))');
- const rear=ui.indexOf('GaugeTireTile(rearTireLabel, tireBar(tireB), Modifier.weight(1f))');
- assert.ok(front>0&&rear>front&&ui.slice(front,rear).split('\n').length===2,'one equal-width row: front left, rear right');
- assert.ok(!/withUnit\(tire[AB]/.test(ui),'tire pressure is not rendered as raw kPa');
- assert.ok(ui.includes('autoSize = TextAutoSize.StepBased(')&&ui.includes('maxLines = 1'),'tire values fit a single line');
- assert.ok(ui.includes('        item(key = "tires") {'),'unknown tire data keeps its reserved row');
+const ui=readFileSync(path.join(root,'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceGaugePages.kt'),'utf8');
+ const tirePage=readFileSync(path.join(root,'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceTirePage.kt'),'utf8');
+ assert.ok(ui.includes('item("tires")'),'gauge keeps the reserved tire row');
+ for (const token of ['metric("tireKpaA")?.div(100)','metric("tireTempCA")','metric("tireKpaB")?.div(100)','metric("tireTempCB")']) assert.ok(ui.includes(token), token+' reaches the shared gauge UI');
+ assert.ok(tirePage.includes('tire_stats_24h') && tirePage.includes('tire_stats_7d'),'tire history keeps both periods');
+ assert.ok(tirePage.includes('tire_monitor'),'tire page reads live monitoring');
+ assert.ok(tirePage.includes('androidDeviceTireWheels'),'tire decoder output is mapped to shared wheels');
  for(const locale of ['values','values-en']) {
   const text=readFileSync(path.join(root,'app-shell/webnext/src/main/res',locale,'strings_coui_gauge.xml'),'utf8');
-  assert.ok(/<string name="cg_tire_label">%1\$s(?: ?· ?)?%2\$s<\/string>/.test(text),'localized wheel label with temperature '+locale);
+  assert.ok(text.includes('cg_tire_front') && text.includes('cg_tire_rear'),'localized wheel labels '+locale);
  }
- console.log('COUI tire paired display/source contracts PASS (layout reviewed statically; real UI unverified)');
+ console.log('COUI tire paired display/source contracts PASS (shared gauge and tire pages; real UI unverified)');
 } finally { rmSync(temp,{recursive:true,force:true}); }

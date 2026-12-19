@@ -2,9 +2,10 @@
     <string name="bg_feedback_title">Background protection</string>
     <string name="bg_feedback_current">Current background sync</string>
     <string name="bg_feedback_daily">Daily sync</string>
-    <string name="bg_feedback_system">System items to review</string>
+    <string name="bg_feedback_system">Background keep-alive checks</string>
     <string name="bg_feedback_root">Advanced ROOT protection</string>
     <string name="bg_feedback_unknown">Not verified</string>
+    <string name="bg_feedback_not_verified">Not verified (check manually)</string>
     <string name="bg_feedback_loading">Reading current status…</string>
     <string name="bg_feedback_enabled">Enabled</string>
     <string name="bg_feedback_disabled">Disabled</string>
@@ -19,7 +20,7 @@
     <string name="bg_feedback_off_running">Sync is disabled; service is still running</string>
     <string name="bg_feedback_off_running_detail">The disabled setting has been read back; the service has not stopped yet.</string>
     <string name="bg_feedback_on_running">Sync is enabled; service is running</string>
-    <string name="bg_feedback_service_foreground">The service reports that it is running in the foreground.</string>
+    <string name="bg_feedback_service_foreground">The sync service is running as an Android foreground service.</string>
     <string name="bg_feedback_service_background">The service is running without foreground status.</string>
     <string name="bg_feedback_service_unknown">The service foreground status has not been verified.</string>
     <string name="bg_feedback_on_stopped">Sync is enabled; service is not running</string>
@@ -66,7 +67,7 @@
     <string name="bg_feedback_open_notifications">Review notification settings</string>
     <string name="bg_feedback_overlay">Optional floating-window aid</string>
     <string name="bg_feedback_overlay_purpose">Uses an invisible, non-interactive window to reduce process eviction.</string>
-    <string name="bg_feedback_overlay_off">Not enabled</string>
+    <string name="bg_feedback_overlay_off">Not enabled (optional)</string>
     <string name="bg_feedback_overlay_wait_permission">Enabled; waiting for permission</string>
     <string name="bg_feedback_overlay_attached">Enabled; window attached</string>
     <string name="bg_feedback_overlay_detached">Enabled; window not attached</string>
@@ -75,7 +76,8 @@
     <string name="bg_feedback_overlay_failed">Enabled; window could not attach</string>
     <string name="bg_feedback_overlay_permission">Floating-window permission</string>
     <string name="bg_feedback_overlay_permission_purpose">Allows the floating-window aid you selected to attach its window.</string>
-    <string name="bg_feedback_open_overlay">Review floating-window settings</string>
+    <string name="bg_feedback_open_overlay">Open floating-window settings</string>
+    <string name="bg_feedback_enable_overlay">Enable floating-window aid</string>
     <string name="bg_feedback_overlay_retry">Retry floating-window aid</string>
     <string name="bg_feedback_overlay_retry_purpose">Rechecks the selected window without starting sync or requesting ROOT.</string>
     <string name="bg_feedback_system_help">Manufacturer background limits</string>

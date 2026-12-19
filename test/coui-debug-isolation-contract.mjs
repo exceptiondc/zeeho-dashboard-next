@@ -5,12 +5,12 @@ import { ROOT, command, zipEntries } from '../tools/release-inspect.mjs';
 
 const app = 'io.github.lswlc33.zeehocoui';
 const impl = 'io.github.lswlc33.zeehowebnext';
-const uiClasses = ['CouiUiProbeActivity', 'CouiDemo'];
+const uiClasses = [];
 const legacyClasses = ['NotifyProbeActivity', 'WidgetLayoutCheckActivity'];
-const runner = 'CouiUiPolishInstrumentation';
-const demoAsset = 'assets/coui_demo.json';
+const runner = '';
+const demoAsset = '';
 const zipAsset = 'assets/zeeho_dashboard_alive.zip';
-const classes = [...uiClasses, ...legacyClasses, runner];
+const classes = legacyClasses;
 const main = 'app-shell/webnext/src/main';
 const text = path => readFileSync(join(ROOT, path), 'utf8');
 
@@ -59,26 +59,18 @@ function checkSources() {
   assert.equal((shortcuts.match(/android:targetPackage="@string\/app_package_name"/g) || []).length, 4);
   assert.doesNotMatch(shortcuts, /android:targetPackage="io\.github\.lswlc33\.zeehocoui"/);
   const source = `${main}/java/${impl.replaceAll('.', '/')}`;
-  for (const file of ['CouiRepository.kt', 'CouiDashboard.kt', 'CouiHomePage.kt']) {
-    assert.doesNotMatch(text(`${source}/${file}`), /CouiDemo\b|\bdemoMode\b|onDemoChange/);
-  }
+  assert.doesNotMatch(text(`${source}/CouiMainActivity.kt`), /CouiDashboard\(/);
+  assert.doesNotMatch(text(`${source}/CouiRepository.kt`), /CouiDemo\b|\bdemoMode\b|onDemoChange/);
   const repository = text(`${source}/CouiRepository.kt`);
   assert.match(repository, /if \(!storageBroken && mutableState\.value\.accounts\.isNotEmpty\(\)\) refresh\(\)/);
-  const ui = text('test/coui-ui-polish.init.gradle');
-  assert.match(ui, /applicationIdSuffix = '\.uiprobe'/);
-  assert.match(ui, /sourceSets\.debug\.assets\.setSrcDirs/);
-  assert.match(ui, /sourceSets\.androidTest\.kotlin\.setSrcDirs/);
-  assert.match(ui, /applicationId\.get\(\) != 'io\.github\.lswlc33\.zeehocoui\.uiprobe'/);
   const legacy = text('test/coui-legacy-probe.init.gradle');
   assert.match(legacy, /applicationIdSuffix = '\.legacyprobe'/);
   assert.match(legacy, /applicationId\.get\(\) != 'io\.github\.lswlc33\.zeehocoui\.legacyprobe'/);
   const generatedAssets = 'build/coui-legacy-probe-assets';
   assert.ok(legacy.includes(generatedAssets));
   assert.ok(text('tools/build-keepalive.mjs').includes(`app-shell/${generatedAssets}/${zipAsset.split('/')[1]}`));
-  assert.deepEqual(files('test/coui-ui-polish/debug/assets'), [`test/coui-ui-polish/debug/${demoAsset}`]);
-  assert.doesNotMatch(text('test/coui-ui-polish/debug/AndroidManifest.xml'), /usesCleartextTraffic|NotifyProbeActivity|WidgetLayoutCheckActivity/);
   assert.doesNotMatch(text('test/coui-legacy-probe/debug/AndroidManifest.xml'), /usesCleartextTraffic|CouiUiProbeActivity/);
-  assert.equal(files('app-shell/webnext/src/androidTest').some(p => p.endsWith(`/${runner}.kt`)), false);
+  assert.equal(files('app-shell/webnext/src/androidTest').some(p => p.endsWith('/CouiUiPolishInstrumentation.kt')), false);
   console.log('PASS: KMP .test identity and label, unconditional source isolation, provider/shortcut routing, first-run guard and explicit fixture metadata');
 }
 
@@ -87,8 +79,6 @@ const modes = {
   profile: { suffix: '.test', debug: false, label: '几何面板 KMP Profile' },
   ship: { suffix: '' },
   release: { suffix: '' },
-  ui: { suffix: '.uiprobe', debug: true, expected: uiClasses, assets: [demoAsset], activities: uiClasses.slice(0, 1) },
-  'ui-test': { suffix: '.uiprobe.test', expected: [runner], runner: true },
   legacy: { suffix: '.legacyprobe', debug: true, expected: legacyClasses, assets: [zipAsset], activities: legacyClasses },
 };
 

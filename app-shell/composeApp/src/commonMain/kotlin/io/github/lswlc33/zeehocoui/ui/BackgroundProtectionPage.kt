@@ -2,21 +2,15 @@ package io.github.lswlc33.zeehocoui.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.data.AppState
 import io.github.lswlc33.zeehocoui.platform.LocalSystemHostPort
 import io.github.lswlc33.zeehocoui.platform.SystemHostIdentity
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
-import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.Info
-import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.preference.*
@@ -43,6 +37,7 @@ internal fun BackgroundProtectionPage(
     val session = remember(port, identity, scope, feedback.snackbar) {
         AndroidSystemSession(port, identity, "background", scope, feedback.snackbar)
     }
+
     val focused = LocalWindowInfo.current.isWindowFocused
     var readFailed by remember(session) { mutableStateOf(false) }
     var reading by remember(session) { mutableStateOf(false) }
@@ -50,13 +45,11 @@ internal fun BackgroundProtectionPage(
     // unconditional poll. Losing focus or leaving this page cancels this read-only loop.
     LaunchedEffect(session, focused) {
         if (!focused) return@LaunchedEffect
-        if (!session.loaded) {
-            reading = true
-            try { session.load(); readFailed = false }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { readFailed = true }
-            finally { reading = false }
-        }
+        reading = true
+        try { session.load(); readFailed = false }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { readFailed = true }
+        finally { reading = false }
         while (isActive) {
             delay(3_000)
             if (!session.busy && !reading) {
@@ -72,6 +65,7 @@ internal fun BackgroundProtectionPage(
     var recentsHelp by remember(session) { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
     val ready = session.loaded && !session.busy && !readFailed
+    val canOpen = session.loaded && !session.busy
     val checkStatus: () -> Unit = {
         if (!session.busy && !reading && focused) scope.launch {
             reading = true
@@ -154,18 +148,18 @@ internal fun BackgroundProtectionPage(
                     }
                 }
                 if (session.loaded && facts.needsAccount) item {
-                    BackgroundActionRow(
+                    BackgroundCheckRow(
                         Res.string.bg_feedback_accounts,
                         if ((facts.authenticationRequired ?: 0) > 0) stringResource(Res.string.bg_feedback_auth_required, facts.authenticationRequired!!.toInt())
                         else stringResource(Res.string.bg_feedback_needs_account),
-                        Res.string.bg_feedback_accounts_purpose, Res.string.bg_feedback_open_accounts, ready,
+                        Res.string.bg_feedback_accounts_purpose, Res.string.bg_feedback_open_accounts, canOpen,
                     ) { onOpen("account_management") }
                 }
                 if (session.loaded && (facts.retrying ?: 0) > 0) item {
-                    BackgroundActionRow(
+                    BackgroundCheckRow(
                         Res.string.bg_feedback_retry,
                         stringResource(Res.string.bg_feedback_retry_count, facts.retrying!!.toInt()),
-                        Res.string.bg_feedback_retry_purpose, Res.string.bg_feedback_check, ready,
+                        Res.string.bg_feedback_retry_purpose, Res.string.bg_feedback_check, canOpen,
                         checkStatus,
                     )
                 }
@@ -206,58 +200,76 @@ internal fun BackgroundProtectionPage(
                 }
             }
         }
-        if (session.loaded && facts.showSystemItems) item("background_system") {
+        if (session.loaded) item("background_system") {
             PreferenceCategory(title = stringResource(Res.string.bg_feedback_system))
             AndroidSystemCard {
-                if (facts.showBattery) item {
-                    BackgroundActionRow(Res.string.bg_feedback_battery,
+                item {
+                    BackgroundCheckRow(
+                        Res.string.bg_feedback_battery,
                         backgroundBoolean(facts.batteryIgnoring, Res.string.bg_feedback_allowed, Res.string.bg_feedback_battery_restricted),
-                        Res.string.bg_feedback_battery_purpose, Res.string.bg_feedback_open_battery, ready,
+                        Res.string.bg_feedback_battery_purpose,
+                        Res.string.bg_feedback_open_battery,
+                        canOpen,
                     ) { session.run("settings.battery") }
                 }
-                if (facts.showNotifications) item {
+                item {
                     val status = when {
                         facts.notificationsAllowed == false -> Res.string.bg_feedback_notification_blocked
                         facts.serviceNotificationsAllowed == false -> Res.string.bg_feedback_channel_blocked
+                        facts.notificationsAllowed == true && facts.serviceNotificationsAllowed == true -> Res.string.bg_feedback_allowed
                         else -> Res.string.bg_feedback_unknown
                     }
-                    BackgroundActionRow(Res.string.bg_feedback_notifications, stringResource(status),
-                        Res.string.bg_feedback_notifications_purpose, Res.string.bg_feedback_open_notifications, ready,
+                    BackgroundCheckRow(
+                        Res.string.bg_feedback_notifications,
+                        stringResource(status),
+                        Res.string.bg_feedback_notifications_purpose,
+                        Res.string.bg_feedback_open_notifications,
+                        canOpen,
                     ) { session.run("settings.notifications") }
                 }
-                if (facts.showOverlay) item {
-                    SwitchPreference(
-                        title = backgroundTitle(Res.string.bg_feedback_overlay, backgroundOverlayState(facts)),
-                        summary = stringResource(Res.string.bg_feedback_overlay_purpose),
-                        checked = facts.overlayEnabled == true, enabled = ready && facts.overlayEnabled != null,
-                        onCheckedChange = {
-                            if (it) confirmation = "overlay.set"
-                            else session.run("overlay.set", systemArgs("enabled" to JsonPrimitive(false)))
+                item {
+                    val status = backgroundOverlayState(facts)
+                    val overlayAction = when {
+                        facts.overlayEnabled == false -> "enable"
+                        facts.overlayEnabled == true && facts.overlayGranted == false -> "permission"
+                        facts.overlayEnabled == null -> "permission"
+                        else -> "refresh"
+                    }
+                    BackgroundCheckRow(
+                        Res.string.bg_feedback_overlay,
+                        status,
+                        Res.string.bg_feedback_overlay_purpose,
+                        when (overlayAction) {
+                            "enable" -> Res.string.bg_feedback_enable_overlay
+                            "permission" -> Res.string.bg_feedback_open_overlay
+                            else -> Res.string.bg_feedback_check
                         },
-                    )
-                }
-                if (facts.overlayEnabled == true && facts.overlayGranted != true) item {
-                    BackgroundActionRow(Res.string.bg_feedback_overlay_permission,
-                        backgroundBoolean(facts.overlayGranted, Res.string.bg_feedback_allowed, Res.string.bg_feedback_not_allowed),
-                        Res.string.bg_feedback_overlay_permission_purpose, Res.string.bg_feedback_open_overlay, ready,
-                    ) { session.run("settings.overlay") }
-                }
-                if (facts.overlayEnabled == true && facts.overlayGranted == true && facts.enabled == true && facts.overlayAttached == false) item {
-                    BasicComponent(title = stringResource(Res.string.bg_feedback_overlay_retry),
-                        summary = stringResource(Res.string.bg_feedback_overlay_retry_purpose), enabled = ready,
-                        onClick = { session.run("background.refresh") })
-                }
-                if (facts.showSystemHelp) {
-                    item {
-                        BackgroundActionRow(Res.string.bg_feedback_system_help, stringResource(Res.string.feedback_system_status_unreadable),
-                            Res.string.bg_feedback_system_help_purpose, Res.string.bg_feedback_open_autostart, ready,
-                        ) { session.run("settings.autostart") }
+                        canOpen,
+                    ) {
+                        when (overlayAction) {
+                            "enable" -> confirmation = "overlay.set"
+                            "permission" -> session.run("settings.overlay")
+                            else -> session.run("background.refresh")
+                        }
                     }
-                    item {
-                        BackgroundActionRow(Res.string.bg_feedback_recents, stringResource(Res.string.feedback_system_status_unreadable),
-                            Res.string.bg_feedback_recents_purpose, Res.string.bg_feedback_recents_action, ready,
-                        ) { recentsHelp = true }
-                    }
+                }
+                item {
+                    BackgroundCheckRow(
+                        Res.string.bg_feedback_system_help,
+                        stringResource(Res.string.bg_feedback_not_verified),
+                        Res.string.bg_feedback_system_help_purpose,
+                        Res.string.bg_feedback_open_autostart,
+                        canOpen,
+                    ) { session.run("settings.autostart") }
+                }
+                item {
+                    BackgroundCheckRow(
+                        Res.string.bg_feedback_recents,
+                        stringResource(Res.string.bg_feedback_not_verified),
+                        Res.string.bg_feedback_recents_purpose,
+                        Res.string.bg_feedback_recents_action,
+                        canOpen,
+                    ) { recentsHelp = true }
                 }
             }
         }
@@ -268,7 +280,6 @@ internal fun BackgroundProtectionPage(
                         BasicComponent(
                             title = backgroundTitle(Res.string.bg_feedback_root, backgroundRootSummary(facts.rootSummary)),
                             summary = stringResource(if (advanced) Res.string.bg_feedback_collapse else Res.string.bg_feedback_expand),
-                            endActions = { BackgroundInfoTooltip(Res.string.bg_feedback_root_purpose) },
                             onClick = { advanced = !advanced },
                         )
                     }
@@ -280,7 +291,7 @@ internal fun BackgroundProtectionPage(
                                 summary = stringResource(Res.string.feedback_system_status_root_read_error_detail))
                         } else {
                             item {
-                                BackgroundActionRow(Res.string.bg_feedback_root_permission,
+                                BackgroundCheckRow(Res.string.bg_feedback_root_permission,
                                     backgroundBoolean(facts.rootGranted, Res.string.bg_feedback_allowed, Res.string.bg_feedback_root_not_granted),
                                     Res.string.bg_feedback_root_permission_purpose, Res.string.bg_feedback_root_request, ready,
                                 ) { confirmation = "root.request" }
@@ -306,39 +317,28 @@ internal fun BackgroundProtectionPage(
 
 @Composable
 private fun BackgroundFactRow(title: StringResource, status: String, purpose: StringResource) {
-    BasicComponent(title = backgroundTitle(title, status),
-        endActions = { BackgroundInfoTooltip(purpose) })
+    BasicComponent(title = backgroundTitle(title, status), summary = stringResource(purpose))
 }
 
 @Composable
-private fun BackgroundActionRow(
+private fun BackgroundCheckRow(
     title: StringResource,
     status: String,
     purpose: StringResource,
-    action: StringResource,
+    action: StringResource?,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    BasicComponent(title = backgroundTitle(title, status), enabled = enabled, onClick = onClick,
-        summary = stringResource(action), endActions = { BackgroundInfoTooltip(purpose) })
-}
-
-@Composable
-private fun BackgroundInfoTooltip(help: StringResource) {
-    val state = rememberTooltipState()
-    val scope = rememberCoroutineScope()
-    val description = stringResource(Res.string.bg_status_info)
-    TooltipBox(
-        state = state,
-        tooltip = { Tooltip(text = stringResource(help), mode = TooltipMode.Info) },
-        dismissOnTouchOutside = true,
-        enableUserInput = true,
-    ) {
-        IconButton(onClick = { scope.launch { state.show() } },
-            modifier = Modifier.semantics { contentDescription = description }) {
-            Icon(COUIIcons.Info, null, Modifier.size(20.dp), tint = COUITheme.colorScheme.labelSecondary)
-        }
+    if (action == null) {
+        BasicComponent(title = backgroundTitle(title, status), summary = stringResource(purpose))
+        return
     }
+    BasicComponent(
+        title = backgroundTitle(title, status),
+        summary = stringResource(Res.string.bg_feedback_purpose_action, stringResource(purpose), stringResource(action)),
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 @Composable
