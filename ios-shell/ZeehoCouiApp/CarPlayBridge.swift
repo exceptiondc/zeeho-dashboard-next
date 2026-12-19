@@ -12,7 +12,7 @@ final class NativeCarPlayDelegate: NSObject, IosCarPlayDelegate {
     var previewView: UIView { controller.previewView }
     var onState: ((String, String) -> Void)?
     var onLog: ((String) -> Void)?
-    var onPreviewState: ((Bool) -> Void)?
+    var onPreviewState: ((String) -> Void)?
 
     private override init() {
         super.init()
@@ -23,7 +23,7 @@ final class NativeCarPlayDelegate: NSObject, IosCarPlayDelegate {
             self?.onLog?(message)
         }
         controller.onPreviewState = { [weak self] ready in
-            self?.onPreviewState?(ready)
+            self?.onPreviewState?(ready ? "true" : "false")
         }
     }
 

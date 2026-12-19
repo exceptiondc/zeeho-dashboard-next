@@ -16,7 +16,7 @@ public interface IosCarPlayDelegate {
     public val previewView: UIView
     public var onState: ((String, String) -> Unit)?
     public var onLog: ((String) -> Unit)?
-    public var onPreviewState: ((Boolean) -> Unit)?
+    public var onPreviewState: ((String) -> Unit)?
     public fun start(options: Map<String, String>): Boolean
     public fun stop(): Boolean
     public fun action(action: String): Boolean
@@ -36,7 +36,7 @@ public class IosNativeCarPlayBridge(private val delegate: IosCarPlayDelegate) : 
         delegate.onLog = { line ->
             mutable.value = mutable.value.copy(logs = (mutable.value.logs + line).takeLast(50))
         }
-        delegate.onPreviewState = { ready -> mutable.value = mutable.value.copy(previewReady = ready) }
+        delegate.onPreviewState = { ready -> mutable.value = mutable.value.copy(previewReady = ready == "true") }
     }
 
     private val projectionDefaults = NSUserDefaults(suiteName = "coui_ui")
