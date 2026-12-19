@@ -57,8 +57,8 @@ internal fun CarPlayEntryPage(
     val target = carPlayTargets.firstOrNull { it.id == targetId } ?: carPlayTargets.first()
     val canConfigure = carPlayState.phase in setOf(IosCarPlayPhase.Idle, IosCarPlayPhase.Failed)
     val channelNumber = wifiChannel.toIntOrNull()
-    val wifiSsidValid = wifiSsid.toByteArray().size in 1..32 && '\u0000' !in wifiSsid
-    val wifiPasswordValid = wifiPassword.isEmpty() || (wifiPassword.toByteArray().size in 8..63 && '\u0000' !in wifiPassword)
+    val wifiSsidValid = wifiSsid.encodeToByteArray().size in 1..32 && '\u0000' !in wifiSsid
+    val wifiPasswordValid = wifiPassword.isEmpty() || (wifiPassword.encodeToByteArray().size in 8..63 && '\u0000' !in wifiPassword)
     val wifiChannelValid = channelNumber != null && channelNumber in 1..196
     fun saveSettings() {
         bridge.saveProjectionSettings(mapOf(
@@ -110,7 +110,7 @@ internal fun CarPlayEntryPage(
                             onValueChange = { raw ->
                                 val next = raw.take(32)
                                 wifiSsid = next
-                                wifiPassword = if (next.toByteArray().size in 1..32) bridge.wifiPassword(next) else ""
+                                wifiPassword = if (next.encodeToByteArray().size in 1..32) bridge.wifiPassword(next) else ""
                                 saveSettings()
                             },
                             title = stringResource(Res.string.carplay_wifi_name),
@@ -124,7 +124,7 @@ internal fun CarPlayEntryPage(
                             value = wifiPassword,
                             onValueChange = { raw ->
                                 wifiPassword = raw.take(63)
-                                if (wifiSsid.toByteArray().size in 1..32) bridge.saveWifiPassword(wifiSsid, wifiPassword)
+                                if (wifiSsid.encodeToByteArray().size in 1..32) bridge.saveWifiPassword(wifiSsid, wifiPassword)
                             },
                             title = stringResource(Res.string.carplay_wifi_password),
                             hint = stringResource(Res.string.carplay_wifi_password_hint),

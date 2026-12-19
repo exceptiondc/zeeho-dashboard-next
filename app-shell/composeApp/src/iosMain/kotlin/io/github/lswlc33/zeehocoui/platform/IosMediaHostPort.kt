@@ -105,7 +105,7 @@ public class IosMediaHostPort(
         val modelId: String,
     ) {
         val profileReady: Boolean get() =
-            ssid.toByteArray().size in 1..32 && password.toByteArray().size in 8..63 &&
+            ssid.encodeToByteArray().size in 1..32 && password.encodeToByteArray().size in 8..63 &&
                 '\u0000' !in ssid && '\u0000' !in password
     }
 
@@ -667,10 +667,13 @@ public class IosMediaHostPort(
 
     private fun openCastWifiSettings(): Boolean {
         val wifi = NSURL.URLWithString("App-Prefs:root=WIFI")
-        if (wifi != null && UIApplication.sharedApplication.openURL(wifi, options = emptyMap<Any?, Any?>(), completionHandler = null)) return true
+        if (wifi != null) {
+            UIApplication.sharedApplication.openURL(wifi, options = emptyMap<Any?, Any?>(), completionHandler = null)
+            return true
+        }
         val settings = NSURL.URLWithString(UIApplicationOpenSettingsURLString)
         if (settings != null) UIApplication.sharedApplication.openURL(settings, options = emptyMap<Any?, Any?>(), completionHandler = null)
-        return true
+        return settings != null
     }
 
     override suspend fun cast(identity: AppFeatureIdentity, action: String, home: JsonObject, tier: String, displayMode: String, fps: Int, bitrate: Int): Boolean {
