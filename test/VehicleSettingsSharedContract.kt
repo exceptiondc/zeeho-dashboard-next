@@ -161,7 +161,7 @@ fun main() = runBlocking {
     verify(vehicleSettingsFormat("%2"+'$'+"s/%1"+'$'+"d/%%/%.1f",listOf(7,"item",1.25))=="item/7/%/7.0","common positional and sequential resource formatting")
     verify(vehicleSettingsFormat("%.1f",listOf(1.25))=="1.3","decimal format retains precision")
     verify(vehicleSettingsInductiveGeneration(json("inductiveUnlocking" to "TrUe"),null)==1,"inductive flags preserve case-insensitive wire strings")
-    verify(vehicleSettingsInductiveGeneration(json("inductiveUnlocking3Flag" to 1,"bleStatusVO" to json("hmiBleMacEnable" to true)),null)==3,"third generation requires HMI capability")
+    verify(vehicleSettingsInductiveGeneration(json("inductiveUnlocking3Flag" to 1,"bleStatusVO" to json("hmiBleMacEnable" to false)),null)==3,"third generation uses the inductiveUnlocking3Flag alone")
     verify(vehicleSettingsInductiveGeneration(null,null)==-1,"missing inductive flag stays unknown")
     val preview = CouiVehicleSettingPreview.resolve { key,_ -> key.toString() }
     val previewIds = (preview.groups.values.flatten() + preview.independent).map { it.definition.id }.toSet()

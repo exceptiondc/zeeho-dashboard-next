@@ -76,9 +76,7 @@ final class InductiveVehicle {
         int v3 = mergedFlag(home, settings, "inductiveUnlocking3Flag");
         int v2 = mergedFlag(home, settings, "inductiveUnlocking2");
         int v1 = mergedFlag(home, settings, "inductiveUnlocking");
-        int hmi = mergedFlag(home == null ? null : home.optJSONObject("bleStatusVO"),
-            settings == null ? null : settings.optJSONObject("bleStatusVO"), "hmiBleMacEnable");
-        return v3 == 1 && hmi == 1 ? 3 : v2 == 1 ? 2 : v1 == 1 ? 1
+        return v3 == 1 ? 3 : v2 == 1 ? 2 : v1 == 1 ? 1
             : v3 == 0 && v2 == 0 && v1 == 0 ? 0 : -1;
     }
 

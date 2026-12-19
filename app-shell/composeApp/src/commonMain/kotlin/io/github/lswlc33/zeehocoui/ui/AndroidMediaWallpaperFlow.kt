@@ -45,8 +45,7 @@ internal fun meterInductiveGeneration(home: JsonObject?, vehicleRaw: JsonObject?
     val v3 = merged(home, vehicleRaw, "inductiveUnlocking3Flag")
     val v2 = merged(home, vehicleRaw, "inductiveUnlocking2")
     val v1 = merged(home, vehicleRaw, "inductiveUnlocking")
-    val hmi = merged(home?.get("bleStatusVO") as? JsonObject, vehicleRaw?.get("bleStatusVO") as? JsonObject, "hmiBleMacEnable")
-    return if (v3 == 1 && hmi == 1) 3 else if (v2 == 1) 2 else if (v1 == 1) 1 else if (v3 == 0 && v2 == 0 && v1 == 0) 0 else -1
+    return if (v3 == 1) 3 else if (v2 == 1) 2 else if (v1 == 1) 1 else if (v3 == 0 && v2 == 0 && v1 == 0) 0 else -1
 }
 
 internal fun mediaWallpaperCanvas(home:JsonObject,state:AppState,experimental:Boolean=false):AndroidMediaWallpaperCanvas? =
