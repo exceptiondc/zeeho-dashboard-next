@@ -11,6 +11,7 @@ final class CarPlaySessionController {
     let previewView = H264Surface(frame: .zero)
     var onState: ((Phase, String) -> Void)?
     var onLog: ((String) -> Void)?
+    var onPreviewState: ((Bool) -> Void)?
     var onInstrumentVideo: ((Data, VideoCodec, Bool) -> Void)?
     private let queue = DispatchQueue(label: "io.github.lswlc33.zeehocoui.carplay")
     private var listener: NWListener?
@@ -22,7 +23,19 @@ final class CarPlaySessionController {
     private var identity: AccessoryIdentity?
     private var airPlayCredentials: AirPlayCredentials?
     private var receivedVideo = false
-    private init() { previewView.onKeyframeNeeded = { [weak self] reason in self?.log(reason) } }
+    private init() {
+        previewView.onLog = { [weak self] in self?.log($0) }
+        previewView.onDisplayState = { [weak self] ready in self?.onPreviewState?(ready) }
+        previewView.onKeyframeNeeded = { [weak self] reason in
+            guard let self else { return }
+            self.log(reason)
+            self.queue.async { [weak self] in
+                guard let self, !self.sessions.isEmpty else { return }
+                let requested = self.sessions.values.contains { $0.media?.requestKeyFrame() == true }
+                self.log(requested ? "已请求 CarPlay 发送关键帧" : "关键帧请求等待事件通道")
+            }
+        }
+    }
 
     @discardableResult
     func start(options: [String: String]) -> Bool {
@@ -264,7 +277,8 @@ final class CarPlaySessionController {
         let consume = { [weak self] in
             guard let self, self.generation == generation else { return }
             self.probe?.didReceiveVideo()
-            try? self.previewView.enqueue(accessUnit: data, codec: codec)
+            do { try self.previewView.enqueue(accessUnit: data, codec: codec) }
+            catch { self.log("本机预览无法加载视频帧：\(error.localizedDescription)") }
             self.onInstrumentVideo?(data, codec, codec.isRandomAccess(data))
         }
         if Thread.isMainThread { consume() } else { DispatchQueue.main.async(execute: consume) }
@@ -272,6 +286,7 @@ final class CarPlaySessionController {
     private func stopOnQueue(emitIdle: Bool = true) { generation = UUID(); probe?.stop(); probe = nil; listener?.cancel(); listener = nil; for connection in connections.values { connection.cancel() }; connections.removeAll(); sessions.values.forEach { $0.media?.stop() }; sessions.removeAll(); config = nil; identity = nil; airPlayCredentials = nil; receivedVideo = false; DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.previewView.reset()
+            self.onPreviewState?(false)
             if emitIdle { self.setPhase(.idle, "已停止") }
         } }
     private func setPhase(_ phase: Phase, _ message: String) { DispatchQueue.main.async { [weak self] in self?.onState?(phase, message) } }
