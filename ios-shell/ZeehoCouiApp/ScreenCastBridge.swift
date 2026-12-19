@@ -6,8 +6,9 @@ import UIKit
 
 /// Host-side ReplayKit sender bridge for the shared ScreenCast page.
 ///
-/// The picker is the system-owned UI. This bridge never synthesizes a tap or claims
-/// that a broadcast is running before the sender/extension reports a shared state.
+/// The system picker still owns the broadcast prompt. A styled host control relays the
+/// user's tap to its internal button because the bare picker can render as an empty hole
+/// when embedded in the Compose host.
 @objc public enum ScreenCastBridgeState: Int {
     case unavailable = 0
     case idle = 1
@@ -29,6 +30,7 @@ public final class ScreenCastBridge: NSObject {
 
     public weak var delegate: ScreenCastBridgeDelegate?
     public let pickerView: RPSystemBroadcastPickerView
+    private var pickerViewHost: UIView?
 
     private let stateKey = "zeehocoui.screen-cast.state.v1"
     private let commandKey = "zeehocoui.screen-cast.command.v1"
@@ -64,8 +66,14 @@ public final class ScreenCastBridge: NSObject {
         return AppGroup.resolve().available
     }
 
-    /// Embed this view in the Compose/UIKit host. ReplayKit presents its own picker UI.
-    @objc public func makePickerView() -> UIView { pickerView }
+    /// Embed this view in the Compose/UIKit host. The styled control presents ReplayKit's
+    /// system prompt through the internal system button when the user taps it.
+    @objc public func makePickerView() -> UIView {
+        if let host = pickerViewHost { return host }
+        let host = ScreenCastPickerControl(picker: pickerView)
+        pickerViewHost = host
+        return host
+    }
 
     /// Prepare the picker for the user gesture. This method deliberately does not tap it.
     @objc public func start() -> Bool {
@@ -147,4 +155,85 @@ final class NativeScreenCastDelegate: IosScreenCastDelegate {
     override func start() -> Bool { bridge.start() }
     override func stop() -> Bool { bridge.stop() }
     override func status() -> Int32 { Int32(bridge.status().rawValue) }
+}
+
+
+/// A visible host control that relays a user tap to RPSystemBroadcastPickerView's
+/// system-owned button. The picker itself stays in the hierarchy but is covered.
+private final class ScreenCastPickerControl: UIControl {
+    private let picker: RPSystemBroadcastPickerView
+    private let stack = UIStackView()
+    private let icon = UIImageView(image: UIImage(systemName: "record.circle"))
+    private let label = UILabel()
+
+    init(picker: RPSystemBroadcastPickerView) {
+        self.picker = picker
+        super.init(frame: .zero)
+        backgroundColor = .secondarySystemBackground
+        layer.cornerRadius = 12
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+
+        picker.alpha = 0.01
+        picker.isUserInteractionEnabled = false
+        addSubview(picker)
+
+        icon.tintColor = .label
+        icon.contentMode = .scaleAspectFit
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 24),
+            icon.heightAnchor.constraint(equalToConstant: 24),
+        ])
+        label.textColor = .label
+        label.font = .preferredFont(forTextStyle: .headline)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 1
+        let chinese = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let title = chinese ? "开始投屏" : "Start Broadcast"
+        label.text = title
+        accessibilityLabel = title
+
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 8
+        stack.addArrangedSubview(icon)
+        stack.addArrangedSubview(label)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
+        ])
+        addTarget(self, action: #selector(activate), for: .touchUpInside)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        picker.frame = bounds
+    }
+
+    override var isHighlighted: Bool {
+        didSet { alpha = isHighlighted ? 0.72 : 1 }
+    }
+
+    @objc private func activate() {
+        if let control = Self.systemControl(in: picker) {
+            control.sendActions(for: .touchUpInside)
+        }
+    }
+
+    private static func systemControl(in view: UIView) -> UIControl? {
+        if let button = view as? UIButton { return button }
+        for child in view.subviews {
+            if let found = systemControl(in: child) { return found }
+        }
+        return nil
+    }
 }

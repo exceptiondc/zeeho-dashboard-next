@@ -117,6 +117,53 @@ internal object IosMeterNetworkClient {
         }
     }
 
+    suspend fun probeCastStatus(host: String, displayMode: String, timeoutMs: Int = 2_000): Boolean = withContext(Dispatchers.IO) {
+        val fd = openConnectedSocket(host, DEFAULT_PXC_PORT, timeoutMs) ?: return@withContext false
+        try {
+            val requestedMode = if (displayMode == "fullscreen") "fullscreen" else "original"
+            val body = ("{\"phoneType\":\"Android\",\"packageName\":\"io.github.lswlc33.zeehocoui\",\"displayMode\":\"" +
+                requestedMode + "\"}").encodeToByteArray()
+            val length = 16 + body.size
+            val frame = ByteArray(length)
+            putI32Le(frame, 0, 0x70000010)
+            putI32Le(frame, 4, length)
+            putI32Le(frame, 8, length xor 0x70000010)
+            putI32Le(frame, 12, 0)
+            body.copyInto(frame, 16)
+            if (!writeAll(fd, frame, timeoutMs)) return@withContext false
+            var received = readAvailable(fd, timeoutMs, maxBytes = 4096)
+            if (received.size < 16) return@withContext false
+            val declared = readI32Le(received, 4)
+            while (received.size < declared && received.size < 65536) {
+                val more = readAvailable(fd, timeoutMs, maxBytes = 4096)
+                if (more.isEmpty()) break
+                received += more
+            }
+            if (readI32Le(received, 0) != 0x70000011) return@withContext false
+            val end = declared.coerceIn(16, received.size)
+            val reply = received.copyOfRange(16, end).decodeToString()
+            if (!Regex("\"status\"\\s*:\\s*true").containsMatchIn(reply)) return@withContext false
+            val receiptMode = Regex("\"displayMode\"\\s*:\\s*\"([^\"]*)\"").find(reply)?.groupValues?.get(1)
+            requestedMode == "fullscreen" && receiptMode == "fullscreen" ||
+                requestedMode == "original" && (receiptMode == null || receiptMode == "original")
+        } finally {
+            close(fd)
+        }
+    }
+
+    private fun putI32Le(bytes: ByteArray, offset: Int, value: Int) {
+        bytes[offset] = (value and 0xFF).toByte()
+        bytes[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+        bytes[offset + 2] = ((value ushr 16) and 0xFF).toByte()
+        bytes[offset + 3] = ((value ushr 24) and 0xFF).toByte()
+    }
+
+    private fun readI32Le(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+
     private fun probeTcpPort(host: String, port: Int, timeoutMs: Int): Boolean {
         val fd = openConnectedSocket(host, port, timeoutMs) ?: return false
         close(fd)

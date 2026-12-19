@@ -16,6 +16,7 @@ import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Settings
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
+import io.github.suqi8.coui.kmp.preference.InputPreference
 import io.github.suqi8.coui.kmp.preference.OverlayDropdownPreference
 import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -49,14 +50,30 @@ internal fun CarPlayEntryPage(
     var fps by remember(bridge) { mutableIntStateOf(savedSettings["fps"]?.toIntOrNull()?.takeIf { it == 30 || it == 60 } ?: 60) }
     var highQuality by remember(bridge) { mutableStateOf(savedSettings["quality"] != "standard") }
     var targetId by remember(bridge) { mutableStateOf(savedSettings["model"]?.takeIf { id -> carPlayTargets.any { it.id == id } } ?: "ZEEHO") }
+    val savedSsid = savedSettings["ssid"].orEmpty()
+    var wifiSsid by remember(bridge) { mutableStateOf(savedSsid) }
+    var wifiPassword by remember(bridge) { mutableStateOf(bridge.wifiPassword(savedSsid)) }
+    var wifiChannel by remember(bridge) { mutableStateOf(savedSettings["channel"]?.takeIf { it.isNotBlank() } ?: "36") }
     val target = carPlayTargets.firstOrNull { it.id == targetId } ?: carPlayTargets.first()
     val canConfigure = carPlayState.phase in setOf(IosCarPlayPhase.Idle, IosCarPlayPhase.Failed)
+    val channelNumber = wifiChannel.toIntOrNull()
+    val wifiSsidValid = wifiSsid.toByteArray().size in 1..32 && '\u0000' !in wifiSsid
+    val wifiPasswordValid = wifiPassword.isEmpty() || (wifiPassword.toByteArray().size in 8..63 && '\u0000' !in wifiPassword)
+    val wifiChannelValid = channelNumber != null && channelNumber in 1..196
     fun saveSettings() {
         bridge.saveProjectionSettings(mapOf(
             "fps" to fps.toString(),
             "quality" to if (highQuality) "high" else "standard",
             "model" to targetId,
+            "ssid" to wifiSsid,
+            "channel" to wifiChannel,
         ))
+    }
+    val wifiProblem = when {
+        !wifiSsidValid -> stringResource(Res.string.carplay_wifi_name_invalid)
+        !wifiPasswordValid -> stringResource(Res.string.carplay_wifi_password_invalid)
+        !wifiChannelValid -> stringResource(Res.string.carplay_wifi_channel_invalid)
+        else -> null
     }
 
     if (settings) {
@@ -83,6 +100,53 @@ internal fun CarPlayEntryPage(
                     } }
                 }
             }
+
+            item("wifi") {
+                PreferenceCategory(title = stringResource(Res.string.carplay_wifi))
+                RowsCard {
+                    item {
+                        InputPreference(
+                            value = wifiSsid,
+                            onValueChange = { raw ->
+                                val next = raw.take(32)
+                                wifiSsid = next
+                                wifiPassword = if (next.toByteArray().size in 1..32) bridge.wifiPassword(next) else ""
+                                saveSettings()
+                            },
+                            title = stringResource(Res.string.carplay_wifi_name),
+                            hint = stringResource(Res.string.carplay_wifi_name_hint),
+                            enabled = canConfigure,
+                            maxCount = 32,
+                        )
+                    }
+                    item {
+                        InputPreference(
+                            value = wifiPassword,
+                            onValueChange = { raw ->
+                                wifiPassword = raw.take(63)
+                                if (wifiSsid.toByteArray().size in 1..32) bridge.saveWifiPassword(wifiSsid, wifiPassword)
+                            },
+                            title = stringResource(Res.string.carplay_wifi_password),
+                            hint = stringResource(Res.string.carplay_wifi_password_hint),
+                            enabled = canConfigure,
+                            maxCount = 63,
+                        )
+                    }
+                    item {
+                        InputPreference(
+                            value = wifiChannel,
+                            onValueChange = { raw ->
+                                wifiChannel = raw.filter { it in '0'..'9' }.take(3)
+                                saveSettings()
+                            },
+                            title = stringResource(Res.string.carplay_wifi_channel),
+                            hint = stringResource(Res.string.carplay_wifi_channel_hint),
+                            enabled = canConfigure,
+                            maxCount = 3,
+                        )
+                    }
+                }
+            }
         }
         return
     }
@@ -96,6 +160,7 @@ internal fun CarPlayEntryPage(
         "page" to "background", "surface" to "card", "inset" to "background",
         "text" to "labelPrimary", "muted" to "labelSecondary", "primary" to "primary",
         "vehicleVin" to (vehicle?.vin ?: ""), "vehicleModel" to (vehicle?.name ?: ""),
+        "ssid" to wifiSsid, "password" to wifiPassword, "channel" to wifiChannel,
     )
     val phaseText = when (carPlayState.phase) {
         IosCarPlayPhase.Idle -> stringResource(Res.string.carplay_state_idle)
@@ -106,7 +171,7 @@ internal fun CarPlayEntryPage(
         IosCarPlayPhase.Failed -> stringResource(Res.string.carplay_state_failed)
     }
     val activePhases = setOf(IosCarPlayPhase.Starting, IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming)
-    val canStart = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Idle, IosCarPlayPhase.Failed)
+    val canStart = bridge.available && carPlayState.phase in setOf(IosCarPlayPhase.Idle, IosCarPlayPhase.Failed) && wifiProblem == null
     val canStop = bridge.available && carPlayState.phase in activePhases
     val connected = carPlayState.phase in setOf(IosCarPlayPhase.Connected, IosCarPlayPhase.Streaming)
     val previewing = carPlayState.phase in activePhases || carPlayState.phase == IosCarPlayPhase.Stopping
@@ -149,14 +214,14 @@ internal fun CarPlayEntryPage(
                             }
                         } else {
                             Text(
-                                text = if (carPlayState.phase == IosCarPlayPhase.Failed) {
-                                    when (carPlayState.message) {
+                                text = when {
+                                    wifiProblem != null -> wifiProblem
+                                    carPlayState.phase == IosCarPlayPhase.Failed -> when (carPlayState.message) {
                                         "MFi accessory identity is unavailable" -> stringResource(Res.string.carplay_identity_required)
                                         "Wi-Fi IPv4 address unavailable" -> stringResource(Res.string.carplay_wifi_unavailable)
                                         else -> carPlayState.message.ifBlank { phaseText }
                                     }
-                                } else {
-                                    stringResource(Res.string.vehicle_link_preview_empty)
+                                    else -> stringResource(Res.string.vehicle_link_preview_empty)
                                 },
                                 modifier = Modifier.padding(16.dp),
                                 color = COUITheme.colorScheme.labelTertiary,

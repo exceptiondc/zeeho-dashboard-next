@@ -33,4 +33,13 @@
     <string name="carplay_quality_standard">标准 · 1024 × 600</string>
     <string name="carplay_identity_required">CarPlay 启动失败：未找到可用的 MFi 配件身份。请安装包含身份资源的完整构建。</string>
     <string name="carplay_wifi_unavailable">CarPlay 启动失败：未找到 Wi-Fi IPv4 地址，请先连接可用的 Wi-Fi。</string>
+    <string name="carplay_wifi_name">车机 Wi-Fi 名称</string>
+    <string name="carplay_wifi_password">车机 Wi-Fi 密码</string>
+    <string name="carplay_wifi_channel">Wi-Fi 信道</string>
+    <string name="carplay_wifi_name_hint">1–32 字节</string>
+    <string name="carplay_wifi_password_hint">开放网络可留空，其他 8–63 位</string>
+    <string name="carplay_wifi_channel_hint">1–196，默认 36</string>
+    <string name="carplay_wifi_name_invalid">CarPlay 启动失败：请填写 1–32 字节的车机 Wi-Fi 名称。</string>
+    <string name="carplay_wifi_password_invalid">CarPlay 启动失败：Wi-Fi 密码需为 8–63 位，开放网络可留空。</string>
+    <string name="carplay_wifi_channel_invalid">CarPlay 启动失败：Wi-Fi 信道需为 1–196。</string>
 </resources>

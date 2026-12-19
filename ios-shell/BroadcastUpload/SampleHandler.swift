@@ -5,18 +5,116 @@ import ReplayKit
 import VideoToolbox
 import os
 
+private enum ScreenCastShared {
+    private static let defaultGroup = "group.io.github.lswlc33.zeehocoui.ios"
+    private static let stateKey = "zeehocoui.screen-cast.state.v1"
+    private static let commandKey = "zeehocoui.screen-cast.command.v1"
+
+    private static var defaults: UserDefaults? {
+        for identifier in candidates {
+            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) != nil {
+                return UserDefaults(suiteName: identifier)
+            }
+        }
+        return nil
+    }
+
+    private static var candidates: [String] {
+        var result = [defaultGroup]
+        var url = Bundle.main.bundleURL
+        if url.pathExtension == "appex" {
+            url = url.deletingLastPathComponent().deletingLastPathComponent()
+        }
+        if let host = Bundle(url: url) {
+            if let explicit = host.object(forInfoDictionaryKey: "ZeehoAppGroupIdentifier") as? String, !explicit.isEmpty {
+                result.append(explicit)
+            }
+            if let groups = host.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
+                result.append(contentsOf: groups)
+            }
+        }
+        return result
+    }
+
+    static func publish(_ state: String) {
+        guard let defaults else { return }
+        defaults.set(state, forKey: stateKey)
+        defaults.synchronize()
+    }
+
+    static func stopRequested(after timestamp: Double) -> Bool {
+        guard let defaults, let data = defaults.data(forKey: commandKey),
+              let command = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              command["action"] as? String == "stop",
+              let createdAt = command["createdAt"] as? Double,
+              createdAt >= timestamp else { return false }
+        return true
+    }
+
+    static func clearCommand() {
+        defaults?.removeObject(forKey: commandKey)
+        defaults?.synchronize()
+    }
+}
+
 final class SampleHandler: RPBroadcastSampleHandler {
     private let server = ReplayCastServer()
+    private var commandTimer: DispatchSourceTimer?
+    private var startedAt = 0.0
 
     override func broadcastStarted(withSetupInfo setupInfo: [String : NSObject]?) {
+        startedAt = Date().timeIntervalSince1970
+        ScreenCastShared.publish("starting")
+        startCommandTimer()
         server.start { [weak self] error in
-            if let error { self?.finishBroadcastWithError(error) }
+            if let error {
+                ScreenCastShared.publish("failed")
+                self?.finishBroadcastWithError(error)
+            } else {
+                ScreenCastShared.publish("active")
+            }
         }
     }
 
-    override func broadcastPaused() { server.setPaused(true) }
-    override func broadcastResumed() { server.setPaused(false) }
-    override func broadcastFinished() { server.stop() }
+    override func broadcastPaused() {
+        server.setPaused(true)
+        ScreenCastShared.publish("paused")
+    }
+
+    override func broadcastResumed() {
+        server.setPaused(false)
+        ScreenCastShared.publish("active")
+    }
+
+    override func broadcastFinished() {
+        stopCommandTimer()
+        server.stop()
+        ScreenCastShared.publish("stopped")
+    }
+
+    private func startCommandTimer() {
+        stopCommandTimer()
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now() + .milliseconds(500), repeating: .milliseconds(500))
+        timer.setEventHandler { [weak self] in
+            guard let self, ScreenCastShared.stopRequested(after: self.startedAt) else { return }
+            ScreenCastShared.clearCommand()
+            DispatchQueue.main.async { [weak self] in
+                self?.finishBroadcastWithError(NSError(
+                    domain: "ZeehoScreenCast",
+                    code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "Screen broadcast stopped"]
+                ))
+            }
+        }
+        timer.resume()
+        commandTimer = timer
+    }
+
+    private func stopCommandTimer() {
+        commandTimer?.cancel()
+        commandTimer = nil
+    }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
         guard sampleBufferType == .video else { return }

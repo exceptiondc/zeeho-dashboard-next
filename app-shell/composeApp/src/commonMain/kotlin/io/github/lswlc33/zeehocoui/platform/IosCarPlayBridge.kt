@@ -22,6 +22,8 @@ public interface IosCarPlayBridge {
     public val state: StateFlow<IosCarPlayState>
     public fun projectionSettings(): Map<String, String> = emptyMap()
     public fun saveProjectionSettings(options: Map<String, String>) {}
+    public fun wifiPassword(ssid: String): String = ""
+    public fun saveWifiPassword(ssid: String, password: String): Boolean = false
     public fun start(options: Map<String, String>): Boolean
     public fun stop(): Boolean
     public fun action(action: String): Boolean

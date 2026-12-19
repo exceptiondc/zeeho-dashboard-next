@@ -37,4 +37,19 @@ final class NativeCarPlayDelegate: NSObject, IosCarPlayDelegate {
     func action(action: String) -> Bool {
         controller.action(action)
     }
+
+    func wifiPassword(ssid: String) -> String {
+        guard let password = try? WiFiCredentials.password(for: ssid) else { return "" }
+        return password ?? ""
+    }
+
+    @discardableResult
+    func saveWifiPassword(ssid: String, password: String) -> Bool {
+        do {
+            try WiFiCredentials.save(password, for: ssid)
+            return true
+        } catch {
+            return false
+        }
+    }
 }

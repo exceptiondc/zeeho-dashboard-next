@@ -93,6 +93,9 @@ assert.ok(extensionEntitlements.includes('group.io.github.lswlc33.zeehocoui.ios'
 assert.ok(appEntitlements.includes('group.io.github.lswlc33.zeehocoui.ios'));
 assert.match(scheme,new RegExp('BlueprintIdentifier="'+extensionTargetId+'"'));
 assert.match(scheme,/BuildableName="BroadcastUpload\.appex"/);
+assert.match(source,/ScreenCastShared\.publish\("active"\)/,'extension must publish active state to the shared App Group');
+assert.match(source,/stopRequested\(after: self\.startedAt\)/,'extension must consume host stop requests');
+assert.match(source,/zeehocoui\.screen-cast\.state\.v1/,'extension must use the host state key');
 assert.match(scheme,/BlueprintName="BroadcastUpload"/);
 for(const token of ['ReplayKit','NWListener','CastWire.portControl','CastWire.portMedia','CastWire.portData','VTCompressionSessionCreate','VTCompressionSessionEncodeFrame','cmdConfigure','cmdHeartbeatA','cmdHeartbeatB','cmdViewConfig','cmdStart','cmdPullFrame','msgClientInfoRequest','msgSerialCheck']) assert.ok(source.includes(token),'missing sender implementation evidence: '+token);
 assert.ok(source.includes('No fabricated identity/authorization'));

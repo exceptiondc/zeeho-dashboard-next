@@ -19,6 +19,8 @@ public interface IosCarPlayDelegate {
     public fun start(options: Map<String, String>): Boolean
     public fun stop(): Boolean
     public fun action(action: String): Boolean
+    public fun wifiPassword(ssid: String): String
+    public fun saveWifiPassword(ssid: String, password: String): Boolean
 }
 
 public class IosNativeCarPlayBridge(private val delegate: IosCarPlayDelegate) : IosCarPlayBridge {
@@ -37,18 +39,20 @@ public class IosNativeCarPlayBridge(private val delegate: IosCarPlayDelegate) : 
 
     private val projectionDefaults = NSUserDefaults(suiteName = "coui_ui")
     override fun projectionSettings(): Map<String, String> = buildMap {
-        listOf("fps", "quality", "model").forEach { key ->
+        listOf("fps", "quality", "model", "ssid", "channel").forEach { key ->
             projectionDefaults.stringForKey("carplay_" + key)?.let { put(key, it) }
         }
     }
     override fun saveProjectionSettings(options: Map<String, String>) {
-        options.filterKeys { it == "fps" || it == "quality" || it == "model" }.forEach { (key, value) ->
+        options.filterKeys { it == "fps" || it == "quality" || it == "model" || it == "ssid" || it == "channel" }.forEach { (key, value) ->
             projectionDefaults.setObject(value, forKey = "carplay_" + key)
         }
     }
     override fun start(options: Map<String, String>): Boolean = delegate.start(options)
     override fun stop(): Boolean = delegate.stop()
     override fun action(action: String): Boolean = delegate.action(action)
+    override fun wifiPassword(ssid: String): String = delegate.wifiPassword(ssid)
+    override fun saveWifiPassword(ssid: String, password: String): Boolean = delegate.saveWifiPassword(ssid, password)
 
     @Composable
     override fun Preview(modifier: Modifier) {
