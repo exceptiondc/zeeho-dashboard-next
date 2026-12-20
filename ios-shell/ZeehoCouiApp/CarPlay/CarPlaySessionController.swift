@@ -40,6 +40,8 @@ final class CarPlaySessionController {
     @discardableResult
     func start(options: [String: String]) -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
+        previewView.reset()
+        onPreviewState?(false)
         queue.sync { stopOnQueue(emitIdle: false) }
         // Consume any staged identity before address validation so a failed start cannot leave private key files behind.
         guard let identity = (try? AccessoryIdentityStore.load()) ?? (try? AccessoryIdentityStore.loadFromBundle()) ?? (try? AccessoryIdentityStore.importFromDocuments()) else { fail("MFi accessory identity is unavailable"); return false }
@@ -283,8 +285,8 @@ final class CarPlaySessionController {
         }
         if Thread.isMainThread { consume() } else { DispatchQueue.main.async(execute: consume) }
     }
-    private func stopOnQueue(emitIdle: Bool = true) { generation = UUID(); probe?.stop(); probe = nil; listener?.cancel(); listener = nil; for connection in connections.values { connection.cancel() }; connections.removeAll(); sessions.values.forEach { $0.media?.stop() }; sessions.removeAll(); config = nil; identity = nil; airPlayCredentials = nil; receivedVideo = false; DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+    private func stopOnQueue(emitIdle: Bool = true) { generation = UUID(); let stoppedGeneration = generation; probe?.stop(); probe = nil; listener?.cancel(); listener = nil; for connection in connections.values { connection.cancel() }; connections.removeAll(); sessions.values.forEach { $0.media?.stop() }; sessions.removeAll(); config = nil; identity = nil; airPlayCredentials = nil; receivedVideo = false; DispatchQueue.main.async { [weak self] in
+            guard let self, self.generation == stoppedGeneration else { return }
             self.previewView.reset()
             self.onPreviewState?(false)
             if emitIdle { self.setPhase(.idle, "已停止") }
@@ -298,6 +300,10 @@ final class CarPlaySessionController {
                 config.maxFPS = 30
                 self.log("CarPlay 60 FPS 会话失败，回退 30 FPS：\(message)")
                 self.stopOnQueue(emitIdle: false)
+                DispatchQueue.main.sync {
+                    self.previewView.reset()
+                    self.onPreviewState?(false)
+                }
                 self.begin(configuration: config, identity: identity)
                 return
             }

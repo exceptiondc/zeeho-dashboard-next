@@ -34,6 +34,8 @@ final class H264Surface: UIView {
     private var readinessGeneration = UUID()
     private var readinessChecking = false
     private var reportedReady = false
+    private var observedBounds = CGRect.zero
+    private var hasSufficientMediaData = false
     /// Every finger currently on the surface, normalized to the video picture (0…1).
     var onTouches: (([TouchPoint]) -> Void)?
     /// Called whenever the renderer discarded frames and can only resume at a new keyframe.
@@ -55,6 +57,11 @@ final class H264Surface: UIView {
         CATransaction.setDisableActions(true)
         display.frame = bounds
         CATransaction.commit()
+        if bounds != observedBounds {
+            observedBounds = bounds
+            display.setNeedsDisplay()
+            if hasEnqueuedFrame, !awaitingKeyframe, !rendererNeedsRecovery { scheduleDisplayReadinessCheck() }
+        }
     }
 
     private func installDisplay() {
@@ -116,7 +123,7 @@ final class H264Surface: UIView {
         display.stopRequestingMediaData(); requesting = false
         pending.removeAll(); pendingBytes = 0
         display.flush()
-        hasEnqueuedFrame = false
+        hasEnqueuedFrame = false; hasSufficientMediaData = false
         readinessGeneration = UUID(); readinessChecking = false
         checkingDisplaySince = nil
         lastRecovery = ProcessInfo.processInfo.systemUptime
@@ -144,7 +151,9 @@ final class H264Surface: UIView {
         }
         if #available(iOS 17.4, *), !display.isReadyForDisplay {
             checkingDisplaySince = ProcessInfo.processInfo.systemUptime
+            publishDisplayState(false)
             onKeyframeNeeded?(CWL("回到前台等待显示"))
+            if hasEnqueuedFrame { scheduleDisplayReadinessCheck() }
         }
     }
 
@@ -154,7 +163,7 @@ final class H264Surface: UIView {
         releaseAllTouches()
         display.stopRequestingMediaData(); requesting = false
         pending.removeAll(); pendingBytes = 0; awaitingKeyframe = false
-        display.flushAndRemoveImage(); format = nil; parameters = nil; hasEnqueuedFrame = false
+        display.flushAndRemoveImage(); format = nil; parameters = nil; hasEnqueuedFrame = false; hasSufficientMediaData = false
         readinessGeneration = UUID(); readinessChecking = false; publishDisplayState(false)
     }
 
@@ -196,7 +205,7 @@ final class H264Surface: UIView {
             let newFormat = try makeFormat(sets)
             display.stopRequestingMediaData(); requesting = false
             pending.removeAll(); pendingBytes = 0
-            display.flush(); format = newFormat; hasEnqueuedFrame = false
+            display.flush(); format = newFormat; hasEnqueuedFrame = false; hasSufficientMediaData = false
             readinessGeneration = UUID(); readinessChecking = false
             publishDisplayState(false)
             awaitingKeyframe = !keyframe
@@ -277,6 +286,7 @@ final class H264Surface: UIView {
             let (sample, bytes) = pending.removeFirst(); pendingBytes -= bytes
             display.enqueue(sample)
             hasEnqueuedFrame = true
+            hasSufficientMediaData = display.hasSufficientMediaDataForReliablePlaybackStart
         }
         if pending.isEmpty {
             display.stopRequestingMediaData(); requesting = false
@@ -291,6 +301,11 @@ final class H264Surface: UIView {
         onDisplayState?(ready)
     }
 
+    private func readinessNow() -> Bool {
+        if #available(iOS 17.4, *) { return display.isReadyForDisplay || (display.status == .rendering && hasEnqueuedFrame && hasSufficientMediaData) }
+        return hasEnqueuedFrame
+    }
+
     private func scheduleDisplayReadinessCheck() {
         guard !reportedReady, !readinessChecking else { return }
         readinessChecking = true
@@ -301,11 +316,16 @@ final class H264Surface: UIView {
     private func checkDisplayReadiness(_ generation: UUID, attempt: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self, self.readinessGeneration == generation, self.hasEnqueuedFrame else { return }
-            let ready: Bool
-            if #available(iOS 17.4, *) { ready = self.display.isReadyForDisplay }
-            else { ready = true }
-            self.publishDisplayState(ready)
-            if !ready && attempt < 20 { self.checkDisplayReadiness(generation, attempt: attempt + 1) }
+            let ready = self.readinessNow()
+            if ready { self.publishDisplayState(true); return }
+            if attempt >= 20, !self.awaitingKeyframe, !self.rendererNeedsRecovery {
+                self.readinessChecking = false
+                self.onLog?(CWL("预览显示层超时，正在请求关键帧"))
+                self.recover(reason: CWL("显示层在 3 秒内未就绪"))
+                return
+            }
+            self.publishDisplayState(false)
+            if attempt < 20 { self.checkDisplayReadiness(generation, attempt: attempt + 1) }
             else { self.readinessChecking = false }
         }
     }
