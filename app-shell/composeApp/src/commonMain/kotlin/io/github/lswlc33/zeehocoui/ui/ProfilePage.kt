@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.ui.CouiPage
+import io.github.lswlc33.zeehocoui.ui.rememberCouiPullRefresh
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.All
@@ -62,6 +63,10 @@ public fun SharedProfilePage(
     pageHost: (@Composable (content: LazyListScope.() -> Unit) -> Unit)? = null,
 ) {
     val updateOverlays = remember(model.readOnly, updateContent != null) { ProfileUpdateOverlayState() }
+    val refreshAction = onRefresh.takeUnless { model.readOnly }
+    val (pulling, pullRefresh) = rememberCouiPullRefresh(refreshing) {
+        refreshAction?.invoke()
+    }
     val content: LazyListScope.() -> Unit = {
         item("profile_notices") { notices() }
         item("user_card") {
@@ -89,8 +94,8 @@ public fun SharedProfilePage(
         CouiPage(
             title = stringResource(Res.string.profile_shared_title),
             modifier = modifier,
-            refreshing = refreshing,
-            onRefresh = onRefresh.takeUnless { model.readOnly },
+            refreshing = pulling,
+            onRefresh = if (refreshAction == null) null else pullRefresh,
             bottomBar = bottomBar,
             actions = actions,
             overlays = {

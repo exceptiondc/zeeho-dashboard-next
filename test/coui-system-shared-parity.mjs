@@ -98,7 +98,8 @@ assert.equal((automationModel.match(/port.perform\(/g) || []).length, 1, 'Only e
 assert.doesNotMatch(automationModel.slice(0, automationModel.indexOf('suspend fun save()')), /port.perform\(/, 'Entry, edits, selection and disposal never persist a draft');
 assert.doesNotMatch(automationModel.slice(automationModel.indexOf('suspend fun retryReadback()')), /port.perform\(/, 'Readback retry never repeats an unconfirmed write');
 assert.match(notificationHistory, /rememberAndroidSystemSession\("notification_history", state, feedback.snackbar\)/);
-assert.match(notificationHistory, /onRefresh = \{ session.refresh\(\) \}/);
+assert.match(notificationHistory, /rememberCouiPullRefresh\(session\.busy\) \{ session\.refresh\(\) \}/);
+assert.match(notificationHistory, /refreshing = pulling, onRefresh = pullRefresh/);
 assert.match(notificationHistory, /item\(key = "history_\$\{entry.stableKey\}"\)/);
 assert.match(notificationHistory, /notificationHistoryStableKey\(row.systemText\("eventId"\), index\)/);
 assert.match(notificationHistory, /SelectionContainer \{/);

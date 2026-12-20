@@ -57,6 +57,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
     }
     LaunchedEffect(search) { if (route == "logs") { delay(250); session.refresh(systemArgs("search" to JsonPrimitive(search))) } }
     fun refresh() { session.refresh(systemArgs("search" to JsonPrimitive(search))) }
+    val (pulling, pullRefresh) = rememberCouiPullRefresh(session.busy, ::refresh)
     CouiPage(title = title, modifier = modifier, onBack = onBack, snackbarHostState = feedback.snackbar,
         actions = {
             if (route == "logs") IconButton(onClick = { searchState.expand() }, modifier = Modifier.toolbarSearchEntry(searchState)) { Icon(COUIIcons.Search, stringResource(Res.string.asp_cu_search_hint)) }
@@ -65,7 +66,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                 modifier = Modifier.toolbarSearchItem(searchState)) {
                 Icon(COUIIcons.Download, stringResource(Res.string.asp_cu_export))
             }
-        }, onRefresh = { refresh() }, topBarContainer = { topBar ->
+        }, refreshing = pulling, onRefresh = pullRefresh, topBarContainer = { topBar ->
             if (route == "logs") Box {
                 ToolbarSearchAnchor(state = searchState) { topBar() }
                 ToolbarFloatingSearchBar(state = searchState, modifier = Modifier.padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())) {

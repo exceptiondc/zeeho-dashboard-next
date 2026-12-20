@@ -62,21 +62,28 @@ internal class AndroidSystemSession(
     val snackbar: SnackbarHostState,
 ) {
     var data by mutableStateOf(JsonObject(emptyMap())); private set
-    var busy by mutableStateOf(false); private set
+    private var commandBusy by mutableStateOf(false)
+    private var activeReads by mutableStateOf(0)
+    val busy: Boolean get() = commandBusy || activeReads > 0
     var loaded by mutableStateOf(false); private set
     var readArgs by mutableStateOf(JsonObject(emptyMap())); private set
     private fun current() = port.repository?.state?.value?.let(identity::matches) != false
     private var readGeneration = 0L
     suspend fun load(args: JsonObject = readArgs) {
-        val generation = ++readGeneration
-        val next = port.read(section, identity, args)
-        currentCoroutineContext().ensureActive()
-        if (current() && generation == readGeneration) { data = next; readArgs = args; loaded = true }
+        activeReads++
+        try {
+            val generation = ++readGeneration
+            val next = port.read(section, identity, args)
+            currentCoroutineContext().ensureActive()
+            if (current() && generation == readGeneration) { data = next; readArgs = args; loaded = true }
+        } finally { activeReads-- }
     }
-    fun refresh(args: JsonObject = readArgs) { scope.launch { protect { load(args) } } }
+    fun refresh(args: JsonObject = readArgs) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { protect { load(args) } }
+    }
     fun run(action: String, args: JsonObject = JsonObject(emptyMap()), after: (JsonObject) -> Unit = {}) {
         if (busy || !current()) return
-        busy = true
+        commandBusy = true
         readGeneration++
         scope.launch {
             try {
@@ -94,7 +101,7 @@ internal class AndroidSystemSession(
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { if (current()) snackbar.showSnackbar(getString(Res.string.sys_failed)) }
-            finally { busy = false }
+            finally { commandBusy = false }
         }
     }
     suspend fun protect(action: suspend () -> Unit) {
@@ -139,8 +146,9 @@ internal fun AndroidSystemCard(content: CardListGroupScope.() -> Unit) {
 private fun AndroidNotificationsPage(state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit, modifier: Modifier) {
     val feedback = rememberAndroidSystemFeedback()
     val session = rememberAndroidSystemSession("notifications", state, feedback.snackbar)
+    val (pulling, pullRefresh) = rememberCouiPullRefresh(session.busy) { session.refresh() }
     CouiPage(title = stringResource(Res.string.asp_cbs_notifications_title), modifier = modifier, onBack = onBack,
-        snackbarHostState = feedback.snackbar, onRefresh = { session.refresh() }) {
+        snackbarHostState = feedback.snackbar, refreshing = pulling, onRefresh = pullRefresh) {
         item("notification_permission") {
             PreferenceCategory(title = stringResource(Res.string.asp_cbs_notification_permission))
             AndroidSystemCard { item { ArrowPreference(title = stringResource(Res.string.asp_cs_permission),

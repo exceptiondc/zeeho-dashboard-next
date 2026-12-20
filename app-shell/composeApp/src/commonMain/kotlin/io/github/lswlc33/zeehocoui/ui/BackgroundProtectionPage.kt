@@ -76,13 +76,14 @@ internal fun BackgroundProtectionPage(
         }
         Unit
     }
+    val (pulling, pullRefresh) = rememberCouiPullRefresh(reading || session.busy) { checkStatus() }
     CouiPage(
         title = stringResource(Res.string.bg_feedback_title),
         modifier = modifier,
         onBack = onBack,
         snackbarHostState = feedback.snackbar,
-        refreshing = reading,
-        onRefresh = checkStatus,
+        refreshing = pulling,
+        onRefresh = pullRefresh,
         overlays = {
             CouiOverlayDialog(
                 show = recentsHelp,
