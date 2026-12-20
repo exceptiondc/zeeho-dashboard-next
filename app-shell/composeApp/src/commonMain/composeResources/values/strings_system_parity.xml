@@ -84,10 +84,9 @@
     <string name="asp_ccap_title">Capture sign-in</string>
     <string name="asp_ccap_vpn_settings">System VPN settings</string>
     <string name="asp_ccap_vpn_settings_hint">If consent was denied or nothing is captured, check this app\'s VPN permission in system settings</string>
-    <string name="asp_clog_detail_off">Off by default: only endpoint, status and duration. Turning it on affects new requests from that point.</string>
+    <string name="asp_clog_detail_off">Off by default; turn it on before reproducing an issue.</string>
     <string name="asp_clog_detail_on">On: new requests record headers, request body and a response excerpt. Stored only in the local log and turns off after 24 hours.</string>
     <string name="asp_clog_detail_title">Detailed network log (24 hours)</string>
-    <string name="asp_clog_search_syntax">Search accepts space-separated words, -exclusions, and field filters such as method:/api:/status:&gt;=400 or dur:&gt;800.</string>
     <string name="asp_cm_backup_pick">Choose migration file</string>
     <string name="asp_cm_backup_scope">Choose a complete ZIP from the old app, or a legacy account-only JSON backup. Limits: 256 MiB per archive; 64 MiB per ride or log. Exceeding a limit rejects the whole import.</string>
     <string name="asp_cm_prepare_title">Bring your data from the old app</string>
@@ -222,7 +221,6 @@
     <string name="asp_cu_export">Export full logs</string>
     <string name="asp_cu_log_current_session">Current launch only</string>
     <string name="asp_cu_log_current_session_missing">The current launch session is unavailable, so this filter cannot be used yet. Refresh and try again.</string>
-    <string name="asp_cu_log_notice">Reads from the existing AppLog journal and masks tokens again before display. Full logs may still contain personal data such as location; share carefully.</string>
     <string name="asp_cu_log_storage">Unified application logs</string>
     <string name="asp_cu_logs">App logs</string>
     <string name="asp_cu_need_account">Add and verify an account first.</string>

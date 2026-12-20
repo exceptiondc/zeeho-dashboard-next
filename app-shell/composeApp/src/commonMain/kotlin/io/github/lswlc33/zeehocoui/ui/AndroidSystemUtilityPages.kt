@@ -25,6 +25,7 @@ import kotlinx.serialization.json.*
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.roundToInt
 
 @Composable
 internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: () -> Unit, modifier: Modifier, onOpen: (String) -> Unit = {}) {
@@ -140,11 +141,9 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                     val labels = listOf(stringResource(Res.string.asp_cu_all_accounts)) + state.accounts.map { it.name.ifBlank { it.confirmedName }.ifBlank { stringResource(Res.string.asp_cu_account) } }
                     AndroidSystemCard {
                         item { AndroidSystemDropdown(Res.string.asp_cu_account, labels, accountIndex, { accountIndex = it }) }
-                        item { BasicComponent(summary = stringResource(Res.string.asp_cu_log_notice)) }
-                        item { BasicComponent(summary = stringResource(Res.string.asp_clog_search_syntax)) }
                     }
                     ChipTabRow(tabs = listOf(Res.string.asp_cu_all_logs, Res.string.asp_cu_requests, Res.string.asp_cu_events, Res.string.asp_cu_errors).map { stringResource(it) },
-                        selectedTabIndex = kind, onTabSelected = { kind = it }, modifier = Modifier.padding(bottom = 16.dp))
+                        selectedTabIndex = kind, onTabSelected = { kind = it }, modifier = Modifier.padding(bottom = 4.dp))
                     ChipTabRow(tabs = listOf(Res.string.asp_cu_all_logs, Res.string.asp_cu_category_network, Res.string.asp_cu_category_task, Res.string.asp_cu_category_action,
                         Res.string.asp_cu_category_background, Res.string.asp_cu_category_notification, Res.string.asp_cu_category_battery, Res.string.asp_cu_category_lifecycle).map { stringResource(it) },
                         selectedTabIndex = category, onTabSelected = { category = it }, modifier = Modifier.padding(bottom = 16.dp))
@@ -183,7 +182,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                 val rows = session.data.systemRows("categories")
                 val complete = rows.isNotEmpty() && rows.all { it["bytes"] is JsonPrimitive && it["bytes"] != JsonNull }
                 item("cache_overview") { AndroidSystemCard {
-                    item { BasicComponent(title = stringResource(Res.string.asp_cu_cache_total), summary = if (complete) rows.sumOf { it.systemLong("bytes") }.toString() else stringResource(Res.string.asp_unknown)) }
+                    item { BasicComponent(title = stringResource(Res.string.asp_cu_cache_total), summary = if (complete) systemByteSize(rows.sumOf { it.systemLong("bytes") }) else stringResource(Res.string.asp_unknown)) }
                     item { AndroidSystemAction(Res.string.asp_cu_cache_recount, { session.refresh() }, !session.busy) }
                 } }
                 item("cache_notice") { AndroidSystemCard { item { BasicComponent(summary = stringResource(Res.string.asp_cu_storage_notice)) } } }
@@ -200,7 +199,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                 specs.forEach { (id, label, hint) -> item("cache_" + id) {
                     val row = rows.firstOrNull { it.systemText("id") == id }
                     val size = if (row?.get("bytes") is JsonPrimitive && row["bytes"] != JsonNull)
-                        stringResource(Res.string.sys_cache_size, row.systemText("bytes"), row.systemText("files")) else stringResource(Res.string.asp_cu_storage_incomplete)
+                        stringResource(Res.string.sys_cache_size, systemByteSize(row.systemLong("bytes")), row.systemText("files")) else stringResource(Res.string.asp_cu_storage_incomplete)
                     AndroidSystemCard { item { CheckboxPreference(title = stringResource(label), summary = size + "\n" + stringResource(hint),
                         checked = id in selected, enabled = row?.systemFlag("clearable") == true && !session.busy,
                         onCheckedChange = { selected = if (it) selected + id else selected - id }) } }
@@ -212,6 +211,19 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
     }
 }
 
+
+
+private fun systemByteSize(bytes: Long): String {
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var unit = 0
+    while (value >= 1024.0 && unit < units.lastIndex) {
+        value /= 1024.0
+        unit++
+    }
+    val shown = if (unit == 0) value.toLong().toString() else (((value * 10.0).roundToInt() / 10.0).toString().removeSuffix(".0"))
+    return "$shown ${units[unit]}"
+}
 
 
 @Composable

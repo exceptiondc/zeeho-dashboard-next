@@ -12,7 +12,7 @@
     <string name="sys_failed">The operation failed. Refresh the page and try again.</string>
     <string name="sys_confirm">Confirm this change</string>
     <string name="sys_clear_body">Delete the selected local records? This cannot be undone. Protected archives and account data are retained.</string>
-    <string name="sys_cache_size">%1$s bytes · %2$s files</string>
+    <string name="sys_cache_size">%1$s · %2$s files</string>
     <string name="sys_count">%1$d records</string>
     <string name="sys_scope">%1$d current vehicles · %2$d retained accounts · %3$d retained vehicles</string>
     <string name="sys_queue">%1$d running · %2$d queued · %3$d retrying · %4$d need login</string>
