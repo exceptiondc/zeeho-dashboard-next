@@ -6,6 +6,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.location.LocationManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,7 +17,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -52,6 +59,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.pow
 
 /** All adjacent samples are retained; gaps and unknown speed keep the existing drawing semantics. */
 private class HistoryTrackDrawSegment(
@@ -405,16 +413,17 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
             var size by remember { mutableStateOf(IntSize.Zero) }
             var camera by remember { mutableStateOf<RideTrackViewport?>(null) }
             var phone by remember { mutableStateOf<HistoryMapPoint?>(null) }
+            var phoneHeading by remember { mutableStateOf<Double?>(null) }
+            var compassHeading by remember { mutableStateOf<Double?>(null) }
             var locating by remember { mutableStateOf(false) }
             var permissionPending by remember { mutableStateOf(false) }
             var permissionResult by remember { mutableStateOf<Boolean?>(null) }
-            var locateJob by remember { mutableStateOf<Job?>(null) }
+            var permissionDenied by remember(request.identity, request.locate) { mutableStateOf(false) }
+            var locationUpdates by remember { mutableStateOf<HistoryMapLocationUpdates?>(null) }
             var locateError by remember { mutableStateOf<HistoryMapLocationError?>(null) }
-            var handledLocate by remember { mutableIntStateOf(0) }
             var manualCamera by remember(request.mode) { mutableStateOf(false) }
             var cameraPositionInitialized by remember(request.mode) { mutableStateOf(false) }
             var locatedCamera by remember { mutableIntStateOf(0) }
-            val scope = rememberCoroutineScope()
             val track = remember(request.track) {
                 var gapPending = false
                 val points = request.track.mapNotNull { point ->
@@ -450,66 +459,119 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
                 if (targets.size == 1) return pointView(targets.first())
                 if (targets.size > 1) {
                     val samples = targets.map { p -> RideTrackSample(p.longitude, p.latitude, RideTrackPolicy.normX(p.longitude), RideTrackPolicy.normY(p.latitude), null, null, null, false) }
-                    return RideTrackPolicy.fit(RideTrack(samples, emptyList(), emptyList(), false, false), size.width, size.height)
+                    val fitted = RideTrackPolicy.fit(RideTrack(samples, emptyList(), emptyList(), false, false), size.width, size.height)
+                    // Parking points are usually tens of meters apart. The shared route fit caps at z17,
+                    // which leaves this two-point parking view much wider than the requested z18 detail view.
+                    val targetZoom = request.zoom.coerceAtMost(19.0)
+                    val targetScale = 256.0 * 2.0.pow(targetZoom)
+                    val minX = samples.minOf { it.x }; val maxX = samples.maxOf { it.x }
+                    val minY = samples.minOf { it.y }; val maxY = samples.maxOf { it.y }
+                    val targetFits = (maxX - minX) * targetScale <= size.width * 0.78 &&
+                        (maxY - minY) * targetScale <= size.height * 0.72
+                    return if (fitted.zoom < targetZoom && targetFits) fitted.copy(zoom = targetZoom) else fitted
                 }
                 return RideTrackViewport(0.5, 0.5, 3.0)
             }
-            suspend fun locateOnce() {
-                if (!isCurrent() || locating) return
-                locating = true; locateError = null
-                try {
-                    val manager = context.getSystemService(LocationManager::class.java)
-                    if (manager == null) { locateError = HistoryMapLocationError.Unsupported; return }
-                    if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                        locateError = HistoryMapLocationError.Permission; return
-                    }
-                    val enabled = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).any {
-                        runCatching { manager.isProviderEnabled(it) }.getOrDefault(false)
-                    }
-                    if (!enabled) { locateError = HistoryMapLocationError.NoService; return }
-                    val result = historyMapLocateOnce(context)
-                    currentCoroutineContext().ensureActive()
-                    if (isCurrent()) {
-                        if (result != null) {
-                            phone = result; manualCamera = false
-                            if (latestRequest.value.mode == null) camera = pointView(result) else locatedCamera++
+            fun stopLocationUpdates() {
+                locationUpdates?.stop()
+                locationUpdates = null
+                locating = false
+                phoneHeading = null
+                compassHeading = null
+            }
+            fun startLocationUpdates() {
+                if (!isCurrent() || !latestRequest.value.locationActive || locationUpdates != null) return
+                val manager = context.getSystemService(LocationManager::class.java)
+                if (manager == null) { locateError = HistoryMapLocationError.Unsupported; return }
+                if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                    locateError = HistoryMapLocationError.Permission
+                    return
+                }
+                val enabled = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).any {
+                    runCatching { manager.isProviderEnabled(it) }.getOrDefault(false)
+                }
+                if (!enabled) { locateError = HistoryMapLocationError.NoService; return }
+                locating = true
+                locateError = null
+                locationUpdates = historyMapStartUpdates(
+                    context = context,
+                    onLocation = { point, bearing ->
+                        if (isCurrent() && latestRequest.value.locationActive) {
+                            val firstFix = phone == null
+                            phone = point
+                            if (bearing != null) phoneHeading = bearing
+                            locating = false
+                            locateError = null
+                            manualCamera = false
+                            if (firstFix) {
+                                if (latestRequest.value.mode == null) camera = pointView(point) else locatedCamera++
+                            }
                         }
-                        else locateError = HistoryMapLocationError.Timeout
+                    },
+                    onError = { error ->
+                        if (isCurrent()) {
+                            locating = false
+                            locateError = error
+                        }
+                    },
+                )
+            }
+            DisposableEffect(Unit) {
+                onDispose { stopLocationUpdates() }
+            }
+            DisposableEffect(request.locationActive, focusedSession) {
+                if (!request.locationActive || !focusedSession) {
+                    compassHeading = null
+                    onDispose { }
+                } else {
+                    val manager = context.getSystemService(SensorManager::class.java)
+                    val sensor = manager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+                    val listener = if (manager != null && sensor != null) object : SensorEventListener {
+                        override fun onSensorChanged(event: SensorEvent) {
+                            if (!isCurrent()) return
+                            val rotation = FloatArray(9)
+                            val orientation = FloatArray(3)
+                            SensorManager.getRotationMatrixFromVector(rotation, event.values)
+                            SensorManager.getOrientation(rotation, orientation)
+                            compassHeading = (Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0
+                        }
+                        override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
+                    } else null
+                    if (listener != null && sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+                    onDispose {
+                        if (listener != null) manager?.unregisterListener(listener)
+                        compassHeading = null
                     }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (_: SecurityException) { if (isCurrent()) locateError = HistoryMapLocationError.Permission }
-                catch (_: Exception) { if (isCurrent()) locateError = HistoryMapLocationError.Other }
-                finally { if (isCurrent()) locating = false }
+                }
             }
             // Keep the launcher registered while an OS permission dialog temporarily removes focus.
             val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
                 permissionPending = false
                 if (identityCurrent()) permissionResult = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
             }
-            LaunchedEffect(focusedSession, permissionResult) {
-                if (!focusedSession) {
-                    locateJob?.cancel(); locateJob = null
-                    locating = false
-                } else if (isCurrent()) {
-                    when (permissionResult) {
-                        true -> { permissionResult = null; locateJob = scope.launch { locateOnce() } }
-                        false -> { permissionResult = null; locateError = HistoryMapLocationError.Permission }
-                        null -> Unit
+            LaunchedEffect(request.locationActive, request.locate, focusedSession, permissionResult, permissionDenied) {
+                if (!request.locationActive || !focusedSession) {
+                    stopLocationUpdates()
+                    return@LaunchedEffect
+                }
+                if (!isCurrent()) return@LaunchedEffect
+                when (permissionResult) {
+                    true -> { permissionResult = null; permissionDenied = false; startLocationUpdates() }
+                    false -> { permissionResult = null; permissionDenied = true; locateError = HistoryMapLocationError.Permission }
+                    null -> if (!permissionDenied && locationUpdates == null && !permissionPending) {
+                        if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+                            startLocationUpdates()
+                        else {
+                            permissionPending = true; locateError = null
+                            permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        }
                     }
                 }
             }
-            LaunchedEffect(request.locate, focusedSession) {
-                if (!request.interactive || request.locate <= handledLocate || !isCurrent()) return@LaunchedEffect
-                handledLocate = request.locate
-                if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
-                    locateJob = scope.launch { locateOnce() }
-                else if (!permissionPending) {
-                    permissionPending = true; permissionResult = null; locateError = null
-                    permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                }
-            }
-            LaunchedEffect(phone, locating, permissionPending, locateError, focusedSession) {
-                if (isCurrent()) latestRequest.value.onLocation?.invoke(HistoryMapLocationState(phone, locating || permissionPending, locateError))
+            LaunchedEffect(phone, phoneHeading, compassHeading, locating, permissionPending, locateError, focusedSession) {
+                if (isCurrent()) latestRequest.value.onLocation?.invoke(
+                    HistoryMapLocationState(phone, locating || permissionPending, locateError, headingDegrees = compassHeading ?: phoneHeading)
+                )
             }
             LaunchedEffect(request.recenter, request.mode, request.zoom, locatedCamera) {
                 manualCamera = false
@@ -595,6 +657,26 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
                         }
                         if (request.mode != HistoryMapMode.Vehicle) phone?.let {
                             val p = point(RideTrackPolicy.normX(it.longitude), RideTrackPolicy.normY(it.latitude))
+                            val heading = compassHeading ?: phoneHeading
+                            if (heading != null) {
+                                val radius = 54.dp.toPx()
+                                val halfAngle = 30.0
+                                val path = Path().apply {
+                                    moveTo(p.x, p.y)
+                                    for (index in 0..18) {
+                                        val angle = Math.toRadians(-90.0 - halfAngle + (halfAngle * 2.0 * index / 18.0))
+                                        lineTo(p.x + (kotlin.math.cos(angle) * radius).toFloat(), p.y + (kotlin.math.sin(angle) * radius).toFloat())
+                                    }
+                                    close()
+                                }
+                                rotate(heading.toFloat(), p) {
+                                    drawPath(path, Brush.radialGradient(
+                                        colors = listOf(HistoryMapUserMarkerColor.copy(alpha = 0.38f), HistoryMapUserMarkerColor.copy(alpha = 0f)),
+                                        center = p,
+                                        radius = radius,
+                                    ))
+                                }
+                            }
                             drawCircle(colors.card, 10.dp.toPx(), p); drawCircle(HistoryMapUserMarkerColor, 7.dp.toPx(), p)
                         }
                         request.playhead?.takeIf { historyMapValid(it.latitude, it.longitude) }?.let {

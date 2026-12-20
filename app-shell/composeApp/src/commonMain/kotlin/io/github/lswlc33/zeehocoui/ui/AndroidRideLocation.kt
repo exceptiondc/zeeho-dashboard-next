@@ -142,7 +142,8 @@ internal fun AndroidRideLocationPage(source: AppState, onBack: () -> Unit, modif
     var device by remember(identity, displaySession) { mutableStateOf(HistoryMapLocationState()) }
     var deviceAt by remember(identity, displaySession) { mutableLongStateOf(0L) }
     val deviceAddress = rememberParkingPointAddress(source, device.point, host, displaySession, requestActive)
-    var locate by remember(identity, source.mapVisible) { mutableIntStateOf(0) }
+    // Request the first device fix when the visible parking session enters the map.
+    var locate by remember(identity, source.mapVisible) { mutableIntStateOf(1) }
     var recenter by remember(identity, source.mapVisible) { mutableIntStateOf(0) }
     var viewportAction by remember(identity) { mutableStateOf("") }
     var viewportActionId by remember(identity) { mutableIntStateOf(0) }
@@ -208,7 +209,8 @@ internal fun AndroidRideLocationPage(source: AppState, onBack: () -> Unit, modif
                         if (displaySession && identity != null && host != null) {
                             host.MapSurface(
                                 HistoryMapRequest(identity, visible = true, latitude = car?.latitude, longitude = car?.longitude,
-                                    recenter = recenter, locate = locate, satellite = satellite, mode = mode, zoom = 16.0,
+                                    recenter = recenter, locate = locate, locationActive = requestActive && mode != HistoryMapMode.Vehicle,
+                                    satellite = satellite, mode = mode, zoom = 19.0,
                                     preserveViewportOnPositionUpdate = true,
                                     onLocation = { readout ->
                                         val latest = repository?.state?.value ?: source

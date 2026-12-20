@@ -56,6 +56,7 @@ enum class HistoryMapMode { Vehicle, Me, Both }
 enum class HistoryMapLocationError { Permission, NoService, Timeout, Unsupported, Other }
 data class HistoryMapLocationState(
     val point: HistoryMapPoint? = null, val locating: Boolean = false, val error: HistoryMapLocationError? = null,
+    val headingDegrees: Double? = null,
 )
 enum class HistoryMapNavigationProvider { Amap, Baidu, Tencent, Google }
 data class HistoryMapRequest(
@@ -65,8 +66,10 @@ data class HistoryMapRequest(
     val longitude: Double? = null,
     val track: List<HistoryMapPoint> = emptyList(),
     val recenter: Int = 0,
-    /** Increased only by the user's locate button; composing a map never requests permission. */
+    /** Callers increment this when a device fix is needed; composing a map never requests permission. */
     val locate: Int = 0,
+    /** Keep device location updates active only while the parking page is visible and focused. */
+    val locationActive: Boolean = false,
     /** Home previews allow the enclosing card to handle taps; detail maps accept gestures. */
     val interactive: Boolean = true,
     val satellite: Boolean = false,
