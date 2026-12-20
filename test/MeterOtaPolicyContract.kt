@@ -38,35 +38,18 @@ private fun state(
 fun main() {
     // 归一化：空格（含全角）与大小写不影响判定。
     val policy = MeterOtaPolicy
-    check(policy.allowedModels().isNotEmpty())
     check(meterVehicleModel(state(model = "ae5i")) == "AE5I")
     check(meterVehicleModel(state(model = " AE4 Pro MY25 ")) == "AE4PROMY25")
     check(meterVehicleModel(state(model = "AE4\u3000Max2+")) == "AE4MAX2+")
 
-    // AE5i 仍放行；AE4 非黑白屏（TFT）配置本次一并放行。
-    val tftModels = listOf(
-        "AE5i", "AE5I", " ae5i ",
-        "AE4 Pro MY25", "AE4 Max MY25",
-        "AE4 Pro2", "AE4 Pro2+", "AE4 Max2", "AE4 Max2+",
-        "AE4 SE+ 升级版", "AE4i Pro+",
+    // OTA 不再按车型/黑白屏清单做推送前拦截：任意正常车辆都可用。
+    val models = listOf(
+        "AE5i", " ae5i ", "AE4 Pro MY25", "AE4 Max2+", "AE4 SE+ 升级版", "AE4i Pro+",
+        "AE4 旧款", "AE4 MY25", "AE3", "AE6 26款", "AE7", "EZ4 Pro", "MO3 Pro", "AE5", "AE4", "", "UNKNOWN",
     )
-    for (model in tftModels) {
-        check(policy.modelAllowed(meterVehicleModel(state(model = model)))) { "应放行：$model" }
+    for (model in models) {
         check(policy.available(state(model = model))) { "手机 OTA 应可用：$model" }
     }
-
-    // 黑白屏（LCD）配置与其它车型保持不放行。
-    val lcdModels = listOf(
-        "AE4 旧款", "AE4 MY25", "AE4 SE+ 旧款",
-        "AE3", "AE3 Pro", "AE3i Pro", "AE6 26款", "AE7", "EZ4 Pro", "MO3 Pro", "AE5", "AE4", "AE4 SE+",
-    )
-    for (model in lcdModels) {
-        check(!policy.modelAllowed(meterVehicleModel(state(model = model)))) { "不应放行：$model" }
-        check(!policy.available(state(model = model))) { "手机 OTA 不应可用：$model" }
-    }
-
-    // 放行表本身只含非黑白屏配置，且不含 AE3 系列。
-    check(policy.allowedModels().none { it.startsWith("AE4MY") || it.contains("旧款") || it.startsWith("AE3") })
 
     // 演示车辆与共享车辆始终不放行。
     check(!policy.available(state(model = "AE4 Pro MY25", demo = true)))
@@ -78,7 +61,7 @@ fun main() {
     check(meterVehicleModel(state(model = "AE4 Max2", homeModel = "")) == "AE4MAX2")
     check(meterVehicleModel(state(model = "AE4 Max2", homeVin = "OTHER", homeModel = "")) == "AE4MAX2")
 
-    // AE5i 专属控制不被 AE4 TFT 车型继承。
+    // AE5i 专属显示/按键控制不被其他车型继承。
     check(policy.ae5iOnly(state(model = "AE5i")))
     check(!policy.ae5iOnly(state(model = "AE4 Pro MY25")))
 
@@ -86,5 +69,5 @@ fun main() {
     check(!policy.available(CouiState()))
     check(!policy.ae5iOnly(CouiState()))
 
-    println("Meter OTA model policy checks passed: " + policy.allowedModels().size + " allowed models")
+    println("Meter OTA access policy checks passed: all normal models allowed")
 }

@@ -27,6 +27,7 @@ import io.github.lswlc33.zeehocoui.data.AppState
 import io.github.lswlc33.zeehocoui.data.PROFILE_SOCIAL_PAGE_SIZE
 import io.github.lswlc33.zeehocoui.data.profileSocialResponseKey
 import io.github.lswlc33.zeehocoui.data.text
+import io.github.lswlc33.zeehocoui.data.profileSignDays
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.platform.LocalProfileHostPort
 import io.github.lswlc33.zeehocoui.ui.CouiBottomSheet
@@ -96,12 +97,12 @@ internal fun profileSocialFromResponses(
     return when (kind) {
         "signin" -> {
             val signin = source("signin_info") as? JsonObject
-            val count = source("signin_count") as? JsonObject
+            val count = state.profileSignDays()
             ProfileSocialSnapshot(
                 hasAccount = true,
                 available = signin?.text("integral", fallback = "—") != "—" && signin != null &&
-                    profileSigninMonth(signin) != null && count?.text("signCount", "count", fallback = "—") != "—" && count != null,
-                signCount = count?.text("signCount", "count", fallback = "—") ?: "—",
+                    profileSigninMonth(signin) != null && count != "—",
+                signCount = count,
                 signScore = signin?.text("integral", fallback = "—") ?: "—",
                 month = profileSigninMonth(signin),
                 days = profileSigninDays(signin),

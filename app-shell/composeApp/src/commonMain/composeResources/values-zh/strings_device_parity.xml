@@ -139,7 +139,7 @@
     <string name="device_parity_unknown">—</string>
     <string name="device_parity_cgs_formula_error">公式无效，无法保存。</string>
     <string name="device_parity_cmota_ae3_title">AE3 系列本地 OTA</string>
-    <string name="device_parity_cmota_ae3_hint">选择仪表原厂 DASH.zip 校验格式与完整性。当前仅提供选包校验。</string>
+    <string name="device_parity_cmota_ae3_hint">T507 升级包校验通过。此格式仅支持本地校验，无法推送。</string>
     <string name="device_parity_cmota_confirm_flash">确认推送并请求刷写？传完后将自动发送刷写指令。刷写不可逆，请保持本页打开和仪表供电。</string>
     <string name="device_parity_cmota_start">开始</string>
     <string name="device_parity_cap_share_permissions">确认分享权限</string>

@@ -72,11 +72,11 @@ final class MeterOtaWire implements AutoCloseable {
         return version;
     }
 
-    void push(File file, String fileName, String version, String md5, Progress progress) throws IOException, JSONException, InterruptedException {
+    void push(File file, String fileName, String version, String md5, String vehicleType, Progress progress) throws IOException, JSONException, InterruptedException {
         long total = file.length();
         if (total <= 0 || total > MAX_FILE) throw new IOException("固件大小无效");
         byte[] metadata = new JSONObject().put("fileName", fileName).put("version", version)
-            .put("md5", md5).put("fileSize", total).put("vehicleType", "AE5I")
+            .put("md5", md5).put("fileSize", total).put("vehicleType", vehicleType)
             .toString().getBytes(StandardCharsets.UTF_8);
         started = true;
         send(1, START, metadata);

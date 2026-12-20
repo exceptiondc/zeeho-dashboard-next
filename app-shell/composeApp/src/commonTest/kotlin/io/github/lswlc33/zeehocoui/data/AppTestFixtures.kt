@@ -58,6 +58,7 @@ internal class SyntheticTransport(private val platform: SyntheticPlatform) : App
     }
     fun reply(request: AppRequest): AppReply {
         val data: JsonElement = when (request.endpointId) {
+            "signin_count" -> buildJsonObject { put("count", 7) }
             "vehicle_list" -> buildJsonArray { add(buildJsonObject { put("vinNo",SYNTHETIC_VEHICLE);put("vehicleName","Synthetic vehicle") }) }
             "account_uid_like", "account_uid_favorite", "account_uid_activity" -> buildJsonObject {
                 put("ps0004_01_004_VO",buildJsonObject { put("id",if (request.token==SYNTHETIC_TOKEN_A) SYNTHETIC_UID_A else SYNTHETIC_UID_B) })

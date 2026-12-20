@@ -14,6 +14,7 @@ import io.github.lswlc33.zeehocoui.data.AppState
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Download
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
 import io.github.suqi8.coui.kmp.icon.extended.Search
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
@@ -60,6 +61,10 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
         actions = {
             if (route == "logs") IconButton(onClick = { searchState.expand() }, modifier = Modifier.toolbarSearchEntry(searchState)) { Icon(COUIIcons.Search, stringResource(Res.string.asp_cu_search_hint)) }
             IconButton(onClick = { refresh() }, modifier = if (route == "logs") Modifier.toolbarSearchItem(searchState) else Modifier) { Icon(COUIIcons.Refresh, stringResource(Res.string.asp_cu_refresh)) }
+            if (route == "logs") IconButton(onClick = { session.run("logs.export") }, enabled = !session.busy,
+                modifier = Modifier.toolbarSearchItem(searchState)) {
+                Icon(COUIIcons.Download, stringResource(Res.string.asp_cu_export))
+            }
         }, onRefresh = { refresh() }, topBarContainer = { topBar ->
             if (route == "logs") Box {
                 ToolbarSearchAnchor(state = searchState) { topBar() }
@@ -170,7 +175,6 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                 item("log_more") { AndroidSystemCard {
                     if (session.data.systemText("next").isNotEmpty()) item { AndroidSystemAction(Res.string.sys_load_more,
                         { session.refresh(systemArgs("after" to JsonPrimitive(session.data.systemText("next")), "search" to JsonPrimitive(search))) }, !session.busy) }
-                    item { AndroidSystemAction(Res.string.asp_cu_export, { session.run("logs.export") }, !session.busy) }
                     item { AndroidSystemAction(Res.string.asp_cu_clear_logs, { confirmation = "logs.clear" }, !session.busy) }
                 } }
             }

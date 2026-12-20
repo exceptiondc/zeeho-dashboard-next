@@ -18,16 +18,16 @@ public final class MeterPackPusher {
 
     public static final String REMOTE_NAME = "GEMINI_PACK.BIN";
 
-    /** 对齐参考实现（ZEEWHO KeyOTA）：发完大小与文件名后各等待 1 秒。 */
-    private static final int SIZE_GAP_MS = 1000;
+    /** 1.8.77 的整包时序。仪表用两次独立 recv 读取大小和文件名，没有帧分隔符。 */
+    private static final int SIZE_GAP_MS = 200;
 
-    private static final int FILENAME_GAP_MS = 1000;
+    private static final int FILENAME_GAP_MS = 2000;
 
     /**
-     * 排空落盘：至少等待 3.5 秒，并且连续 2 秒未再收到仪表回包（ACK / 任何数据）才允许触发；
+     * 排空落盘：至少等待 3 秒，并且连续 2 秒未再收到仪表回包（ACK / 任何数据）才允许触发；
      * 超过 25 秒仍有回包则放弃触发，避免在仪表尚未落盘完成时误发 OTA。
      */
-    private static final int DRAIN_MIN_MS = 3500;
+    private static final int DRAIN_MIN_MS = 3000;
 
     private static final int DRAIN_QUIET_MS = 2000;
 
@@ -47,8 +47,7 @@ public final class MeterPackPusher {
 
     private static final int PORT_CONNECT_TIMEOUT_MS = 1000;
 
-    /** 与参考实现一致，正文按 128 KiB 分块发送。 */
-    private static final int CHUNK = 128 * 1024;
+    private static final int CHUNK = 1024 * 1024;
 
     /** 仪表回执 ACK 的固定三字节序列。 */
     private static final byte ACK_1 = (byte) 0x82;
@@ -174,6 +173,8 @@ public final class MeterPackPusher {
                 long lastLog = 0;
                 while ((n = in.read(buf)) > 0) {
                     checkCurrent(cb);
+                    if (sent + n > total) throw new IOException("pack grew during transfer");
+                    receiver.throwIfBroken();
                     os.write(buf, 0, n);
                     os.flush();
                     sent += n;
@@ -206,13 +207,14 @@ public final class MeterPackPusher {
             stage = "trigger";
             cb.onPhase("trigger");
             cb.onLog("trigger write begin");
+            long beforeTrigger = receiver.receivedBytes();
             os.write("OTA".getBytes(StandardCharsets.ISO_8859_1));
             os.flush();
             cb.onLog("→ OTA");
             stage = "wait";
             cb.onPhase("wait");
             cb.onProgress(sent, total);
-            return observeFlash(receiver, cb);
+            return observeFlash(receiver, cb, beforeTrigger);
         } catch (Exception e) {
             cb.onFailure(e);
             cb.onLog("push failed; stage=" + stage + "; sent=" + sent + "; error=" + InstrumentSocketDiagnostics.errorCode(e));
@@ -250,7 +252,7 @@ public final class MeterPackPusher {
     }
 
     /**
-     * 参考实现 _awaitDrain：轮询会话状态，直到已等待至少 3.5 秒且连续 2 秒无回包；
+     * 参考实现 _awaitDrain：轮询会话状态，直到已等待至少 3 秒且连续 2 秒无回包；
      * 期间连接断开 / 出错 / 持续回包超过 25 秒都抛异常，让调用方放弃发送 OTA。
      */
     private static void awaitDrain(Receiver receiver, Callback cb) throws IOException {
@@ -275,9 +277,8 @@ public final class MeterPackPusher {
         }
     }
 
-    private static Result observeFlash(Receiver receiver, Callback cb) throws IOException {
+    private static Result observeFlash(Receiver receiver, Callback cb, long base) throws IOException {
         long deadline = System.nanoTime() + OBSERVE_WAIT_MS * 1_000_000L;
-        long base = receiver.receivedBytes();
         boolean first = true;
         cb.onLog("trigger write complete; responseWaitMs=" + OBSERVE_WAIT_MS);
         while (System.nanoTime() < deadline) {
@@ -382,7 +383,7 @@ public final class MeterPackPusher {
             }
         }
 
-        /** 跨包统计 0x82 0x86 0x96 序列；保留末尾两字节用于下一个分片。 */
+        /** 跨包统计 ASCII ACK 和 0x82 0x86 0x96 序列；保留末尾两字节用于下一个分片。 */
         private long countAcks(byte[] data, int n) {
             byte[] scan = new byte[tailLength + n];
             System.arraycopy(tail, 0, scan, 0, tailLength);
@@ -390,7 +391,8 @@ public final class MeterPackPusher {
             long count = 0;
             int i = 0;
             while (i + 3 <= scan.length) {
-                if (scan[i] == ACK_1 && scan[i + 1] == ACK_2 && scan[i + 2] == ACK_3) {
+                if ((scan[i] == ACK_1 && scan[i + 1] == ACK_2 && scan[i + 2] == ACK_3)
+                        || (scan[i] == 'A' && scan[i + 1] == 'C' && scan[i + 2] == 'K')) {
                     count++;
                     i += 3;
                 } else {

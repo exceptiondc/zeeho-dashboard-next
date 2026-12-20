@@ -138,7 +138,7 @@
     <string name="device_acceptance_cc_select_characteristic">This controller is not compatible with saving settings yet.</string>
     <string name="device_acceptance_cc_ble_error">Action incomplete. Check the vehicle before reconnecting.</string>
     <string name="device_acceptance_fwc_check">Check for updates</string>
-    <string name="device_acceptance_fwc_hint">Check for a dash firmware update. The offline tool is in the top-right menu. For SW.1.01.15, hold DOWN, then SET/Enter for about 10 seconds until OTA Update appears. Reversing the order enters BT960 update mode. The app waits for port 10086 before sending.</string>
+    <string name="device_acceptance_fwc_hint">Check for a dash firmware update. The offline tool is in the top-right menu.</string>
     <string name="device_acceptance_fwc_no_vehicle">Sign in and select a vehicle first.</string>
     <string name="device_acceptance_fwc_checking">Checking…</string>
     <string name="device_acceptance_fwc_available">An update is available. Use the official update process to install it.</string>

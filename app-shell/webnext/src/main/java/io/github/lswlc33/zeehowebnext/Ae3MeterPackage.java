@@ -28,6 +28,12 @@ final class Ae3MeterPackage {
 
     private Ae3MeterPackage() {}
 
+    static boolean hasManifest(File file) throws IOException {
+        try (ZipFile zip = new ZipFile(file)) {
+            return zip.getEntry(MANIFEST) != null;
+        }
+    }
+
     static String verify(File file) throws Exception {
         if (file.length() <= 0 || file.length() > MeterOtaWire.MAX_FILE)
             throw new IOException("升级包大小超出限制");

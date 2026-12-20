@@ -100,6 +100,8 @@
     <string name="device_wiring_wifi_addresses">Phone %1$s → instrument %2$s</string>
     <string name="device_wiring_wifi_read">Read instrument version</string>
     <string name="device_wiring_wifi_reading">Reading instrument version…</string>
+    <string name="device_wiring_wifi_known">Instrument hotspot recognized. Check that the display shows OTA Update. Offline flashing does not require a version query.</string>
+    <string name="device_wiring_wifi_optional_failed">Could not read the phone OTA version. Offline flashing is still available on this recognized hotspot.</string>
     <string name="device_wiring_wifi_hint">Make sure this is your instrument hotspot. Tap to read the version without scanning or sending firmware.</string>
     <string name="device_wiring_wifi_failed">Could not verify the instrument version. Check the hotspot, instrument address and update mode.</string>
     <string name="device_wiring_wifi_target">Instrument address</string>

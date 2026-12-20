@@ -139,7 +139,7 @@
     <string name="device_parity_unknown">—</string>
     <string name="device_parity_cgs_formula_error">Invalid formula. It cannot be saved.</string>
     <string name="device_parity_cmota_ae3_title">AE3 series local OTA</string>
-    <string name="device_parity_cmota_ae3_hint">Select the original instrument DASH.zip to check its format and integrity. This screen validates packages locally.</string>
+    <string name="device_parity_cmota_ae3_hint">T507 package verified. This format supports local verification only and cannot be sent.</string>
     <string name="device_parity_cmota_confirm_flash">Transfer and request installation? The app sends the request automatically after transfer. Installation is irreversible. Keep this page open and the instrument powered on.</string>
     <string name="device_parity_cmota_start">Start</string>
     <string name="device_parity_cap_share_permissions">Confirm sharing permissions</string>

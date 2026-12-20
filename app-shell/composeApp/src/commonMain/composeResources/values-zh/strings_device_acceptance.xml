@@ -138,7 +138,7 @@
     <string name="device_acceptance_cc_select_characteristic">此控制器暂不兼容，无法保存设置。</string>
     <string name="device_acceptance_cc_ble_error">操作未完成，请检查车辆状态后重新连接。</string>
     <string name="device_acceptance_fwc_check">检查更新</string>
-    <string name="device_acceptance_fwc_hint">检查当前车辆的仪表固件是否有可用更新。离线升级工具在右上角。SW.1.01.15 离线升级先按住 DOWN，再按住 SET/Enter 约 10 秒进入 OTA Update；反序会进入 BT960 升级模式，推送前会等待 10086 端口就绪。</string>
+    <string name="device_acceptance_fwc_hint">检查当前车辆的仪表固件是否有可用更新。离线升级工具在右上角。</string>
     <string name="device_acceptance_fwc_no_vehicle">请先登录并选择车辆。</string>
     <string name="device_acceptance_fwc_checking">正在检查…</string>
     <string name="device_acceptance_fwc_available">检测到可用更新，请通过官方升级流程完成更新。</string>

@@ -818,6 +818,20 @@ public class CastLifecycleCase {
    }
  }
  static void announcementPorts()throws Exception {
+   for (boolean recovers : new boolean[]{true,false}) {
+     java.util.List<Socket> tried=new java.util.ArrayList<>();
+     try (Socket accepted=CastStatusSocket.connect("192.0.2.1",3000,true,0,()->new Socket(){
+       @Override public void connect(SocketAddress target,int timeout)throws IOException {
+         check(((InetSocketAddress)target).getPort()==10930,"retry the same announcement port");
+         tried.add(this);
+         if(tried.size()==1)throw new SocketTimeoutException();
+         if(!recovers)throw new NoRouteToHostException();
+       }
+     },(port,socket,error,ms)->{})) {
+       check(recovers,"persistent route failure cannot succeed");
+     } catch(NoRouteToHostException error) {check(!recovers,"route retry");}
+     check(tried.size()==2 && tried.stream().allMatch(Socket::isClosed),"one bounded retry with new bound socket");
+   }
    for (boolean zeeho : new boolean[]{true, false}) {
      java.util.List<Integer> ports=new java.util.ArrayList<>();
      java.util.List<String> diagnoses=new java.util.ArrayList<>();

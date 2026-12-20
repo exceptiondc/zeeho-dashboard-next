@@ -404,13 +404,15 @@ public class AndroidSystemHostPort(
                 "logs.detail" -> AppLog.setDetailEnabled(app, args.flag("enabled"))
                 "logs.clear" -> AppLog.clear(app)
                 "logs.export" -> {
-                    val text = CouiLogReader.exportText(app, repository.state.value.accounts.map { it.token })
+                    val version = BuildConfig.VERSION_NAME
+                    val text = "App v$version (${BuildConfig.VERSION_CODE})\n" +
+                        CouiLogReader.exportText(app, repository.state.value.accounts.map { it.token })
                     val uri = withContext(Dispatchers.Main.immediate) {
                         suspendCancellableCoroutine<Uri?> { continuation ->
                             check(exportResult == null)
                             exportResult = continuation
                             continuation.invokeOnCancellation { exportResult = null }
-                            export.launch("zeeho-app-log-" + System.currentTimeMillis() + ".txt")
+                            export.launch("zeeho-app-log-v$version-${System.currentTimeMillis()}.txt")
                         }
                     }
                     if (uri != null) {

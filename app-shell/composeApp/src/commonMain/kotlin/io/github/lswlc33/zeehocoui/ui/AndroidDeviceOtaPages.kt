@@ -98,7 +98,6 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
     val feedback = rememberDevicePageFeedback()
     val handle = LocalAndroidDeviceCloud.current
     val model = androidDeviceMeterModel(state)
-    val ae3 = model in setOf("AE3", "AE3PRO", "AE3I", "AE3IPRO")
     val catalogModel = when (model) {
         "AE3", "AE3PRO", "AE3I", "AE3IPRO" -> "ae3"
         "AE5", "AE5I", "AE5IPRO" -> "ae5"
@@ -135,7 +134,7 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
             catalogModel?.let { catalog -> IconButton(onClick = { feedback.host(DeviceHostAction.FirmwareCatalog, mapOf("model" to catalog)) }) {
                 Icon(COUIIcons.Link, stringResource(Res.string.device_acceptance_fwc_catalog), Modifier.size(22.dp))
             } }
-            if (!ae3 || androidDeviceOwnedMeter(state)) IconButton(onClick = { onOpen("ota_push") }) {
+            if (androidDeviceOwnedMeter(state)) IconButton(onClick = { onOpen("ota_push") }) {
                 Icon(CouiMaterialSymbols.Settings, stringResource(Res.string.device_parity_fwc_advanced), Modifier.size(22.dp))
             }
         }) {
@@ -186,7 +185,7 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
         review = AndroidDeviceMeterReview(title, DeviceHostCommand(action, mapOf("packageId" to meter.text("packageId"),
             "revision" to meter.text("revision"), "flash" to "true")), summary)
     }
-    CouiPage(title = stringResource(if (ae3) Res.string.device_parity_cmota_ae3_title else Res.string.device_parity_cmota_title),
+    CouiPage(title = stringResource(Res.string.device_parity_cmota_title),
         onBack = ::back, modifier = modifier, snackbarHostState = feedback.snackbar,
         overlays = {
             AndroidDeviceMeterReviewDialog(review, feedback) { review = null }
@@ -198,7 +197,7 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
         }) {
         item("warn") {
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                BasicComponent(title = stringResource(Res.string.device_parity_cmota_warn_title), summary = stringResource(if (ae3) Res.string.device_parity_cmota_ae3_hint else Res.string.device_parity_cmota_warn_lines))
+                BasicComponent(title = stringResource(Res.string.device_parity_cmota_warn_title), summary = stringResource(Res.string.device_parity_cmota_warn_lines))
             }
         }
         item("package") {
@@ -206,13 +205,17 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item { BasicComponent(title = meter.text("packageName").ifBlank { "—" }, summary = meter.text("packageBytes").takeIf(String::isNotBlank)?.plus(" B")) }
-                    if (meter.containsKey("packageReady")) item { BasicComponent(summary = stringResource(if (meter["packageReady"] == JsonPrimitive(true)) Res.string.device_wiring_package_ready else Res.string.device_wiring_package_failed)) }
+                    if (meter.containsKey("packageReady")) item { BasicComponent(summary = stringResource(when {
+                        meter["localOnly"] == JsonPrimitive(true) -> Res.string.device_parity_cmota_ae3_hint
+                        meter["packageReady"] == JsonPrimitive(true) -> Res.string.device_wiring_package_ready
+                        else -> Res.string.device_wiring_package_failed
+                    })) }
                     item { BasicComponent(title = stringResource(Res.string.device_parity_cmota_pick), enabled = owned && !busy,
                         onClick = { feedback.host(DeviceHostAction.MeterPickPackage, emptyMap()) }) }
                 }
             }
         }
-        if (!ae3) item("connection") {
+        item("connection") {
             val scanning = meter["scanning"] == JsonPrimitive(true)
             val peers = (meter["peers"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             PreferenceCategory(title = stringResource(Res.string.device_parity_cmota_link))
@@ -230,8 +233,12 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
                         item { BasicComponent(title = stringResource(if (wifiNeedsCheck) Res.string.device_wiring_wifi_candidate else Res.string.device_wiring_wifi_target),
                             summary = stringResource(Res.string.device_wiring_wifi_addresses, meter.text("wifiPhone"), wifiAddress)) }
                         if (wifiVersion.isNotBlank()) item { BasicComponent(title = stringResource(Res.string.device_wiring_software), summary = wifiVersion) }
-                        item { BasicComponent(summary = stringResource(if (meter.text("error") == "DEVICE_WIFI_VERSION_FAILED")
-                            Res.string.device_wiring_wifi_failed else Res.string.device_wiring_wifi_hint)) }
+                        item { BasicComponent(summary = stringResource(when {
+                            meter.text("error") == "DEVICE_WIFI_VERSION_FAILED" -> Res.string.device_wiring_wifi_failed
+                            meter.text("error") == "DEVICE_WIFI_OPTIONAL_VERSION_FAILED" -> Res.string.device_wiring_wifi_optional_failed
+                            meter["wifiNeedsCheck"] == JsonPrimitive(false) -> Res.string.device_wiring_wifi_known
+                            else -> Res.string.device_wiring_wifi_hint
+                        })) }
                         item { Button(onClick = {
                             feedback.host(DeviceHostAction.MeterDetect, mapOf("wifiOta" to "true", "revision" to meter.text("revision")))
                         }, enabled = owned && !busy && !connecting && host.foreground,
@@ -295,7 +302,7 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
             }
         }
         if (owned && (ae3 || model == "AE5I") && meter["wifiNeedsCheck"] != JsonPrimitive(true)) item("meter_controls") { AndroidDeviceMeterControls(onReview = { review = it }, feedback = feedback, audioOnly = ae3) }
-        if (!ae3) item("flash") {
+        item("flash") {
             PreferenceCategory(title = stringResource(Res.string.device_parity_cmota_flash))
             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -328,7 +335,7 @@ internal fun AndroidDeviceOtaPushPage(onBack: () -> Unit, onOpen: (String) -> Un
                     if (meter.text("targetVersion").isNotBlank()) BasicComponent(title = stringResource(Res.string.device_wiring_target), summary = meter.text("targetVersion"))
                     Button(onClick = { offer(DeviceHostAction.MeterFlash) }, enabled = canPush, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) { Text(stringResource(Res.string.device_parity_cmota_flash)) }
-                    if (model == "AE5I") Button(onClick = { offer(DeviceHostAction.MeterPhoneOta) }, enabled = canPush, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    Button(onClick = { offer(DeviceHostAction.MeterPhoneOta) }, enabled = canPush, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         materialBackdrop = false) { Text(stringResource(Res.string.device_parity_cmota_phone_ota)) }
                 }
             }

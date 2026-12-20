@@ -59,24 +59,7 @@ internal fun profileSocialResponsesAfterReply(
 }
 
 internal fun profileSigninReplyIsUsable(reply: AppReply, expectedUid: String): Boolean {
-    if (!reply.ok || reply.auth || expectedUid.isBlank()) return false
-    var current = reply.data ?: return false
-    val owners = mutableListOf<JsonObject>()
-    var depth = 0
-    while (depth++ < 4) {
-        val layer = current as? JsonObject ?: break
-        owners += layer
-        val nested = layer["data"]?.takeUnless { it is JsonNull } ?: break
-        if (nested !is JsonObject && nested !is JsonArray) break
-        current = nested
-    }
-    val wrongOwner = owners.any { layer ->
-        listOf("uid", "userId", "userid").any { key ->
-            layer[key]?.takeUnless { it is JsonNull }?.let { (it as? JsonPrimitive)?.content != expectedUid } == true
-        }
-    }
-    if (wrongOwner) return false
-    val payload = current as? JsonObject ?: return false
+    val payload = profileSigninPayload(reply, expectedUid) ?: return false
     return payload["integral"] != null || payload["nowSignDetailVos"] is JsonArray
 }
 
@@ -1056,12 +1039,20 @@ public class AppRepository(
                 val account = if (AppEndpoints.all.getValue(id).vehicle) frame.owner else frame.account
                 val reply = request(id, account?.token ?: fail("NO_ACCOUNT"), frame, guard = ::guard,
                     queryOverride = if (id == "analyse") mapOf("month" to localMonth.replace('-', '.')) else emptyMap())
+                val detail = if (id == "signin_count" && !reply.auth &&
+                    profileSigninPayload(reply, account.userid)?.signinDays("count", "signCount") == null)
+                    readProfileSignin(frame, account.token, localMonth, ::guard) else null
                 mutex.withLock {
                     guard(); currentCoroutineContext().ensureActive()
                     val key = if (id == "analyse") "profile:analyse:" + localMonth else "profile:" + id
                     val before = state.value
-                    val accepted = if (!reply.ok && !reply.auth) before.responses[key]?.takeIf { it.ok } ?: reply else reply
-                    mutableState.value = before.copy(responses = before.responses + (key to accepted))
+                    val transientFailure = !reply.ok && !reply.auth && detail?.ok != true && detail?.auth != true
+                    val accepted = if (transientFailure) before.responses[key]?.takeIf { it.ok } ?: reply else reply
+                    var responses = before.responses + (key to accepted)
+                    if (detail != null && (detail.ok || detail.auth) && detail.receivedAt >= (responses["profile:signin_info"]?.receivedAt ?: 0)) {
+                        responses = responses + ("profile:signin_info" to detail)
+                    }
+                    mutableState.value = before.copy(responses = responses)
                 }
             } }.joinAll()
         }
@@ -1157,16 +1148,7 @@ public class AppRepository(
             requireCurrent(frame)
             if (sequence != profileSigninSequence) fail("STALE_RESULT")
         }
-        val endpoint = AppFeatureEndpoints.byId["signin_info"] ?: fail("ENDPOINT_UNKNOWN")
-        if (endpoint.method != "GET" || endpoint.write || endpoint.vehicle) fail("PROFILE_SIGNIN_ENDPOINT_INVALID")
-        val spec = mutex.withLock {
-            guard(); currentCoroutineContext().ensureActive()
-            appFeatureRequestSpec(endpoint, mapOf("month" to localMonth), null, state.value, platform.nowMillis())
-        }
-        val reply = executeCaptured(
-            AppRequest(endpoint.id, spec.path, token, spec.query, endpoint.method, spec.body, endpoint.h5, guard = ::guard),
-            frame, ::guard,
-        )
+        val reply = readProfileSignin(frame, token, localMonth, ::guard)
         mutex.withLock {
             guard(); currentCoroutineContext().ensureActive()
             if (!reply.ok || reply.auth) return@withLock
@@ -1174,6 +1156,19 @@ public class AppRepository(
             mutableState.value = current.copy(responses = current.responses + ("profile:signin_info" to reply))
         }
         return reply
+    }
+
+    private suspend fun readProfileSignin(frame: Frame, token: String, localMonth: String, guard: () -> Unit): AppReply {
+        val endpoint = AppFeatureEndpoints.byId["signin_info"] ?: fail("ENDPOINT_UNKNOWN")
+        if (endpoint.method != "GET" || endpoint.write || endpoint.vehicle) fail("PROFILE_SIGNIN_ENDPOINT_INVALID")
+        val spec = mutex.withLock {
+            guard(); currentCoroutineContext().ensureActive()
+            appFeatureRequestSpec(endpoint, mapOf("month" to localMonth), null, state.value, platform.nowMillis())
+        }
+        return executeCaptured(
+            AppRequest(endpoint.id, spec.path, token, spec.query, endpoint.method, spec.body, endpoint.h5, guard = guard),
+            frame, guard,
+        )
     }
 
     /** A visible parking page refreshes only its owner's position; failures keep the current point. */

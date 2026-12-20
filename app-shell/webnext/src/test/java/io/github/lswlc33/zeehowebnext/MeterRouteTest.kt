@@ -26,7 +26,24 @@ class MeterRouteTest {
         assertEquals(online, selectMeterWifi(listOf(online)))
         assertNull(selectMeterWifi(listOf(online))?.route)
         assertEquals(candidate, selectMeterWifi(listOf(online, candidate)))
+        val known = candidate.copy(ssid = "ZEEHO-Fixture", needsCheck = false)
+        assertEquals(known, selectMeterWifi(listOf(candidate, known)))
+        assertNull(selectMeterWifi(listOf(known, known.copy(ssid = "ZEEHO-other"))))
         assertNull(selectMeterWifi(listOf(candidate, candidate.copy(ssid = "other"))))
+    }
+
+    @Test
+    fun temporarySsidRedactionKeepsOnlyTheSameRoute() {
+        val phone = InetAddress.getByName("192.168.0.42")
+        val route = MeterRoute(InetAddress.getByName("192.168.0.1"), null)
+        val known = MeterWifi(route, phone, "ZEEHO-Fixture", needsCheck = false)
+        val hidden = known.copy(ssid = null, needsCheck = true)
+        assertEquals(known, hidden.keepIdentity(known))
+        for (changed in listOf(hidden.copy(phone = InetAddress.getByName("192.168.0.43")),
+            hidden.copy(route = null), hidden.copy(online = true), hidden.copy(ssid = "other"),
+            hidden.copy(route = route.copy(address = InetAddress.getByName("192.168.0.2"))))) {
+            assertEquals(changed, changed.keepIdentity(known))
+        }
     }
 
     @Test

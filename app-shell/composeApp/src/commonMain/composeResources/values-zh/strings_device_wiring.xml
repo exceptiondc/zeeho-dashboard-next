@@ -100,6 +100,8 @@
     <string name="device_wiring_wifi_addresses">手机 %1$s → 仪表 %2$s</string>
     <string name="device_wiring_wifi_read">读取仪表版本</string>
     <string name="device_wiring_wifi_reading">正在读取仪表版本…</string>
+    <string name="device_wiring_wifi_known">已识别仪表热点。离线整包刷写无需读取版本，请先确认仪表显示 OTA Update。</string>
+    <string name="device_wiring_wifi_optional_failed">未读到手机 OTA 版本。已识别的仪表热点仍可用于离线整包刷写。</string>
     <string name="device_wiring_wifi_hint">请先确认这是你的仪表热点。无需扫描，点击只读取版本，不发送固件。</string>
     <string name="device_wiring_wifi_failed">未能核对仪表版本。请检查热点、仪表地址和升级模式。</string>
     <string name="device_wiring_wifi_target">仪表地址</string>

@@ -74,6 +74,7 @@ internal fun deviceNotice(code: String) = when (code) {
     "DEVICE_MODEL_UNSUPPORTED" -> Res.string.device_wiring_model_unsupported
     "DEVICE_NOT_CONNECTED" -> Res.string.device_wiring_disconnected
     "DEVICE_WIFI_VERSION_FAILED" -> Res.string.device_wiring_wifi_failed
+    "DEVICE_WIFI_OPTIONAL_VERSION_FAILED" -> Res.string.device_wiring_wifi_optional_failed
     "DEVICE_PACKAGE_INVALID" -> Res.string.device_wiring_package_failed
     "DEVICE_FILE_TOO_LARGE" -> Res.string.device_wiring_file_large
     "HOST_REQUIRED" -> Res.string.device_wiring_host_required

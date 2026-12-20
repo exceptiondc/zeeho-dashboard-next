@@ -129,7 +129,7 @@ test('manual Wi-Fi OTA uses a user-requested read and rechecks the same route be
   assert.match(route, /!allowCandidate \|\| caps.hasCapability\(NetworkCapabilities.NET_CAPABILITY_WIFI_P2P\)/);
   assert.match(route, /!validated && local != null/);
   assert.match(host, /meterWifi != wifi[\s\S]*?meterRevision\+\+[\s\S]*?"wifiVersion" to JsonNull/);
-  assert.match(host, /meterRevision != revision[\s\S]*?findMeterWifi\(app, allowCandidate = true\) != wifi/);
+  assert.match(host, /meterRevision != revision[\s\S]*?findMeterWifi\(app, allowCandidate = true\)\?\.keepIdentity\(wifi\) != wifi/);
   const check = host.slice(host.indexOf('private suspend fun checkMeterWifi('), host.indexOf('private suspend fun detectMeter('));
   assert.match(check, /expectedRevision != revision.toString\(\)[\s\S]*?withOtaVersion\(target, ::valid\)[\s\S]*?valid\(\)\s*meter\("wifiVersion"/);
   assert.doesNotMatch(check, /\.push\(|pushPackage\(|ensureP2p\(/);

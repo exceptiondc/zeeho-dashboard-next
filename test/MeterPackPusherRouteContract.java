@@ -88,9 +88,9 @@ public final class MeterPackPusherRouteContract {
             throw new AssertionError(mode + ": " + result + " " + events + " " + socket.body);
         }
         List<String> expectedLog = new ArrayList<>(List.of("push begin; bytes=7; flash=true", "✓ pack check ok",
-                "tcp connected; attempts=1", "size sent; bytes=7; waitMs=1000",
-                "filename sent; name=GEMINI_PACK.BIN; waitMs=1000", "→ body done; sent=7; expected=7",
-                "drain begin; minMs=3500; quietMs=2000; maxMs=25000"));
+                "tcp connected; attempts=1", "size sent; bytes=7; waitMs=200",
+                "filename sent; name=GEMINI_PACK.BIN; waitMs=2000", "→ body done; sent=7; expected=7",
+                "drain begin; minMs=3000; quietMs=2000; maxMs=25000"));
         if (interrupted) {
             expectedLog.add("push failed; stage=drain; sent=7; error=IOException");
             if (logs.contains("trigger write begin")) throw new AssertionError("Stale route attempted trigger");
@@ -115,7 +115,7 @@ public final class MeterPackPusherRouteContract {
             java.util.regex.Matcher matcher = java.util.regex.Pattern
                     .compile("drain complete; acks=(\\d+); received=(\\d+); waitedMs=(\\d+)").matcher(line);
             if (!matcher.matches()) throw new AssertionError("Malformed drain log: " + line);
-            if (Long.parseLong(matcher.group(3)) < 3500) {
+            if (Long.parseLong(matcher.group(3)) < 3000) {
                 throw new AssertionError("Drain ended before the minimum wait: " + line);
             }
             return "drain complete; acks=" + matcher.group(1) + "; received=" + matcher.group(2);

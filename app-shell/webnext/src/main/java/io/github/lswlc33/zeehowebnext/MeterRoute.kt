@@ -50,7 +50,16 @@ internal data class MeterWifi(
 internal fun selectMeterWifi(networks: List<MeterWifi>): MeterWifi? {
     val targets = networks.filter { it.route != null }
     if (targets.isEmpty()) return networks.singleOrNull()
-    return targets.singleOrNull()
+    // A second unverified local network must not hide the recognized instrument.
+    val known = targets.filterNot { it.needsCheck }
+    return known.ifEmpty { targets }.singleOrNull()
+}
+
+// Android may redact the SSID between two reads of the same bound Wi-Fi.
+internal fun MeterWifi.keepIdentity(previous: MeterWifi?): MeterWifi {
+    if (previous?.ssid == null || ssid != null || route == null || route != previous.route ||
+        phone != previous.phone || online != previous.online) return this
+    return previous
 }
 
 // 网关和 DHCP 只提供只读查询的候选地址，不是仪表身份证明。

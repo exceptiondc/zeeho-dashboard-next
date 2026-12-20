@@ -68,4 +68,13 @@ function resourceMap(dir){const values=new Map();for(const file of fs.readdirSyn
 const en=resourceMap('values'),zh=resourceMap('values-zh');
 for(const [name,source] of pages)for(const match of source.matchAll(/Res\.string\.([A-Za-z0-9_]+)/g)){assert.ok(en.has(match[1]),name+' missing English resource '+match[1]);assert.ok(zh.has(match[1]),name+' missing Chinese resource '+match[1]);}
 for(const [key,value] of en){if(!key.startsWith('sys_'))continue;assert.ok(zh.has(key),key+' missing Chinese resource');assert.deepEqual(value.match(/%\d+\$[sd]/g)??[],zh.get(key).match(/%\d+\$[sd]/g)??[],key+' format mismatch');}
+
+const logPage = read(shared+'ui/AndroidSystemUtilityPages.kt');
+const logActions = logPage.slice(logPage.indexOf('actions = {'), logPage.indexOf('topBarContainer ='));
+assert.match(logActions, /if \(route == "logs"\) IconButton\(onClick = \{ session.run\("logs.export"\) \}, enabled = !session.busy,[\s\S]*?Icon\(COUIIcons.Download, stringResource\(Res.string.asp_cu_export\)/);
+assert.equal(logPage.split('session.run("logs.export")').length, 2);
+assert.ok(host.includes('val version = BuildConfig.VERSION_NAME'));
+assert.ok(host.includes('zeeho-app-log-v$version-${System.currentTimeMillis()}.txt'));
+assert.ok(host.includes('App v$version (${BuildConfig.VERSION_CODE})'));
+assert.match(host, /CouiLogReader.exportText\(app, repository.state.value.accounts.map/);
 console.log('System host source contracts passed: lexical syntax, paired resources, identity/cancellation, explicit writes, task evidence and complete archive rollback.');
