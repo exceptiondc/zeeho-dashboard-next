@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
 
 /** Native work only. Cloud requests and their confirmation/readback live in common UI. */
-enum class MediaCapability { Files, Playback, AudioEditing, SoundTransfer, WallpaperRendering, WallpaperTransfer, ScreenCast, CarLife, HomeWallpaper, VehicleArtwork }
+enum class MediaCapability { Files, Playback, AudioEditing, SoundTransfer, SoundDirect, WallpaperRendering, WallpaperTransfer, ScreenCast, CarLife, HomeWallpaper, VehicleArtwork }
 enum class MediaAssetKind { Audio, Image, Model }
 
 /** sourceRef is opaque to common UI; bytes are bounded and belong to this selection. */
@@ -65,7 +65,7 @@ interface MediaHostPort {
     suspend fun audioCatalog(): String? = null
     suspend fun scanSound(identity: AppFeatureIdentity): Boolean = false
     /** true only after the vehicle acknowledges this payload. Does not update the cloud. */
-    suspend fun sendSound(identity: AppFeatureIdentity, address: String, audioNo: Int, payload: ByteArray): Boolean = false
+    suspend fun sendSound(identity: AppFeatureIdentity, address: String, deviceName: String, audioNo: Int, payload: ByteArray): Boolean = false
     /**
      * Native cast action. Hosts without ScreenCast support must return false; "start" is successful
      * only when the native capture and transport actually accept the request.

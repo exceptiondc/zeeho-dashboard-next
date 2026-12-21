@@ -141,8 +141,9 @@
     <string name="media_cs_write_failed">Write failed</string>
     <string name="media_cs_connection">Step 2: Connect to vehicle</string>
     <string name="media_cs_vehicle">Current vehicle</string>
+    <string name="media_cs_target_missing">Bluetooth target is missing from the current vehicle home data</string>
     <string name="media_cs_environment">BLE environment not ready</string>
-    <string name="media_cs_permission_note">Bluetooth scan/connect or location permission is missing</string>
+    <string name="media_cs_permission_note">Bluetooth connection permission is missing</string>
     <string name="media_cs_bluetooth_off">Bluetooth is off</string>
     <string name="media_cs_location_off">Location services are off (required for scanning on Android 11 and below)</string>
     <string name="media_cs_scan">Scan for vehicle</string>

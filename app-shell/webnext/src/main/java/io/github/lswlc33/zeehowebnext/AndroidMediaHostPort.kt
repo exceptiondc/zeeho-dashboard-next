@@ -444,8 +444,7 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
     }
     private suspend fun soundSession(identity:AppFeatureIdentity):CouiSoundSession {
         check(foreground && current(identity))
-        val permissions=if(Build.VERSION.SDK_INT>=31) arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT)
-            else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION)
+        val permissions=if(Build.VERSION.SDK_INT>=31) arrayOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyArray()
         check(requestPermissions(permissions))
         if(app.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled!=true) {
             requestActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
@@ -460,12 +459,11 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         }
         return checkNotNull(sound)
     }
-    override suspend fun scanSound(identity:AppFeatureIdentity):Boolean { soundSession(identity).scan(); return true }
-    override suspend fun sendSound(identity:AppFeatureIdentity,address:String,audioNo:Int,payload:ByteArray):Boolean {
+    override suspend fun sendSound(identity:AppFeatureIdentity,address:String,deviceName:String,audioNo:Int,payload:ByteArray):Boolean {
         require(payload.isNotEmpty() && payload.size<=CouiSoundFrame.MAX_PAYLOAD)
         val held=soundSession(identity); check(soundWait==null)
         val wait=CompletableDeferred<Boolean>(); soundWait=wait
-        try { check(foreground && current(identity)); held.send(address,audioNo,payload.copyOf())
+        try { check(foreground && current(identity)); held.send(address,audioNo,payload.copyOf(),deviceName)
             val acknowledged=withTimeout(CouiSoundSession.sendTimeoutMs(payload.size)) { wait.await() }
             check(current(identity)); return acknowledged
         } finally { if(soundWait===wait) soundWait=null; held.close(); if(sound===held) { sound=null; soundIdentity=null } }

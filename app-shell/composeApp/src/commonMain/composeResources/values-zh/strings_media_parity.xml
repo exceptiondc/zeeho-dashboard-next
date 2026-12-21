@@ -141,8 +141,9 @@
     <string name="media_cs_write_failed">写入失败</string>
     <string name="media_cs_connection">第二步：连接车机</string>
     <string name="media_cs_vehicle">当前车辆</string>
+    <string name="media_cs_target_missing">当前车辆首页未提供音效蓝牙信息</string>
     <string name="media_cs_environment">BLE 环境未就绪</string>
-    <string name="media_cs_permission_note">缺少蓝牙扫描/连接或定位权限</string>
+    <string name="media_cs_permission_note">缺少蓝牙连接权限</string>
     <string name="media_cs_bluetooth_off">蓝牙未开启</string>
     <string name="media_cs_location_off">定位服务未开启（安卓 11 及以下扫描需要）</string>
     <string name="media_cs_scan">扫描车机</string>

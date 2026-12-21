@@ -518,6 +518,7 @@ public class IosMediaHostPort(
     override suspend fun sendSound(
         identity: AppFeatureIdentity,
         address: String,
+        deviceName: String,
         audioNo: Int,
         payload: ByteArray,
     ): Boolean {
