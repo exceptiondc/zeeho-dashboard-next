@@ -379,7 +379,6 @@ fun CouiPageTopBar(
             bottomContent = bottomContent,
         )
     } else {
-        // The settings home bar keeps the default title morph, so the small title stays pinned.
         val home = style == CouiTopBarStyle.SettingsHome
         TopAppBar(
             title = title,
@@ -397,6 +396,9 @@ fun CouiPageTopBar(
             actions = actions,
             searchState = searchState,
             bottomContent = bottomContent,
+            // With a search bar below the title, the large title scrolls away on collapse and only
+            // the search bar stays pinned; without one it morphs into the small title.
+            fadeLargeTitleOnCollapse = searchState != null,
         )
     }
 }

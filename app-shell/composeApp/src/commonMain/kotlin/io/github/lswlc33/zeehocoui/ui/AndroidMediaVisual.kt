@@ -1350,7 +1350,7 @@ internal fun AndroidMediaVehicleModelPage(state:AppState,onBack:()->Unit,onOpen:
         } }
         if (downloadingKey.isNotEmpty()) {
             item("download-progress") {
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val pct = downloadProgress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

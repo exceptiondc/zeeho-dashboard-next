@@ -8,9 +8,9 @@
 - Bundle ID：`io.github.lswlc33.zeehocoui.ios`；iOS 15.0+，arm64 真机与 arm64 模拟器。当前未配置 Intel/x86_64 模拟器。
 - [ComposeView.swift](ZeehoCouiApp/ComposeView.swift) 将原生 `IosSystemSurfaces` delegate 传给 Kotlin `MainViewController`。COUI 页面和业务仍由共享 Kotlin 实现；Swift 负责 WidgetKit、ActivityKit、App Group 与系统扩展接口。
 - scheme 同时构建宿主、`ZeehoCouiWidgets.appex` 和静态 `ZeehoSystemShared.framework`。桌面组件最低 iOS 15.4，实时活动最低 iOS 16.1，交互式 AppIntent 按钮最低 iOS 17；低系统按源码 availability 分支降级。
-- Kotlin 2.4.20、Compose Multiplatform 1.11.1、COUI 2.1.0、AGP 9.3.1；Android 使用新 `com.android.kotlin.multiplatform.library` 插件的 `kotlin { android { ... } }` DSL，不使用旧 `androidTarget()`。
+- Kotlin 2.4.20、Compose Multiplatform 1.11.1、COUI 2.3.0、AGP 9.3.1；Android 使用新 `com.android.kotlin.multiplatform.library` 插件的 `kotlin { android { ... } }` DSL，不使用旧 `androidTarget()`。
 - `commonMain` 通过本地 composite 将 `io.github.lswlc33:zeeho-native-shared-kmp` 替换为 [native-shared KMP 根](../native-shared/build.gradle.kts)。Apple 使用源码构建的 klib，不依赖 JVM jar。
-- Android 与本机 JVM 编译/业务测试 target 均保持 17。COUI 2.1.0 导航的 reified helper 含 JVM 21 内联字节码，已在共享 UI 的 `CouiNavigationCompat` 中使用同版本非内联注册原语和可保存 back stack；该适配与弹层 registry 一样依赖固定库内部契约，升级 COUI 时必须复核。iOS target 只在 macOS 注册；其他主机调用 framework 任务会明确报错，不生成替代产物。
+- Android 与本机 JVM 编译/业务测试 target 均保持 17。COUI 2.3.0 导航的 reified helper 含 JVM 21 内联字节码，已在共享 UI 的 `CouiNavigationCompat` 中使用同版本非内联注册原语和可保存 back stack；该适配与弹层 registry 一样依赖固定库内部契约，升级 COUI 时必须复核。iOS target 只在 macOS 注册；其他主机调用 framework 任务会明确报错，不生成替代产物。
 
 ## Mac 构建
 

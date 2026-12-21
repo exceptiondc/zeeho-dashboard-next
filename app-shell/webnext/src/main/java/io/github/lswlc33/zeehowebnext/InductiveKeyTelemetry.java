@@ -136,7 +136,7 @@ final class InductiveKeyTelemetry {
                 floating(values, field, telemetry, meta, "tempC", MIN_TEMP_C, MAX_TEMP_C);
                 break;
             case 9:
-                // FD field9 是两条胎压/胎温记录组成的伪 JSON，完整校验后按前轮、后轮输出。
+                // FD field9 是两条胎压/胎温记录组成的伪 JSON，按前轮、后轮解析后逐项验值。
                 tirePressure(values, telemetry, meta);
                 break;
             default:
@@ -341,16 +341,16 @@ final class InductiveKeyTelemetry {
             catch (NumberFormatException invalid) { put(meta, "reason", "unverified_shape"); return; }
             if (!Double.isFinite(readings[i])) { put(meta, "reason", "unverified_shape"); return; }
         }
-        if (readings[0] < 100 || readings[0] > 400 || readings[2] < 100 || readings[2] > 400
-                || readings[1] < -50 || readings[1] > 150 || readings[3] < -50 || readings[3] > 150) {
-            put(meta, "reason", "out_of_range");
-            return;
-        }
-        put(telemetry, "tireKpaA", readings[0]);
-        put(telemetry, "tireTempCA", readings[1]);
-        put(telemetry, "tireKpaB", readings[2]);
-        put(telemetry, "tireTempCB", readings[3]);
-        put(meta, "reason", "kpa_unit_unverified");
+        boolean outOfRange = false;
+        if (readings[0] >= 100 && readings[0] <= 400) put(telemetry, "tireKpaA", readings[0]);
+        else outOfRange = true;
+        if (readings[1] >= -50 && readings[1] <= 150) put(telemetry, "tireTempCA", readings[1]);
+        else outOfRange = true;
+        if (readings[2] >= 100 && readings[2] <= 400) put(telemetry, "tireKpaB", readings[2]);
+        else outOfRange = true;
+        if (readings[3] >= -50 && readings[3] <= 150) put(telemetry, "tireTempCB", readings[3]);
+        else outOfRange = true;
+        put(meta, "reason", outOfRange ? "out_of_range" : "kpa_unit_unverified");
     }
 
     private static String digest(byte[] bytes) {

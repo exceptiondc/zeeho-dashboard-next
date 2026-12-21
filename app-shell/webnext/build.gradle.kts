@@ -255,10 +255,10 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     implementation(project(":composeApp"))
     implementation("io.github.lswlc33:zeeho-native-shared:1.0.0")
-    implementation("io.github.suqi8.coui.kmp:coui-ui-android:2.1.0")
-    implementation("io.github.suqi8.coui.kmp:coui-preference-android:2.1.0")
-    implementation("io.github.suqi8.coui.kmp:coui-icons-android:2.1.0")
-    implementation("io.github.suqi8.coui.kmp:coui-blur-android:2.1.0")
+    implementation("io.github.suqi8.coui.kmp:coui-ui-android:2.3.0")
+    implementation("io.github.suqi8.coui.kmp:coui-preference-android:2.3.0")
+    implementation("io.github.suqi8.coui.kmp:coui-icons-android:2.3.0")
+    implementation("io.github.suqi8.coui.kmp:coui-blur-android:2.3.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     // 页面转场：上游 COUI 示例用的就是 navigation3 的 NavDisplay（页面滑入/淡入，
     // 不是硬切），这里跟同一套版本，避免自己手搓转场与返回手势对不齐。

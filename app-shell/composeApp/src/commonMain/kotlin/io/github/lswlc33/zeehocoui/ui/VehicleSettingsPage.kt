@@ -82,7 +82,7 @@ fun VehicleSettingsPage(
                     if (!names.add(group.name)) names.remove(group.name)
                     expandedCsv = names.joinToString(",")
                 }
-                Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 10.dp),
+                Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 13.dp),
                     cornerRadius = 18.dp, insideMargin = PaddingValues(0.dp)) {
                     Column {
                         val title = text(group.title, emptyList())

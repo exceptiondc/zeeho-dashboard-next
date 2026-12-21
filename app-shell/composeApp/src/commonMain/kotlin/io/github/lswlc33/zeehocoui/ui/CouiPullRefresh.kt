@@ -45,6 +45,6 @@ internal fun CouiPullToRefresh(isRefreshing: Boolean, onRefresh: () -> Unit, ind
         modifier = Modifier.fillMaxSize(), contentPadding = indicatorPadding,
         pullToRefreshState = rememberPullToRefreshState(), color = quiet, circleSize = 15.dp,
         refreshTexts = listOf(stringResource(Res.string.ios_pull_down), stringResource(Res.string.ios_pull_release), stringResource(Res.string.ios_working), stringResource(Res.string.ios_pull_done)),
-        refreshTextStyle = TextStyle(fontSize = 13.sp, color = quiet), content = content,
+        refreshTextStyle = TextStyle(fontSize = 13.sp, color = quiet, fontFamily = COUITheme.fontFamily), content = content,
     )
 }

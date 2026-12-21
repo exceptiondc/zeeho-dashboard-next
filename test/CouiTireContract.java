@@ -30,11 +30,17 @@ public final class CouiTireContract {
             "{\"sensorA\":245,23}", "{\"sensorA\":245,23,\"sensorB\":255}",
             "{\"sensorA\":245,23,\"sensorB\":255,25,\"sensorC\":250,25}",
             "{\"sensorA\":245,23,\"sensorA\":255,25}",
-            "{\"sensorA\":99,23,\"sensorB\":255,25}", "{\"sensorA\":401,23,\"sensorB\":255,25}",
-            "{\"sensorA\":245,-51,\"sensorB\":255,25}", "{\"sensorA\":245,23,\"sensorB\":255,151}",
             "{\"sensorA\":NaN,23,\"sensorB\":255,25}", "{\"sensorA\":245,Infinity,\"sensorB\":255,25}",
             "{\"sensorA\":245,23,\"sensorB\":1e999,25}", "{\"sensorA\":245..5,23,\"sensorB\":255,25}",
             "{\"sensorA\":245e,23,\"sensorB\":255,25}", "{\"sensorA\":\"245\",23,\"sensorB\":255,25}"}) rejected(invalid);
+        JSONObject frontPressureOut = data("{\"sensorA\":99,23,\"sensorB\":255,25}");
+        check(frontPressureOut.length()==3 && !frontPressureOut.has("tireKpaA") && frontPressureOut.optDouble("tireKpaB",Double.NaN)==255,"bad front pressure does not suppress rear");
+        JSONObject rearPressureOut = data("{\"sensorA\":245,23,\"sensorB\":99,25}");
+        check(rearPressureOut.length()==3 && !rearPressureOut.has("tireKpaB") && rearPressureOut.optDouble("tireKpaA",Double.NaN)==245,"bad rear pressure does not suppress front");
+        JSONObject frontTempOut = data("{\"sensorA\":245,-51,\"sensorB\":255,25}");
+        check(frontTempOut.length()==3 && !frontTempOut.has("tireTempCA") && frontTempOut.optDouble("tireKpaA",Double.NaN)==245,"bad front temperature does not suppress pressure");
+        JSONObject rearTempOut = data("{\"sensorA\":245,23,\"sensorB\":255,151}");
+        check(rearTempOut.length()==3 && !rearTempOut.has("tireTempCB") && rearTempOut.optDouble("tireKpaB",Double.NaN)==255,"bad rear temperature does not suppress pressure");
         byte[] valid=payload(VALID);
         check(InductiveKeyTelemetry.decode(0xfd,java.util.Arrays.copyOf(valid,valid.length-1)).optJSONObject("telemetry").length()==0,"truncated protobuf rejected");
         check(InductiveKeyTelemetry.decode(0xfd,InductiveKeyCodec.join(valid,valid)).optJSONObject("telemetry").length()==0,"duplicate field9 rejected");

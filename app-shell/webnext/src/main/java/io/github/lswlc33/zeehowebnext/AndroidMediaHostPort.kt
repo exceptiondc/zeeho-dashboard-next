@@ -434,6 +434,14 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         mutable.update { it.copy(sound=json(value)) }
         if(value.optString("state") in setOf("done","error")) soundWait?.complete(value.optString("state")=="done" && value.optString("reason")=="vehicle_acked")
     }
+    private fun clearSoundSession() {
+        sound?.close()
+        sound = null
+        soundIdentity = null
+        soundWait?.cancel()
+        soundWait = null
+        mutable.update { it.copy(sound = JsonObject(emptyMap())) }
+    }
     private suspend fun soundSession(identity:AppFeatureIdentity):CouiSoundSession {
         check(foreground && current(identity))
         val permissions=if(Build.VERSION.SDK_INT>=31) arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT)
@@ -842,7 +850,7 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
     }
     private val identityWatcher=scope.launch {
         repository.state.collect {
-            if(soundIdentity?.let(::current)==false) { sound?.close();sound=null;soundIdentity=null;soundWait?.cancel();soundWait=null }
+            if(soundIdentity?.let(::current)==false) clearSoundSession()
             if (wallpaperIdentity?.let(::current) == false) discardWallpaperPreparation()
             if (castOwner?.let(::current) == false) {
                 clearCastLink(); CastService.stopSession(app); castOwner = null
@@ -852,7 +860,7 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         }
     }
     fun pause() {
-        stopPreview();sound?.close();sound=null;soundIdentity=null;soundWait?.cancel();soundWait=null
+        stopPreview();clearSoundSession()
         // Visiting Wi-Fi settings may stop the Activity. Retain only that foreground hand-off.
         if (!openingWallpaperWifiSettings) discardWallpaperPreparation()
     }

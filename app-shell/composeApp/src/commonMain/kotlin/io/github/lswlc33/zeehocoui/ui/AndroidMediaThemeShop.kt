@@ -345,7 +345,7 @@ internal fun AndroidMediaThemeDetailPage(
                 AndroidMediaNote(stringResource(Res.string.tshop_no_preview))
             } else {
                 val main = images.firstOrNull() ?: cover
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), insideMargin = PaddingValues(0.dp)) {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), insideMargin = PaddingValues(0.dp)) {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                         AndroidMediaRemoteImage(session, main.orEmpty(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
@@ -353,7 +353,7 @@ internal fun AndroidMediaThemeDetailPage(
             }
         }
         if (cover != null && video != null) item("video") {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), insideMargin = PaddingValues(0.dp)) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), insideMargin = PaddingValues(0.dp)) {
                 Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                         AndroidMediaRemoteImage(session, cover, stringResource(Res.string.tshop_video_cover), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

@@ -238,7 +238,7 @@ internal fun AndroidDeviceInductive3Page(state: AppState?, onBack: () -> Unit, m
             }
         }) {
         item("vehicle3") {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item { BasicComponent(title = stringResource(Res.string.device_parity_ciu_vehicle_label),
                         summary = state?.vehicle?.name?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.device_parity_ciu_no_vehicle)) }

@@ -108,7 +108,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                     val json = open
                     val request = json.systemText("kind") == "request" || json.systemText("method").isNotBlank() && json.systemText("url").isNotBlank()
                     var pretty by remember(open) { mutableStateOf(true) }
-                    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
                         CardListGroup { item { SwitchPreference(title = stringResource(Res.string.sys_panel_log_pretty), checked = pretty, onCheckedChange = { pretty = it }) } }
                     }
                     val reqRaw = json.systemText("reqBody")
@@ -231,7 +231,7 @@ private fun systemByteSize(bytes: Long): String {
 private fun SystemLogDetailSection(title: String, raw: String, pretty: Boolean, truncated: Boolean = false, copyable: Boolean = false) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val shown = if (pretty) systemLogFormat(raw) else raw
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp)) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)

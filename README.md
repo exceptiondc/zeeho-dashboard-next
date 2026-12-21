@@ -72,7 +72,7 @@ bash tools/ci-build-ios.sh
 | [Android Gradle Plugin](https://developer.android.com/build) | Android 打包与资源处理 | 9.3.1 | 构建时 |
 | [Kotlin](https://github.com/JetBrains/kotlin) | 编译器与序列化插件 | 2.4.20 | 构建时 |
 | [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) | 跨平台 Compose UI 与资源 | 1.11.1 | 构建时 / 运行时 |
-| [COUI](https://github.com/suqi8/coui) | 原生界面控件、图标、模糊与导航 | 2.1.0 | 运行时 |
+| [COUI](https://github.com/suqi8/coui) | 原生界面控件、图标、模糊与导航 | 2.3.0 | 运行时 |
 | [AndroidX](https://github.com/androidx/androidx) | Activity Compose / Navigation 3 | 1.13.0 / 1.1.4 | 运行时 |
 | [Kotlinx Coroutines](https://github.com/Kotlin/kotlinx.coroutines) | 协程并发 | 1.11.0 | 运行时 / 测试时 |
 | [Kotlinx Serialization](https://github.com/Kotlin/kotlinx.serialization) | JSON 编解码 | 1.12.0 | 运行时 |

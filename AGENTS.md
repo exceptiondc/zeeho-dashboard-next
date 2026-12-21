@@ -21,7 +21,7 @@
 - `docs/verification/`：历史 UI 取证目录仅在外部证据工作区按需生成，不是当前仓库入口；不把本机归档或未提交截图当作当前验收依据。
 - 车辆设置集中在 `app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/vehicle/settings/`；先查[车辆设置](docs/架构与维护/05-车辆设置.md)与[生产目录生成的条目索引](docs/架构与维护/A-车辆设置条目索引.md)，新增条目从 Catalog 登记，不另写页面白名单或手工计数。
 
-应用显示名为“几何面板”，`applicationId=io.github.lswlc33.zeehocoui`，与旧面板并装。工程使用 Kotlin、Jetpack Compose、COUI 2.1.0；COUI skill 固定自 `suqi8/coui` 的 `coui17` commit `550c1c51a18ca97eec7b706cdafb2a8fb6da4ff0`。Android `minSdk=26`、`targetSdk=35`、`compileSdk=37`，JVM target 17。
+应用显示名为“几何面板”，`applicationId=io.github.lswlc33.zeehocoui`，与旧面板并装。工程使用 Kotlin、Jetpack Compose、COUI 2.3.0；COUI skill 对应 `suqi8/coui` 的 `v2.3.0` commit `4b87ffbfca58a8d5faa3952a9c34304c3afc0bf5`。Android `minSdk=26`、`targetSdk=35`、`compileSdk=37`，JVM target 17。
 
 ## 架构与修改边界
 
