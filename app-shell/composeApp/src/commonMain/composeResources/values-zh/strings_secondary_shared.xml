@@ -8,7 +8,8 @@
     <string name="secondary_home_settings_mode_aggregate">聚合</string>
     <string name="secondary_home_settings_map">地图</string>
     <string name="secondary_home_settings_map_amap">高德地图</string>
-    <string name="secondary_home_settings_map_amap2">高德地图 2</string>
+    <string name="secondary_home_settings_map_amap2">几何源</string>
+    <string name="secondary_home_settings_map_amap3">韭菜源</string>
     <string name="secondary_home_settings_account_detail">账号详情</string>
     <string name="secondary_home_settings_account_name">账号名</string>
     <string name="secondary_home_settings_login_state">登录状态</string>

@@ -8,7 +8,8 @@
     <string name="secondary_home_settings_mode_aggregate">Aggregate</string>
     <string name="secondary_home_settings_map">Map</string>
     <string name="secondary_home_settings_map_amap">Amap</string>
-    <string name="secondary_home_settings_map_amap2">Amap 2</string>
+    <string name="secondary_home_settings_map_amap2">Jihe source</string>
+    <string name="secondary_home_settings_map_amap3">Jiucai source</string>
     <string name="secondary_home_settings_account_detail">Account detail</string>
     <string name="secondary_home_settings_account_name">Account name</string>
     <string name="secondary_home_settings_login_state">Login state</string>

@@ -14,7 +14,7 @@ import kotlin.math.roundToLong
 import kotlin.math.tan
 
 /**
- * 「高德地图 2」的官方静态图（REST staticmap）。
+ * 「几何源」「韭菜源」共用的官方静态图（REST staticmap）；身份由 provider 决定。
  *
  * 为什么不在交互地图上按 XYZ 瓦片逐块请求静态图：每张静态图都会各自渲染一份地名、水印和注记，
  * 拼起来会在每个瓦片边界重复水印、截断地名；拖动时边界扫过屏幕，看起来就是「瓦片不断跳动」。
@@ -93,9 +93,10 @@ internal object AmapStaticMap {
      * 取一张静态图。内部会吸附坐标格再请求，所以返回的 shot 带的是**吸附后**的经纬度，
      * 调用方画图时必须用它做锚点，否则标记会和底图错开。
      *
-     * 缓存键 = 坐标格 + zoom + size + dark（深浅两版分开存，切主题不会串色）。
+     * 缓存键 = provider + 坐标格 + zoom + size + dark（不同来源和深浅两版都分开存）。
      */
     suspend fun shot(
+        provider: String,
         lat: Double,
         lon: Double,
         zoom: Int,
@@ -108,11 +109,11 @@ internal object AmapStaticMap {
         val w = widthPx.coerceIn(1, MAX_SIZE)
         val h = heightPx.coerceIn(1, MAX_SIZE)
         val grid = snap(lat, lon, z)
-        val key = keyOf(grid, z, w, h, dark)
+        val key = keyOf(provider, grid, z, w, h, dark)
         cache.get(key)?.let { return AmapStaticMapShot(it, grid.lat, grid.lon, z, w, h) }
         if (dark) {
             // 深色版优先复用已缓存的白天原图只做像素变换：切深色不必再等一轮网络。
-            val light = cache.get(keyOf(grid, z, w, h, false))
+            val light = cache.get(keyOf(provider, grid, z, w, h, false))
             if (light != null) {
                 val darkened = mapDarkenedCopy(light)
                 cache.put(key, darkened)
@@ -122,17 +123,22 @@ internal object AmapStaticMap {
         val now = System.currentTimeMillis()
         val failed = failedAt[key]
         if (!retryFailed && failed != null && now - failed < RETRY_MS) return null
-        val raw = CouiAmapRegeo.staticMap(grid.lat, grid.lon, z, w, h)
+        val raw = CouiAmapRegeo.staticMap(provider, grid.lat, grid.lon, z, w, h)
         if (raw == null) {
             failedAt[key] = now
             return null
         }
         failedAt.remove(key)
-        cache.put(keyOf(grid, z, w, h, false), raw)
+        cache.put(keyOf(provider, grid, z, w, h, false), raw)
         val out = if (dark) mapDarkenedCopy(raw) else raw
         cache.put(key, out)
         return AmapStaticMapShot(out, grid.lat, grid.lon, z, w, h)
     }
+
+    /** 旧调用方未指定地图源时沿用几何源身份。 */
+    suspend fun shot(
+        lat: Double, lon: Double, zoom: Int, widthPx: Int, heightPx: Int, dark: Boolean, retryFailed: Boolean = false,
+    ): AmapStaticMapShot? = shot(CouiMapProvider.AMAP2, lat, lon, zoom, widthPx, heightPx, dark, retryFailed)
 
     /** 用户点「重试」时清掉失败节流，让同一张图可以立刻再请求一次。 */
     fun clearFailures() = failedAt.clear()
@@ -153,6 +159,6 @@ internal object AmapStaticMap {
         return Grid(slat, slon, ix, iy)
     }
 
-    private fun keyOf(grid: Grid, z: Int, w: Int, h: Int, dark: Boolean): String =
-        "$z/${grid.ix}/${grid.iy}/${w}x$h/" + (if (dark) "d" else "l")
+    private fun keyOf(provider: String, grid: Grid, z: Int, w: Int, h: Int, dark: Boolean): String =
+        "$provider/$z/${grid.ix}/${grid.iy}/${w}x$h/" + (if (dark) "d" else "l")
 }

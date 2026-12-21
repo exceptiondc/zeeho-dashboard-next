@@ -147,12 +147,13 @@ internal fun rememberParkingPointAddress(
 @Composable
 internal fun ParkingMapProviderPreference(onUnavailable: () -> Unit) {
     val host = LocalHistoryHostPort.current
-    val providers = remember(host) { host?.supportedMapProviders()?.ifEmpty { listOf("amap", "amap2") } ?: listOf("amap", "amap2") }
+    val providers = remember(host) { host?.supportedMapProviders()?.ifEmpty { listOf("amap", "amap2", "amap3") } ?: listOf("amap", "amap2", "amap3") }
     val provider = host?.mapProvider() ?: providers.first()
     val labels = providers.map { id ->
         when (id) {
             "apple" -> stringResource(Res.string.parking_source_apple)
             "amap2" -> stringResource(Res.string.parking_source_amap2)
+            "amap3" -> stringResource(Res.string.parking_source_amap3)
             else -> stringResource(Res.string.parking_source_amap)
         }
     }

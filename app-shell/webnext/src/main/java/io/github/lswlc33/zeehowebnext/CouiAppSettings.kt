@@ -155,15 +155,18 @@ internal fun CouiAppSettingsSheet(
                         items = listOf(
                             stringResource(R.string.home_settings_map_amap),
                             stringResource(R.string.home_settings_map_amap2),
+                            stringResource(R.string.home_settings_map_amap3),
                         ),
                         selectedIndex = when (map) {
                             CouiMapProvider.AMAP2 -> 1
+                            CouiMapProvider.AMAP3 -> 2
                             else -> 0
                         },
                         title = stringResource(R.string.home_settings_map),
                         onSelectedIndexChange = { index ->
                             map = when (index) {
                                 1 -> CouiMapProvider.AMAP2
+                                2 -> CouiMapProvider.AMAP3
                                 else -> CouiMapProvider.AMAP
                             }
                             preferences.edit().putString(CouiMapProvider.KEY, map).apply()

@@ -8,9 +8,9 @@ internal data class CouiMapTileCenter(val lat: Double, val lon: Double)
 internal data class CouiMapTilePlacement(val request: CouiMapTileRequest, val left: Int, val top: Int, val width: Int, val height: Int)
 
 internal object CouiMapTileGeometry {
-    fun zoom(provider: String, zoom: Float): Int = zoom.roundToInt().coerceIn(if (provider == "amap2") 4 else 3, 18)
+    fun zoom(provider: String, zoom: Float): Int = zoom.roundToInt().coerceIn(if (CouiMapProvider.usesStaticMap(provider)) 4 else 3, 18)
 
-    /** 瓦片中心（墨卡托）——栅格瓦片与「高德地图 2」的静态整图都用同一套归一化坐标。 */
+    /** 瓦片中心（墨卡托）——栅格瓦片与两个静态整图源都用同一套归一化坐标。 */
     fun center(z: Int, x: Int, y: Int): CouiMapTileCenter {
         val count = 2.0.pow(z)
         return CouiMapTileCenter(atan(sinh(PI * (1.0 - 2.0 * (y + 0.5) / count))) * 180.0 / PI,

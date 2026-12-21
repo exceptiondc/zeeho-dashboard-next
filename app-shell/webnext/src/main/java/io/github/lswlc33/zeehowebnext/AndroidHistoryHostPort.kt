@@ -380,7 +380,7 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
     override fun mapProvider(): String = rememberMapProvider()
 
     override suspend fun saveMapProvider(provider: String): Boolean {
-        if (provider != CouiMapProvider.AMAP && provider != CouiMapProvider.AMAP2) return false
+        if (provider != CouiMapProvider.AMAP && !CouiMapProvider.usesStaticMap(provider)) return false
         return withContext(Dispatchers.IO) { context.getSharedPreferences("coui_ui", 0).edit().putString(CouiMapProvider.KEY, provider).commit() }
     }
 
