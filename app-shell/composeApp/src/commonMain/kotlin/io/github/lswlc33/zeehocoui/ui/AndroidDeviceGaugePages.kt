@@ -1021,7 +1021,7 @@ internal fun AndroidDeviceGaugeSettingsPage(onBack: () -> Unit, onOpen: (String)
                 summary = (if (validFormula) "" else stringResource(Res.string.device_parity_cgs_formula_error) + "\n") +
                     stringResource(Res.string.device_parity_cgs_formula_summary) + "\n" + stringResource(Res.string.device_parity_cgs_current_summary),
                 onDismissRequest = { formulaShown = false }, customContent = {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
                         InputPreference(value = formula, onValueChange = { formula = it.take(AndroidDeviceGaugeFormula.MAX_FORMULA_LENGTH) },
                             title = stringResource(Res.string.device_parity_cgs_power_formula), hint = AndroidDeviceGaugeFormula.DEFAULT_POWER_FORMULA, maxCount = AndroidDeviceGaugeFormula.MAX_FORMULA_LENGTH)
                     }
@@ -1036,7 +1036,7 @@ internal fun AndroidDeviceGaugeSettingsPage(onBack: () -> Unit, onOpen: (String)
                 summary = (if (validMaxPower) "" else stringResource(Res.string.device_parity_cgs_max_power_error) + "\n") +
                     stringResource(Res.string.device_parity_cgs_max_power_summary),
                 onDismissRequest = { maxPowerShown = false }, customContent = {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
                         InputPreference(
                             value = maxPowerInput,
                             onValueChange = { maxPowerInput = it.filter(Char::isDigit).take(5) },
@@ -1057,7 +1057,7 @@ internal fun AndroidDeviceGaugeSettingsPage(onBack: () -> Unit, onOpen: (String)
                 summary = (if (validBoostThreshold) "" else stringResource(Res.string.device_parity_cgs_max_power_error) + "\n") +
                     stringResource(Res.string.device_parity_cgs_boost_threshold_summary),
                 onDismissRequest = { boostThresholdShown = false }, customContent = {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
                         InputPreference(
                             value = boostThresholdInput,
                             onValueChange = { boostThresholdInput = it.filter(Char::isDigit).take(5) },

@@ -103,7 +103,7 @@ internal fun AndroidDeviceExternalContent(onBack: () -> Unit, modifier: Modifier
             CouiOverlayDialog(show = candidate != null && snapshot.vehicleAvailable, title = stringResource(Res.string.device_parity_cext_connect_title),
                 summary = candidate?.name?.ifBlank { stringResource(Res.string.device_parity_cext_unnamed_device) },
                 onDismissRequest = ::dismiss, customContent = {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
                         CardListGroup {
                             item { BasicComponent(summary = stringResource(Res.string.device_parity_cext_connect_hint)) }
                             item { CouiOverlayLifetime { OverlayDropdownPreference(title = stringResource(Res.string.device_parity_cext_family),

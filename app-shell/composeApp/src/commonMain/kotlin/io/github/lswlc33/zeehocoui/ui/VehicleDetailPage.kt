@@ -56,7 +56,7 @@ internal fun VehicleDetailPage(
                 summary = stringResource(Res.string.vman_alias_hint),
                 onDismissRequest = { aliasDraft = null },
                 customContent = {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
                         InputPreference(value = aliasDraft ?: "", onValueChange = { aliasDraft = it.take(20) },
                             title = stringResource(Res.string.vman_alias), maxCount = 20)
                     }

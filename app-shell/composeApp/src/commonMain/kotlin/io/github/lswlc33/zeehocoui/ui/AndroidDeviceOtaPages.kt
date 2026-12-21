@@ -359,11 +359,11 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
             CouiOverlayDialog(show = showAdd, title = stringResource(Res.string.ota_add), onDismissRequest = ::closeAdd) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     InputView(value = draftUrl, onValueChange = { if (it.length <= 4096) { draftUrl = it; addFailed = false } },
-                        title = stringResource(Res.string.ota_source), modifier = Modifier.fillMaxWidth())
+                        title = stringResource(Res.string.ota_source), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                     InputView(value = draftName, onValueChange = {
                         if (it.length <= 60 && it.none(Char::isISOControl)) draftName = it
-                    }, title = stringResource(Res.string.ota_tab_name), modifier = Modifier.fillMaxWidth())
-                    if (addFailed) Text(stringResource(Res.string.ota_add_failed), color = COUITheme.colorScheme.error, style = COUITheme.textStyles.bodyS)
+                    }, title = stringResource(Res.string.ota_tab_name), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                    if (addFailed) Text(stringResource(Res.string.ota_add_failed), Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = COUITheme.colorScheme.error, style = COUITheme.textStyles.bodyS)
                     DialogButtonBar(
                         negative = DialogButtonBarAction(stringResource(Res.string.ios_cancel), onClick = ::closeAdd),
                         positive = DialogButtonBarAction(stringResource(Res.string.ota_save_source),

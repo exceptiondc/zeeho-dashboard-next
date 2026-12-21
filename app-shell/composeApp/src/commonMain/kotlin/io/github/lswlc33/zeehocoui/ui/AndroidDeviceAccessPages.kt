@@ -81,7 +81,7 @@ internal fun AndroidDeviceSharePage(state: AppState?, onBack: () -> Unit, modifi
         overlays = {
             CouiOverlayDialog(show = editor, title = stringResource(if (edit == null) Res.string.device_parity_cap_share_add else Res.string.device_parity_cap_share_permissions),
                 onDismissRequest = { editor = false }, customContent = {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
                         CardListGroup {
                             item { if (edit == null) InputPreference(value = phone, onValueChange = { phone = it.filter { char -> char in '0'..'9' }.take(11) },
                                 title = stringResource(Res.string.device_parity_cap_phone), hint = stringResource(Res.string.device_parity_cap_phone_hint),
@@ -255,7 +255,7 @@ internal fun AndroidDeviceNfcPage(state: AppState?, onBack: () -> Unit, modifier
             }
             CouiOverlayDialog(show = rename != null, title = stringResource(Res.string.device_parity_cap_nfc_rename),
                 onDismissRequest = { rename = null }, customContent = {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
                         InputPreference(value = draft, onValueChange = { draft = it.take(20) },
                             title = stringResource(Res.string.device_parity_cap_nfc_name), maxCount = 20)
                     }

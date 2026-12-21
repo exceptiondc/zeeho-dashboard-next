@@ -127,7 +127,7 @@ internal fun AutomationSettingsPage(
                 summary = if (timeWasInvalid) stringResource(Res.string.automation_time_repair) else stringResource(Res.string.automation_time_shared),
                 onDismissRequest = { timeDialog = false },
                 customContent = {
-                    TimePicker(value = timeDraft, onValueChange = { timeDraft = it; timeConfirmed = true }, is24Hour = true,
+                    TimePicker(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), value = timeDraft, onValueChange = { timeDraft = it; timeConfirmed = true }, is24Hour = true,
                         hourUnit = stringResource(Res.string.automation_hour), minuteUnit = stringResource(Res.string.automation_minute))
                 },
             ) {
