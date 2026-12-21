@@ -1,6 +1,6 @@
 # ColorOS widget → COUI component
 
-Packages (all under `io.github.suqi8.coui.kmp`): coui-ui — `basic` (components), `overlay` / `window` (dialogs, sheets), `layout` (`DialogButtonBar`, `DialogButtonBarAction`, `DialogDefaults`), `theme` (`COUITheme`, `ThemeController`, `ColorSchemeMode`), `effect` (`LocalMaterialBackdrop`, `LocalPopupMaterialBlur`, `LocalCOUIMaterialEffectEnabled`), `utils` (`overScrollVertical`, `scrollEndHaptic`, haptics), `icon` (`COUIIcons` + basic icons), `interfaces` (`ExperimentalScrollBarApi`); coui-preference — `preference`, `menu`, `popup`; coui-blur — `blur`; coui-icons — `icon.extended` (`COUIIcons.<Name>`); coui-squircle — `squircle`; coui-nav — `nav.core`, `nav.transition`. Before using a component, open its source for the exact signature; the KDoc names the ColorOS widget it ports.
+Packages (all under `io.github.suqi8.coui.kmp`): coui-ui — `basic` (components), `overlay` / `window` (dialogs, sheets), `layout` (`DialogButtonBar`, `DialogButtonBarAction`, `DialogDefaults`), `theme` (`COUITheme`, `ThemeController`, `ColorSchemeMode`), `effect` (`LocalMaterialBackdrop`, `LocalPopupMaterialBlur`, `LocalPanelMaterialBlur`, `LocalCOUIMaterialEffectEnabled`), `utils` (`overScrollVertical`, `scrollEndHaptic`, haptics), `icon` (`COUIIcons` + basic icons), `interfaces` (`ExperimentalScrollBarApi`); coui-preference — `preference`, `menu`, `popup`; coui-blur — `blur`; coui-icons — `icon.extended` (`COUIIcons.<Name>`); coui-squircle — `squircle`; coui-nav — `nav.core`, `nav.transition`. Before using a component, open its source for the exact signature; the KDoc names the ColorOS widget it ports.
 
 ## Overlay vs Window
 
@@ -15,7 +15,7 @@ Most pop-ups exist twice:
 | --- | --- |
 | Page with collapsing title | `Scaffold` + `TopAppBar(scrollBehavior = COUIScrollBehavior())` (or the skill's `CouiPage`) |
 | Pinned small toolbar | `SmallTopAppBar` |
-| Settings home bar with search | `TopAppBar(expandedHeight = 116.dp, largeTitleFontSize = 40.sp, titlePadding = 24.dp, largeTitleBottomMargin = 18.dp, searchState = searchState, bottomContent = { TopAppBarSearchBar(…) })` with `val searchState = rememberTopAppBarSearchState(active = searching)` |
+| Settings home bar with search | `TopAppBar(expandedHeight = 116.dp, largeTitleFontSize = 40.sp, titlePadding = 24.dp, largeTitleBottomMargin = 18.dp, fadeLargeTitleOnCollapse = true, searchState = searchState, bottomContent = { TopAppBarSearchBar(…) })` with `val searchState = rememberTopAppBarSearchState(active = searching)` |
 | Search under any top bar (in place, linked with the bar like the ColorOS Settings search) | `TopAppBarSearchBar` + `rememberTopAppBarSearchState` + `Modifier.topAppBarSearchContent` / `topAppBarSearchResults` |
 | Capsule under a top bar that only opens something else | `TopAppBarSearchSlot(inputField = { InputField(expanded = false, …) })` |
 | Toolbar search that grows out of the search icon | `ToolbarSearchAnchor`, `ToolbarFloatingSearchBar`, `rememberToolbarSearchState`, `Modifier.toolbarSearchEntry/Item` |
@@ -75,8 +75,10 @@ Most pop-ups exist twice:
 
 ## Theme and effects
 
-- `COUITheme(controller = ThemeController(ColorSchemeMode.…, keyColor = …))`; colours `COUITheme.colorScheme` (official COUI slot names: `primary`, `labelPrimary`, `labelSecondary`, `labelTertiary`, `backgroundWithCard`, `cardBackground`, `divider`, `container4`, …; check `theme/Colors.kt`), text `COUITheme.textStyles` (`headlineXS`, `bodyL`, `bodyM`, `bodyS`, `buttonM`, …).
+- `COUITheme(controller = ThemeController(ColorSchemeMode.…, keyColor = …, darkStyle = …))` (`DarkStyle.Enhanced / Medium / Gentle`, `null` follows the system; `COUITheme.systemDarkStyle` is non-null only where there is a system style to follow); font for hand-built `TextStyle`s: `COUITheme.fontFamily`; colours `COUITheme.colorScheme` (official COUI slot names: `primary`, `labelPrimary`, `labelSecondary`, `labelTertiary`, `backgroundWithCard`, `cardBackground`, `divider`, `container4`, …; check `theme/Colors.kt`), text `COUITheme.textStyles` (`headlineXS`, `bodyL`, `bodyM`, `bodyS`, `buttonM`, …).
 - Material switch: `LocalCOUIMaterialEffectEnabled` (turn off for a flat, opaque look).
+- `Chip`, `SuggestionChip`, `IconChip` and `ChipGroup` draw the plain COUIChip fills, without the material; for a row of chips with the COUI 17 glass, use `ChipTab` / `ChipTabRow`. Without a `LocalMaterialBackdrop` they flatten the material over `LocalMaterialPageColor`, which `Scaffold` and `Card` provide; provide it yourself when the row sits on a surface of your own.
+- A `TopAppBarSearchBar` linked through `searchState` has no shadow while it rests in the page, like the ColorOS Settings home; do not add one.
 - Smooth corners: `LocalSquircleEnabled`, `Modifier.squircleBackground` / `squircleBorder` / `squircleClip` (coui-squircle).
 - Haptics: `rememberCouiHaptic()` with `CouiHapticEffect` (`Switch`, `Strength`, `ScrollEdge`, `SteppingShort`, `EdgeShort`, …).
 - Keyboard focus ring: `Modifier.couiFocusStroke`.
