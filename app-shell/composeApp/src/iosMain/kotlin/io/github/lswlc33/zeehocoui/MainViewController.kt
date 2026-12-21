@@ -28,6 +28,8 @@ import io.github.lswlc33.zeehocoui.platform.LocalDeviceHostPort
 import io.github.lswlc33.zeehocoui.platform.IosMallHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalMallHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalMediaHostPort
+import io.github.lswlc33.zeehocoui.platform.LocalCurrentMediaHostPort
+import io.github.lswlc33.zeehocoui.platform.NoCurrentMediaHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalSystemHostPort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -144,6 +146,7 @@ private fun createMainViewController(
             LocalDeviceHostPort provides deviceHostPort,
             LocalProfileHostPort provides profilePort,
             LocalMediaHostPort provides mediaPort,
+            LocalCurrentMediaHostPort provides NoCurrentMediaHostPort,
             LocalMallHostPort provides mallPort,
             LocalVehicleSettingsPlatformPort provides vehicleSettingsPort,
             LocalHistoryHostPort provides historyPort,

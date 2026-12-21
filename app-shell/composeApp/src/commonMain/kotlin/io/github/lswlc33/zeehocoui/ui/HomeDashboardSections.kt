@@ -38,7 +38,7 @@ import kotlin.math.round
 class HomeDashboardPlatformSlots(
     val cardSurface: @Composable (Modifier, @Composable () -> Unit) -> Unit = { m, content -> Card(m) { content() } },
     val controlSurface: @Composable (Modifier, @Composable () -> Unit) -> Unit = { m, content ->
-        Box(m.mediaHomeSurfaceBackground(RoundedCornerShape(18.dp), COUITheme.colorScheme.cardBackground), contentAlignment = Alignment.Center) { content() }
+        Box(m.mediaHomeSurfaceBackground(RoundedCornerShape(18.dp), CardDefaults.defaultColors().color), contentAlignment = Alignment.Center) { content() }
     },
     val compactSurface: @Composable (Modifier, (() -> Unit)?, @Composable () -> Unit) -> Unit = { m, click, content ->
         Card(m.then(if (click == null) Modifier else Modifier.clickable(onClick = click)), cornerRadius = CardDefaults.CornerRadius,

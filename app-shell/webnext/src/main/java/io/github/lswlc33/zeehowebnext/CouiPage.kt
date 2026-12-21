@@ -74,6 +74,7 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.overScrollVertical
 import io.github.suqi8.coui.kmp.utils.rememberCOUIFlingBehavior
 import io.github.suqi8.coui.kmp.utils.scrollEndHaptic
+import io.github.lswlc33.zeehocoui.ui.LocalMediaRootWallpaper
 import io.github.suqi8.coui.kmp.basic.PullToRefresh
 import io.github.suqi8.coui.kmp.basic.RefreshState
 import io.github.suqi8.coui.kmp.basic.rememberPullToRefreshState
@@ -441,10 +442,10 @@ fun CouiPageTopBar(
     bottomContent: @Composable () -> Unit = {},
 ) {
     val colors = COUITheme.colorScheme
-    // 官方 glow 自己绘制渐变底色和凝光；额外的 94% 实色层会填满其透光区域。
-    // 没有可用 backdrop 时才交回 COUI 的不透明颜色。
-    val barColor = if (backdrop != null) Color.Transparent else colors.backgroundWithCard
-    val glow: (@Composable BoxScope.() -> Unit)? = if (backdrop != null) {
+    val artworkBackgroundActive = LocalMediaRootWallpaper.current
+    // Current artwork already supplies the page underlay; keep the COUI chrome transparent.
+    val barColor = if (backdrop != null || artworkBackgroundActive) Color.Transparent else colors.backgroundWithCard
+    val glow: (@Composable BoxScope.() -> Unit)? = if (backdrop != null && !artworkBackgroundActive) {
         {
             TopAppBarGlow(
                 backdrop = backdrop,

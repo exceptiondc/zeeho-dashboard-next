@@ -6,6 +6,8 @@ public object CouiThemePreferenceKeys {
     public const val MODE: String = "theme_mode"
     public const val ACCENT: String = "accent"
     public const val MONET: String = "monet_enabled"
+    public const val MUSIC_CARD_VISIBLE: String = "music_card_visible"
+    public const val CURRENT_MEDIA_ARTWORK_BACKGROUND: String = "current_media_artwork_background"
 }
 
 public const val DEFAULT_COUI_ACCENT: String = "cyan"
@@ -32,6 +34,8 @@ public data class CouiThemePreferences(
     public val mode: CouiThemeMode = CouiThemeMode.System,
     public val accent: CouiAccent = CouiAccent.Cyan,
     public val monetEnabled: Boolean = false,
+    public val musicCardVisible: Boolean = true,
+    public val currentMediaArtworkBackgroundEnabled: Boolean = false,
 ) {
     public companion object {
         /** Parsing never writes defaults back over an existing saved choice. */
@@ -39,10 +43,14 @@ public data class CouiThemePreferences(
             themeMode: String?,
             accentKey: String?,
             monetEnabled: Boolean = false,
+            musicCardVisible: Boolean = true,
+            currentMediaArtworkBackgroundEnabled: Boolean = false,
         ): CouiThemePreferences = CouiThemePreferences(
             mode = CouiThemeMode.fromKey(themeMode),
             accent = CouiAccent.fromKey(accentKey),
             monetEnabled = monetEnabled,
+            musicCardVisible = musicCardVisible,
+            currentMediaArtworkBackgroundEnabled = currentMediaArtworkBackgroundEnabled,
         )
     }
 }

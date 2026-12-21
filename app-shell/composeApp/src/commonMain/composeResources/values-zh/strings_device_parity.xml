@@ -94,6 +94,11 @@
     <string name="device_parity_cgs_boost_threshold">Boost 触发功率阈值（W）</string>
     <string name="device_parity_cgs_boost_threshold_summary">默认 5000 W（5 kW），功率快速爬升并持续超过此值时触发（500–50000 W）。</string>
     <string name="device_parity_cgs_boost_preview">预览 Boost 动画</string>
+    <string name="device_parity_cgs_music_category">当前媒体</string>
+    <string name="device_parity_cgs_music_card_visible">显示音乐卡片</string>
+    <string name="device_parity_cgs_music_card_visible_summary">有媒体信息时，在孪生仪表中显示当前音乐卡片。</string>
+    <string name="device_parity_cgs_media_artwork_background">应用封面背景</string>
+    <string name="device_parity_cgs_media_artwork_background_summary">将当前封面作为主页背景。</string>
     <string name="device_parity_cgs_speed_category">速度</string>
     <string name="device_parity_cgs_title">仪表设置</string>
     <string name="device_parity_ch_need_vehicle">云端记录需要先在主界面选择车辆。本机历史只读取已绑定车辆的私有记录。</string>
@@ -223,4 +228,12 @@
     <string name="device_parity_meter_key_save">保存自定义键</string>
     <string name="device_parity_meter_key_confirm">将自定义键设置写入当前仪表？</string>
     <string name="device_parity_ae5i_confirm_display">将这项显示设置写入当前仪表？</string>
+    <string name="current_media_access_prompt_title">允许读取当前媒体</string>
+    <string name="current_media_access_prompt_body">允许本应用使用通知访问权限，才能在孪生仪表中显示和控制当前媒体。</string>
+    <string name="current_media_access_prompt_later">暂不设置</string>
+    <string name="current_media_no_track">当前没有正在播放的音乐</string>
+    <string name="current_media_unknown_artist">未知创作者</string>
+    <string name="current_media_access_required">请允许通知使用权，以读取和控制当前媒体。</string>
+    <string name="current_media_open_settings">打开设置</string>
+    <string name="current_media_unavailable">当前平台无法读取系统媒体</string>
 </resources>

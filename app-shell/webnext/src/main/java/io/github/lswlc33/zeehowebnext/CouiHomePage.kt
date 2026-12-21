@@ -1,5 +1,8 @@
 package io.github.lswlc33.zeehowebnext
 
+import io.github.lswlc33.zeehocoui.ui.LocalMediaHomeSurface
+import io.github.lswlc33.zeehocoui.ui.LocalMediaRootWallpaper
+import io.github.lswlc33.zeehocoui.ui.mediaHomeSurfaceBackground
 import io.github.lswlc33.zeehocoui.ui.home.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -543,7 +546,7 @@ fun CouiHomePage(
                 overlays = chrome.overlays, content = listContent,
             )
         },
-        transparentBackground = LocalRootWallpaper.current,
+        transparentBackground = LocalRootWallpaper.current || LocalMediaRootWallpaper.current,
         // 顶栏默认收起的小标题。标题文字由我们自己画（车名 + COUI 下箭头图标），
         // 这样箭头是正规组件图标而不是难看的文字符号，整块点击区域也够大（用户反馈箭头几乎点不到）。
         title = "",
@@ -1312,13 +1315,16 @@ internal fun Modifier.homeSurfaceBackground(
     shape: androidx.compose.ui.graphics.Shape,
     defaultColor: androidx.compose.ui.graphics.Color = CardDefaults.defaultColors().color,
 ): Modifier {
+    if (LocalMediaRootWallpaper.current) return mediaHomeSurfaceBackground(shape, defaultColor)
     if (!LocalRootWallpaper.current) return clip(shape).background(defaultColor, shape)
-    val config = LocalHomeWallpaperSurface.current
+    val legacySurface = LocalHomeWallpaperSurface.current
+    val surfaceAlpha = legacySurface.alpha
+    val surfaceBlur = legacySurface.blur
     val backdrop = LocalHomeWallpaperBackdrop.current
     val canBlur = LocalCouiBlurEnabled.current && backdrop != null &&
         io.github.suqi8.coui.kmp.blur.isRuntimeShaderSupported()
-    val alpha = if (config.blur && !canBlur) 1f else config.alpha.coerceIn(0f, 1f)
-    val material = if (config.blur && canBlur) {
+    val alpha = if (surfaceBlur && !canBlur) 1f else surfaceAlpha.coerceIn(0f, 1f)
+    val material = if (surfaceBlur && canBlur) {
         Modifier.couiMaterialBlur(
             backdrop = requireNotNull(backdrop),
             style = io.github.suqi8.coui.kmp.blur.MaterialBlurDefaults.dialog(COUITheme.colorScheme.isDark).copy(
@@ -1327,17 +1333,14 @@ internal fun Modifier.homeSurfaceBackground(
             ),
         )
     } else Modifier
-    // Dark COUI card colors are translucent white tints. Resolve the theme surface first;
-    // replacing the token's alpha directly turns those cards solid white.
-    val surface = CardDefaults.defaultColors().color.compositeOver(COUITheme.colorScheme.background)
     return clip(shape)
         .then(material)
-        .background(surface.copy(alpha = alpha), shape)
+        .background(defaultColor.copy(alpha = alpha), shape)
 }
 
 @Composable
 internal fun HomeSurfaceIconButton(onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
-    if (!LocalRootWallpaper.current) {
+    if (!LocalRootWallpaper.current && !LocalMediaRootWallpaper.current) {
         IconButton(onClick = onClick, enabled = enabled) { content() }
         return
     }
@@ -1363,7 +1366,7 @@ internal fun HomeSurfaceButton(
     materialBackdrop: Boolean = true,
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
-    val customSurface = LocalRootWallpaper.current
+    val customSurface = LocalRootWallpaper.current || LocalMediaRootWallpaper.current
     // ButtonDefaults.CornerRadius uses Dp.Unspecified to request a height-derived capsule.
     // Never pass that NaN sentinel to RoundedCornerShape: Compose resolves it to four NaN px corners.
     val surfaceShape = if (cornerRadius == androidx.compose.ui.unit.Dp.Unspecified) CircleShape else RoundedCornerShape(cornerRadius)
@@ -1392,7 +1395,7 @@ internal fun HomeSurfaceCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val customSurface = LocalRootWallpaper.current
+    val customSurface = LocalRootWallpaper.current || LocalMediaRootWallpaper.current
     val defaults = CardDefaults.defaultColors()
     val cardColors = if (customSurface) defaults.copy(color = androidx.compose.ui.graphics.Color.Transparent) else defaults
     val surfaceModifier = if (customSurface) modifier.homeSurfaceBackground(RoundedCornerShape(cornerRadius)) else modifier

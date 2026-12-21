@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.navigation.CouiRoute as AppRoute
 import io.github.lswlc33.zeehocoui.navigation.parseCouiRoute
+import io.github.lswlc33.zeehocoui.platform.LocalCurrentMediaHostPort
 import io.github.lswlc33.zeehocoui.profile.SharedProfileHost
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.theme.CouiThemePreferences
@@ -96,6 +97,18 @@ internal fun DashboardPage(
                 if (target == null && !scrolling && settled != tab) tab = settled
             }
     }
+    val currentMediaPort = LocalCurrentMediaHostPort.current
+    val currentMediaSnapshot by currentMediaPort.snapshot.collectAsState()
+    LaunchedEffect(currentMediaPort) {
+        while (true) {
+            currentMediaPort.refresh()
+            kotlinx.coroutines.delay(900)
+        }
+    }
+    CurrentMediaArtworkBackgroundHost(
+        enabled = preferences.currentMediaArtworkBackgroundEnabled && tab == 0,
+        artwork = currentMediaSnapshot?.artwork,
+    ) {
     CouiNavigationMaterialHost(navigationBar = {
         val colors = FloatingNavigationBarDefaults.itemColors(selectedColor = COUITheme.colorScheme.primary)
         FloatingNavigationBar(Modifier.align(Alignment.BottomCenter)) {
@@ -155,5 +168,6 @@ internal fun DashboardPage(
                 }
             }
         }
+    }
     }
 }

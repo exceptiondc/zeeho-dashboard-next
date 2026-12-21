@@ -168,6 +168,8 @@ public fun ZeehoCouiApp(
             LocalRideBackHandler provides registerRideBackHandler,
             LocalCouiBlurEnabled provides true,
             LocalCouiAppFeedback provides snackbar,
+            LocalCouiThemePreferences provides preferences,
+            LocalCouiThemePreferencesUpdater provides themeStore::update,
             io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled provides true,
             io.github.suqi8.coui.kmp.squircle.LocalSquircleEnabled provides true,
         ) {

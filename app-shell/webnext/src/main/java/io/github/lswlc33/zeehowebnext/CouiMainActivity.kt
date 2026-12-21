@@ -101,6 +101,7 @@ class CouiMainActivity : ComponentActivity() {
         setContent {
             val device = rememberAndroidDeviceHostPort(runtime.repository)
             val media = rememberAndroidMediaHostPort(runtime.repository)
+            val currentMedia = rememberAndroidCurrentMediaHostPort()
             val mall = rememberAndroidMallHostPort()
             val profile = rememberAndroidProfileHostPort(runtime.repository)
             val phoneLogin = remember(runtime.repository) { AndroidPhoneLoginHostPort(this, runtime.repository) }
@@ -121,6 +122,7 @@ class CouiMainActivity : ComponentActivity() {
                 LocalStartupTiming provides startup,
                 LocalDeviceHostPort provides device,
                 LocalMediaHostPort provides media,
+                LocalCurrentMediaHostPort provides currentMedia,
                 LocalMallHostPort provides mall,
                 LocalProfileHostPort provides profile,
                 LocalPhoneLoginHostPort provides phoneLogin,
