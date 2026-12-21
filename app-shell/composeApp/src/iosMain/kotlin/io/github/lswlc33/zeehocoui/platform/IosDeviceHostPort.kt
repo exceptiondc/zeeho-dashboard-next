@@ -649,6 +649,7 @@ private class IosDeviceHostSession(
         pickedPackageName = file.name
         meterPackageId++
         appendMeterLog("[OTA] Verified download ready: bytes=${file.bytes}")
+        IosAppLog.event("meter-pack-push", "仪表固件推送", "downloadVerified bytes=${file.bytes}")
         updateMeterState(error = "")
         return true
     }
@@ -666,13 +667,18 @@ private class IosDeviceHostSession(
         val size = file?.bytes ?: bytes?.size?.toLong() ?: return DeviceHostResult("DEVICE_PACKAGE_INVALID", false)
         val host = selectedMeterHost ?: return DeviceHostResult("DEVICE_NOT_CONNECTED", false)
         val header = (if (phoneOta) "START PHONE_OTA " else "START OTA ") + size
+        val run = IosAppPlatform().randomId()
+        fun trace(detail: String, failed: Boolean = false) =
+            IosAppLog.event("meter-pack-push", "仪表固件推送", "run=$run $detail", failed)
         appendMeterLog("[OTA] connect phone=$phoneOta bytes=$size port=$selectedMeterPort")
+        trace("started phone=$phoneOta bytes=$size")
         var milestone = -1
         updateMeterState(busy = true, phase = "data", progress = 0, result = "", error = "")
         val progress: (Int) -> Unit = { pct ->
             val step = pct / 25
             if (step > milestone) {
                 milestone = step
+                trace("sent=$pct%")
                 scope.launch { appendMeterLog("[OTA] sent=$pct%") }
             }
             scope.launch { if (state.value.meter["busy"] == JsonPrimitive(true)) updateMeterState(progress = pct) }
@@ -680,12 +686,17 @@ private class IosDeviceHostSession(
         val reply = try {
             if (file != null) IosMeterNetworkClient.sendFirmware(host, selectedMeterPort, header, file, progress)
             else IosMeterNetworkClient.sendBinary(host, selectedMeterPort, header, checkNotNull(bytes), onProgress = progress)
+        } catch (failure: Throwable) {
+            trace("interrupted", true)
+            throw failure
         } finally { updateMeterState(busy = false, phase = "") }
         if (!reply.ok) {
+            trace("transfer-failed", true)
             appendMeterLog("[iOS LAN/P2P] Transfer failed: " + reply.error)
             updateMeterState(busy = false, error = "DEVICE_NOT_CONNECTED")
             return DeviceHostResult("DEVICE_NOT_CONNECTED", false)
         }
+        trace("transferred replyReceived=${reply.text.isNotBlank()}")
         appendMeterLog("[OTA] transfer complete, replyReceived=${reply.text.isNotBlank()}")
         updateMeterState(busy = false, progress = 100, result = "transferred", error = "")
         return DeviceHostResult("DEVICE_SAVED", true)

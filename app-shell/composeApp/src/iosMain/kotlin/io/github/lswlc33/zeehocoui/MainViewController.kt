@@ -77,7 +77,7 @@ private fun createMainViewController(
         val transport = remember { KtorAppTransport(client, platform, generatedProtocolCredentials()) }
         val repository = remember { AppRepository(KeychainAppStore(), platform, transport, snapshotDispatcher = kotlinx.coroutines.Dispatchers.Default) }
         val files = remember { IosPlatformFileExchange { controller } }
-        val systemHostPort = remember(repository) { IosSystemHostPort(repository) }
+        val systemHostPort = remember(repository, files, delegate) { IosSystemHostPort(repository, files, delegate?.appGroupIdentifier()) }
         val deviceHostPort = remember(repository) { IosDeviceHostPort(repository) { controller } }
         val profilePort = remember(repository, client) { IosProfileHostPort(repository, client) }
         val mediaPort = remember(repository, client, screenCast) { IosMediaHostPort(repository, client, { controller }, screenCast) }

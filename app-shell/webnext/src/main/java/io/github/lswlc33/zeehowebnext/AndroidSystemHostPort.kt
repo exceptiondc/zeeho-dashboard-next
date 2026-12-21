@@ -89,7 +89,7 @@ public class AndroidSystemHostPort(
         messagePreferences.edit().putStringSet(key, next).apply()
     }
     override val capabilities: Set<String> = setOf(
-        "background", "notifications", "notification_history", "widgets", "logs", "cache", "automation",
+        "background", "notifications", "notification_history", "widgets", "logs", "logs.detail", "cache", "automation",
         "tasks", "tasks_native", "capture", "capture_manual", "messages", "services", "recovery",
     )
     private val taskLock = Mutex()

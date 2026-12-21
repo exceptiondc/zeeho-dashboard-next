@@ -43,9 +43,14 @@ class IosPlatformFileExchange(private val presenter: () -> UIViewController?) : 
     }
 
     override suspend fun exportJson(suggestedName: String, json: String): Boolean =
+        exportFile(safeJsonName(suggestedName), json)
+
+    internal suspend fun exportLog(version: String, time: Long, text: String): Boolean =
+        exportFile("zeeho-app-log-v$version-$time.txt", text)
+
+    private suspend fun exportFile(filename: String, json: String): Boolean =
         withContext(Dispatchers.Main.immediate) {
             currentCoroutineContext().ensureActive()
-            val filename = safeJsonName(suggestedName)
             if (json.isEmpty() || json.length > IOS_JSON_MAX_BYTES) throw AppFailure("FILE_SIZE")
             val parent = NSURL.fileURLWithPath(NSTemporaryDirectory(), isDirectory = true)
             val directoryName = "coui-export-" + IosAppPlatform().randomId()

@@ -654,6 +654,7 @@ public class IosMediaHostPort(
     }
 
     private fun addCastLog(line: String) {
+        IosAppLog.event("screen-cast", "投屏", line)
         castLogs.add(line)
         while (castLogs.size > 30) castLogs.removeAt(0)
     }

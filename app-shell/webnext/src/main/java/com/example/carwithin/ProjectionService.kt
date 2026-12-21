@@ -1,6 +1,7 @@
 package com.example.carwithin
 
 import android.app.Notification
+import io.github.lswlc33.zeehowebnext.AppLog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -237,6 +238,7 @@ class ProjectionService : Service() {
         session.attach(previewSurface)
         mutableState.update { it.copy(carLifeRunning = true, source = "等待 " + hostLabel + " 连接") }
         record("启动车机互联（" + hostLabel + " · " + protoTag + "）")
+        session.trace("connect", "fps=$requestedFps timeoutMs=45000")
         receiver.execute { session.link.connect(45_000) }
         if (autoOutput) prepareInstrument(canReconnect)
         main.postDelayed({
@@ -280,10 +282,12 @@ class ProjectionService : Service() {
 
     private fun failSource(session: CarLifeSession, message: String) {
         if (source !== session) return
+        session.trace("source_failed", "picture=${session.hasPicture}", "warn")
         if (!session.fallback.downgrade(false)) {
             finishSource(session, message)
             return
         }
+        session.trace("retry", "fps=30")
         val resumeOutput = autoOutput
         source = null
         stopOutput()
@@ -448,6 +452,11 @@ class ProjectionService : Service() {
     }
 
     private inner class CarLifeSession(fps: Int) : CarLifeLink.Callback, H264Decoder.Listener {
+        private val started = SystemClock.elapsedRealtime()
+        private val journal = AppLog.application(this@ProjectionService, "carlife-projection").withRun("carlife-" + java.util.UUID.randomUUID())
+        fun trace(stage: String, detail: String, level: String = "info") {
+            AppLog.event(journal, "network", "CarLife 投屏", stage, level, "elapsedMs=${SystemClock.elapsedRealtime() - started} $detail")
+        }
         val fallback = ProjectionRateFallback(fps)
         val link = CarLifeLink(this, state.value.model.profile.width(), state.value.model.profile.height(), fps)
         private val surfaceDecoder = SurfaceAvcDecoder(main)
@@ -481,9 +490,13 @@ class ProjectionService : Service() {
             this.width = width
             this.height = height
             dispatch { mutableState.update { it.copy(width = width, height = height) } }
+            trace("video_init", "width=$width height=$height fps=$fps")
             onState("CarLife 已协商 " + width + "×" + height + " · " + fps + " FPS，等待画面")
             main.postDelayed({
-                if (source === this && !hasPicture) failSource(this, "CarLife 首帧超时")
+                if (source === this && !hasPicture) {
+                    trace("frame_timeout", "timeoutMs=15000", "warn")
+                    failSource(this, "CarLife 首帧超时")
+                }
             }, 15_000)
         }
 
@@ -497,7 +510,9 @@ class ProjectionService : Service() {
                 val key = Avc.hasNal(bytes, 5)
                 sps = Avc.parameterSet(bytes, 7) ?: sps
                 pps = Avc.parameterSet(bytes, 8) ?: pps
+                if (received == 1L) trace("first_packet", "bytes=${data.size} key=$key sps=${sps != null} pps=${pps != null}")
                 if (key && sps != null && pps != null && !hasPicture) {
+                    trace("first_keyframe", "frames=$received")
                     hasPicture = true
                     dispatch { record("CarLife 已接收首个完整关键帧") }
                 }
@@ -510,8 +525,9 @@ class ProjectionService : Service() {
         }
 
         override fun onClosed(reason: String) = dispatch { failSource(this, reason) }
-        override fun onDecoderReady(width: Int, height: Int) = Unit
+        override fun onDecoderReady(width: Int, height: Int) = dispatch { trace("decoder_ready", "width=$width height=$height") }
         override fun onDecoderError(message: String) = dispatch {
+            trace("decoder_failed", "picture=$hasPicture", "warn")
             failSource(this, "仪表转码失败 · " + message)
         }
 
@@ -584,6 +600,7 @@ class ProjectionService : Service() {
 
         @Synchronized
         fun close() {
+            trace("close", "frames=$received picture=$hasPicture")
             closed = true
             link.stop()
             surfaceDecoder.closeCodec()

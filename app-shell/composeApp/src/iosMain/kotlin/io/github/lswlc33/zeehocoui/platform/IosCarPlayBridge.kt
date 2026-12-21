@@ -31,12 +31,18 @@ public class IosNativeCarPlayBridge(private val delegate: IosCarPlayDelegate) : 
 
     init {
         delegate.onState = { phase, message ->
-            mutable.value = mutable.value.copy(phase = phase.toCarPlayPhase(), message = message)
+            val next = phase.toCarPlayPhase()
+            if (next != mutable.value.phase) IosAppLog.event("carplay", "CarPlay", "phase=${next.name}", next == IosCarPlayPhase.Failed)
+            mutable.value = mutable.value.copy(phase = next, message = message)
         }
         delegate.onLog = { line ->
             mutable.value = mutable.value.copy(logs = (mutable.value.logs + line).takeLast(50))
         }
-        delegate.onPreviewState = { ready -> mutable.value = mutable.value.copy(previewReady = ready == "true") }
+        delegate.onPreviewState = { ready ->
+            val next = ready == "true"
+            if (next != mutable.value.previewReady) IosAppLog.event("carplay", "CarPlay", "previewReady=$next")
+            mutable.value = mutable.value.copy(previewReady = next)
+        }
     }
 
     private val projectionDefaults = NSUserDefaults(suiteName = "coui_ui")
@@ -54,7 +60,9 @@ public class IosNativeCarPlayBridge(private val delegate: IosCarPlayDelegate) : 
         }
         mutableProjectionSettings.value = projectionSettings() + ("passwordRevision" to passwordRevision.toString())
     }
-    override fun start(options: Map<String, String>): Boolean = delegate.start(options)
+    override fun start(options: Map<String, String>): Boolean = delegate.start(options).also {
+        IosAppLog.event("carplay", "CarPlay", "startAccepted=$it", !it)
+    }
     override fun stop(): Boolean = delegate.stop()
     override fun action(action: String): Boolean = delegate.action(action)
     override fun wifiPassword(ssid: String): String = delegate.wifiPassword(ssid)

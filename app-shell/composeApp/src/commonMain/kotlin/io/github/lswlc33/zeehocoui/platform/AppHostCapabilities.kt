@@ -27,7 +27,8 @@ public data class AppHostCapabilities(
         if (metadata.isIosOnly && platform != AppHostPlatform.Other && platform != AppHostPlatform.Ios) return false
         if (metadata.isAndroidOnly && platform != AppHostPlatform.Other && platform != AppHostPlatform.Android) return false
         return when (path.substringBefore('/').substringBefore('?')) {
-        "background", "notifications", "notification_history", "logs", "cache", "automation", "recovery" -> androidSystem
+        "background", "notifications", "notification_history", "cache", "automation", "recovery" -> androidSystem
+        "logs" -> androidSystem || platform == AppHostPlatform.Ios
         "capture" -> androidSystem || captureManual
         "tasks" -> androidSystem || tasks
         "widgets" -> widgets

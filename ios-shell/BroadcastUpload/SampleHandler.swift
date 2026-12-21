@@ -9,6 +9,26 @@ private enum ScreenCastShared {
     private static let defaultGroup = "group.io.github.lswlc33.zeehocoui.ios"
     private static let stateKey = "zeehocoui.screen-cast.state.v1"
     private static let commandKey = "zeehocoui.screen-cast.command.v1"
+    private static let logKey = "zeehocoui.screen-cast.log.v1"
+    private static let logLock = NSLock()
+
+    static func log(_ event: String, count: Int? = nil) {
+        guard let defaults else { return }
+        logLock.lock()
+        defer { logLock.unlock() }
+        var rows: [[String: Any]] = []
+        if let text = defaults.string(forKey: logKey),
+           let loaded = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]] {
+            rows = loaded
+        }
+        var row: [String: Any] = ["event": event, "at": Int64(Date().timeIntervalSince1970 * 1000)]
+        if let count { row["count"] = count }
+        rows.append(row)
+        if let data = try? JSONSerialization.data(withJSONObject: Array(rows.suffix(100))) {
+            defaults.set(String(decoding: data, as: UTF8.self), forKey: logKey)
+            defaults.synchronize()
+        }
+    }
 
     private static var defaults: UserDefaults? {
         for identifier in candidates {
@@ -38,6 +58,7 @@ private enum ScreenCastShared {
 
     static func publish(_ state: String) {
         guard let defaults else { return }
+        log(state)
         defaults.set(state, forKey: stateKey)
         defaults.synchronize()
     }
@@ -130,6 +151,7 @@ private final class ReplayCastServer {
     private var config: CastWire.CaptureConfig?
     private var encoder: VTCompressionSession?
     private var latestFrame: Data?
+    private var sentFirstFrame = false
     private var frameIndex: Int32 = 0
     private var paused = false
     private var started = false
@@ -206,6 +228,7 @@ private final class ReplayCastServer {
     }
 
     private func accept(_ connection: NWConnection, channel: String) {
+        ScreenCastShared.log("\(channel)-connected")
         connections.append(connection)
         connection.start(queue: queue)
         receive(connection, channel: channel, buffer: Data())
@@ -216,13 +239,19 @@ private final class ReplayCastServer {
             guard let self else { connection.cancel(); return }
             var bytes = buffer
             if let chunk { bytes.append(chunk) }
-            if error != nil { self.logger.error("broadcast client connection failed"); connection.cancel(); return }
+            if error != nil {
+                ScreenCastShared.log("connection-failed")
+                self.logger.error("broadcast client connection failed")
+                connection.cancel()
+                return
+            }
             do {
                 let consumed = try self.consume(bytes, connection: connection, channel: channel)
                 bytes.removeFirst(consumed)
                 if complete { connection.cancel(); return }
                 self.receive(connection, channel: channel, buffer: bytes)
             } catch {
+                ScreenCastShared.log("protocol-failed")
                 self.logger.error("broadcast client sent an invalid protocol frame")
                 connection.cancel()
             }
@@ -265,7 +294,15 @@ private final class ReplayCastServer {
         if let frame = latestFrame, started {
             let payload = CastWire.encodeFramePacket(frame, index: frameIndex, extended: config?.extended == true)
             if config?.extended == true { frameIndex &+= 1 }
-            connection.send(content: payload, completion: .contentProcessed { _ in })
+            if !sentFirstFrame {
+                sentFirstFrame = true
+                let byteCount = payload.count
+                connection.send(content: payload, completion: .contentProcessed { error in
+                    ScreenCastShared.log(error == nil ? "first-frame-sent" : "connection-failed", count: byteCount)
+                })
+            } else {
+                connection.send(content: payload, completion: .contentProcessed { _ in })
+            }
         } else {
             connection.send(content: Data([0, 0, 0, 0]), completion: .contentProcessed { _ in })
         }
@@ -279,12 +316,14 @@ private final class ReplayCastServer {
             guard next.encoder == Int32(CastWire.codecAVC), next.fps > 0, next.bitrate > 0 else { throw NSError(domain: "ReplayCastConfiguration", code: 1) }
             if let encoder { VTCompressionSessionInvalidate(encoder); self.encoder = nil }
             latestFrame = nil
+            sentFirstFrame = false
             started = false
             frameIndex = 0
             config = next
             createEncoder(config: next)
-            logger.info("media configuration accepted by VideoToolbox")
             guard encoder != nil else { throw NSError(domain: "ReplayCastConfiguration", code: 2) }
+            ScreenCastShared.log("encoder-ready", count: Int(next.fps))
+            logger.info("media configuration accepted by VideoToolbox")
             let response = CastWire.CaptureConfig.encoderReply(codec: Int32(CastWire.codecAVC), width: next.width, height: next.height, extendedAck: next.extended)
             try send(CastWire.MediaFrame(command: CastWire.cmdConfigureAck, serial: request.serial, body: response).encoded(), on: connection)
         case CastWire.cmdHeartbeatA:
@@ -340,6 +379,7 @@ private final class ReplayCastServer {
                     output = self.parameterSetsData(description) + output
                 }
             }
+            if self.latestFrame == nil { ScreenCastShared.log("first-frame", count: output.count) }
             self.latestFrame = output
         }
     }

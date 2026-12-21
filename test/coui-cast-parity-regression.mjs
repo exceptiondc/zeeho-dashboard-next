@@ -965,8 +965,11 @@ public class CastLifecycleCase {
    for(int i=0;i<8;i++){bridge.getStatus();bridge.getDiagnostics("20");CastService.statusSnapshot();}
    check(AppLog.events.size()==before,"status/diagnostics reads do not generate observer traffic");
    set(service,"castingStartedAt",0L);set(service,"lastJournalProgressAt",0L);
+   long firstSent=observed("background","first-frame-sent"), empty=observed("background","first-empty-pull"), drop=observed("background","first-frame-drop");
+   service.onEmptyPull();service.onEmptyPull();service.onFramesDropped(2);service.onFramesDropped(1);
    long progress=observed("background","frames-progress");
    for(int i=0;i<200;i++)service.onFrameSent(120,i%10==0);
+   check(observed("background","first-frame-sent")==firstSent+1 && observed("background","first-empty-pull")==empty+1 && observed("background","first-frame-drop")==drop+1,"first send, empty pull and drop are logged once");
    check(observed("background","frames-progress")==progress+1,"two hundred frame callbacks aggregate to one progress observation");
    before=AppLog.events.size();for(int i=0;i<100;i++){CastService.record(oldScope,oldEpoch,"frame",new JSONObject());CastService.record(oldScope,oldEpoch,"encoder-key-frame",new JSONObject());}
    check(AppLog.events.size()==before,"raw frames and key frames do not each mirror into AppLog");

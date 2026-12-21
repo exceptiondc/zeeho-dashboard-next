@@ -15,7 +15,7 @@ import io.github.suqi8.coui.kmp.basic.BasicComponent
 import org.jetbrains.compose.resources.stringResource
 
 /** Android system routes stay in the shared catalog for Android, but are capability-gated on iOS. */
-internal val androidOnlyRouteRoots: Set<String> = (androidSystemRoutes - "widgets") + androidSystemFeatureRoutes
+internal val androidOnlyRouteRoots: Set<String> = (androidSystemRoutes - setOf("widgets", "logs")) + androidSystemFeatureRoutes
 
 internal fun sharedAndroidDestinationAvailable(route: AppRoute, capabilities: AppHostCapabilities): Boolean =
     capabilities.allowsRoute(route.path)

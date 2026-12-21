@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lswlc33.zeehocoui.platform.LocalAppHostCapabilities
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.ui.CouiPage
 import io.github.lswlc33.zeehocoui.ui.rememberCouiPullRefresh
@@ -253,6 +254,8 @@ private fun ProfileAccountsCard(
             ProfileActionButton(stringResource(Res.string.profile_shared_settings), true, onAppSettings)
             if (androidFeaturesAvailable) {
                 ProfileActionButton(stringResource(Res.string.profile_shared_cache), !readOnly, { onOpen("cache") })
+            }
+            if (LocalAppHostCapabilities.current.allowsRoute("logs")) {
                 ProfileActionButton(stringResource(Res.string.profile_shared_logs), !readOnly, { onOpen("logs") })
             }
             if (iosDiagnosticsEnabled && onOpenDiagnostics != null) {

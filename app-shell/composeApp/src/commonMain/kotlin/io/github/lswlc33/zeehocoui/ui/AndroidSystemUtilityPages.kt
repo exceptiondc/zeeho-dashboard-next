@@ -46,6 +46,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
     var currentSession by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<JsonObject?>(null) }
     val searchState = rememberToolbarSearchState()
+    val detailedNetworkLogs = "logs.detail" in session.port.capabilities
     val title = stringResource(when (route) { "logs" -> Res.string.asp_cu_logs; "cache" -> Res.string.asp_cu_cache; else -> Res.string.asp_cu_automation })
     LaunchedEffect(session.data) {
         if (route == "logs") {
@@ -147,7 +148,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                     ChipTabRow(tabs = listOf(Res.string.asp_cu_all_logs, Res.string.asp_cu_category_network, Res.string.asp_cu_category_task, Res.string.asp_cu_category_action,
                         Res.string.asp_cu_category_background, Res.string.asp_cu_category_notification, Res.string.asp_cu_category_battery, Res.string.asp_cu_category_lifecycle).map { stringResource(it) },
                         selectedTabIndex = category, onTabSelected = { category = it }, modifier = Modifier.padding(bottom = 16.dp))
-                    AndroidSystemCard {
+                    if (detailedNetworkLogs) AndroidSystemCard {
                         item { SwitchPreference(title = stringResource(Res.string.asp_cu_log_current_session), checked = currentSession, onCheckedChange = { currentSession = it }) }
                         item { SwitchPreference(title = stringResource(Res.string.asp_clog_detail_title),
                             summary = stringResource(if (session.data.systemFlag("detail")) Res.string.asp_clog_detail_on else Res.string.asp_clog_detail_off),
