@@ -293,7 +293,7 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
             val vehicleName = state?.vehicle?.name?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.device_parity_cg_vehicle)
             val isGps = live["gps"] == JsonPrimitive(true)
             val speedSource = stringResource(if (isGps) Res.string.device_wiring_gps_speed else Res.string.device_parity_cg_speed_vehicle)
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), cornerRadius = 18.dp) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = GAUGE_CARD_BOTTOM_SPACING), cornerRadius = 18.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -345,7 +345,7 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
                 host = currentMediaHost,
                 accessRequired = mediaAccessRequired,
                 snapshot = currentMediaSnapshot,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = GAUGE_CARD_BOTTOM_SPACING),
             )
         }
         item("metrics") {
@@ -355,7 +355,7 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
                 stringResource(Res.string.device_parity_cg_current_calculated), stringResource(Res.string.device_parity_cg_power_calculated))
             val rawValues = listOf<String?>(null, null, modeRawText, null, null, null)
             val rows = labels.indices.map { i -> Triple(labels[i], values[i], rawValues[i]) }.chunked(3)
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), cornerRadius = 18.dp) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = GAUGE_CARD_BOTTOM_SPACING), cornerRadius = 18.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
                     rows.forEachIndexed { idx, row ->
                         Row(Modifier.fillMaxWidth()) {
@@ -374,7 +374,7 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
             }
         }
         item("tires") {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), cornerRadius = 18.dp) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = GAUGE_CARD_BOTTOM_SPACING), cornerRadius = 18.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -421,6 +421,8 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
     }
     }
 }
+
+private val GAUGE_CARD_BOTTOM_SPACING = 12.dp
 
 private const val CURRENT_MEDIA_PAGE_COUNT = 100_001
 private const val CURRENT_MEDIA_INITIAL_PAGE = 50_000
