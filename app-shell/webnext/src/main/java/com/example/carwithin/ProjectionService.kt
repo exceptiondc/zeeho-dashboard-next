@@ -7,9 +7,17 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.net.wifi.p2p.WifiP2pDevice
 import android.os.Binder
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -21,7 +29,9 @@ import io.github.lswlc33.zeehowebnext.CouiCarLifeActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 internal data class ProjectionState(
     val source: String = "车机互联未连接",
@@ -31,6 +41,7 @@ internal data class ProjectionState(
     val connected: Boolean = false,
     val connecting: Boolean = false,
     val carLifeRunning: Boolean = false,
+    val localScreenRunning: Boolean = false,
     val width: Int = InstrumentOutput.WIDTH,
     val height: Int = InstrumentOutput.HEIGHT,
     val outputRunning: Boolean = false,
@@ -44,6 +55,15 @@ internal data class ProjectionState(
     val hostMode: String = LocalCarLifeHost.MODE_AUTO,
     val displayArea: DisplayArea = DisplayArea.FULL,
     val logs: List<String> = emptyList(),
+)
+
+private data class LocalScreenCapture(
+    val projection: MediaProjection,
+    val callback: MediaProjection.Callback,
+    val reader: ImageReader,
+    val display: VirtualDisplay,
+    val bitmap: Bitmap,
+    val buffer: ByteArray,
 )
 
 class ProjectionService : Service() {
@@ -61,8 +81,10 @@ class ProjectionService : Service() {
     private lateinit var p2p: P2pController
     private var route: P2pController.Route? = null
     private var source: CarLifeSession? = null
+    private var localScreenCapture: LocalScreenCapture? = null
     private var output: InstrumentOutput? = null
     private var foreground = false
+    private var mediaProjectionForeground = false
     private var autoOutput = false
     private val settings by lazy { getSharedPreferences("projection", MODE_PRIVATE) }
 
@@ -122,6 +144,7 @@ class ProjectionService : Service() {
                     mutableState.update { it.copy(highRateSupported = false) }
                 }
                 route = next
+                if (next == null && localScreenCapture != null) stopLocalScreenCapture("仪表连接已断开")
                 mutableState.update { it.copy(
                     connected = next != null,
                     connecting = false,
@@ -147,6 +170,7 @@ class ProjectionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
+            stopLocalScreenCapture()
             stopOutput()
             stopCarLife()
         }
@@ -170,7 +194,10 @@ class ProjectionService : Service() {
             .onFailure { record("设备缺少完整名称或地址") }
     }
 
-    internal fun disconnect() = p2p.disconnect()
+    internal fun disconnect() {
+        stopLocalScreenCapture("仪表连接已断开")
+        p2p.disconnect()
+    }
 
     internal fun selectModel(modelName: String) {
         val next = InstrumentModel.entries.firstOrNull { it.name == modelName } ?: return
@@ -183,7 +210,7 @@ class ProjectionService : Service() {
     }
 
     internal fun selectHostMode(mode: String) {
-        if (source != null) return
+        if (source != null || localScreenCapture != null) return
         val normalized = if (mode == LocalCarLifeHost.MODE_AUTO) LocalCarLifeHost.MODE_AUTO
             else LocalCarLifeHost.parseMode(mode)?.name ?: LocalCarLifeHost.MODE_AUTO
         settings.edit().putString("carlife_host_mode", normalized).apply()
@@ -223,7 +250,7 @@ class ProjectionService : Service() {
     }
 
     internal fun startCarLife(withInstrument: Boolean = false, canReconnect: Boolean = false, requestedFps: Int = state.value.fps) {
-        if (source != null) return
+        if (source != null || localScreenCapture != null) return
         if (state.value.testPattern) stopOutput()
         keepRunning()
         val host = resolvedHost()
@@ -311,16 +338,120 @@ class ProjectionService : Service() {
         releaseForegroundIfIdle()
     }
 
+    internal fun startLocalScreenCapture(resultCode: Int, resultData: Intent): Boolean {
+        if (route == null || source != null || output != null || localScreenCapture != null) return false
+        val manager = getSystemService(MediaProjectionManager::class.java) ?: return false
+        keepRunning(mediaProjection = true)
+        var projection: MediaProjection? = null
+        var callback: MediaProjection.Callback? = null
+        var reader: ImageReader? = null
+        var display: VirtualDisplay? = null
+        var bitmap: Bitmap? = null
+        var capture: LocalScreenCapture? = null
+        try {
+            val owner = manager.getMediaProjection(resultCode, resultData) ?: run {
+                releaseForegroundIfIdle()
+                return false
+            }
+            projection = owner
+            val metrics = resources.displayMetrics
+            val edge = FramePacing.captureEdge(state.value.model.profile)
+            val scale = minOf(1f, edge.toFloat() / maxOf(metrics.widthPixels, metrics.heightPixels))
+            val width = (metrics.widthPixels * scale).roundToInt()
+            val height = (metrics.heightPixels * scale).roundToInt()
+            val imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            reader = imageReader
+            val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap = frame
+            val buffer = ByteArray(width * height * 4)
+            var lastFrameAt = 0L
+            val projectionCallback = object : MediaProjection.Callback() {
+                override fun onStop() {
+                    main.post {
+                        if (localScreenCapture?.projection === owner) stopLocalScreenCapture("系统已停止屏幕共享")
+                    }
+                }
+            }
+            callback = projectionCallback
+            owner.registerCallback(projectionCallback, main)
+            val virtualDisplay = owner.createVirtualDisplay(
+                "CarWithinLocalScreen", width, height, metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader.surface, null, main,
+            ) ?: error("本机屏幕虚拟显示创建失败")
+            display = virtualDisplay
+            val session = LocalScreenCapture(owner, projectionCallback, imageReader, virtualDisplay, frame, buffer)
+            capture = session
+            preview.clear()
+            localScreenCapture = session
+            imageReader.setOnImageAvailableListener({ images ->
+                images.acquireLatestImage()?.use { image ->
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastFrameAt >= 1_000L / minOf(state.value.fps, 30)) {
+                        lastFrameAt = now
+                        val plane = image.planes[0]
+                        val rowBytes = width * 4
+                        for (row in 0 until height) {
+                            plane.buffer.position(row * plane.rowStride)
+                            plane.buffer.get(buffer, row * rowBytes, rowBytes)
+                        }
+                        frame.copyPixelsFromBuffer(ByteBuffer.wrap(buffer))
+                        preview.update(frame)
+                    }
+                }
+            }, main)
+            mutableState.update { it.copy(localScreenRunning = true, source = "本机画面采集中") }
+            record("启动本机画面投屏")
+            startOutput(false)
+            return true
+        } catch (failure: RuntimeException) {
+            capture?.let { session ->
+                stopOutput("本机画面投屏启动失败")
+                localScreenCapture = null
+                releaseLocalScreenCapture(session)
+            } ?: run {
+                display?.release()
+                callback?.let { projection?.unregisterCallback(it) }
+                reader?.close()
+                bitmap?.recycle()
+                projection?.stop()
+            }
+            mutableState.update { it.copy(localScreenRunning = false, source = "本机画面投屏启动失败") }
+            releaseForegroundIfIdle()
+            record("本机画面投屏启动失败：" + failure.javaClass.simpleName)
+            return false
+        }
+    }
+
+    internal fun stopLocalScreenCapture(message: String = "本机画面投屏已停止") {
+        val session = localScreenCapture ?: return
+        stopOutput(message)
+        localScreenCapture = null
+        releaseLocalScreenCapture(session)
+        preview.clear()
+        mutableState.update { it.copy(localScreenRunning = false, source = message) }
+        record(message)
+        releaseForegroundIfIdle()
+    }
+
+    private fun releaseLocalScreenCapture(session: LocalScreenCapture) {
+        session.reader.setOnImageAvailableListener(null, null)
+        session.display.release()
+        session.projection.unregisterCallback(session.callback)
+        session.projection.stop()
+        session.reader.close()
+        session.bitmap.recycle()
+    }
+
     internal fun startOutput(testPattern: Boolean) {
         val target = route ?: return
-        if ((!testPattern && source == null) || output != null) return
+        if ((!testPattern && source == null && localScreenCapture == null) || (testPattern && localScreenCapture != null) || output != null) return
         keepRunning()
         lateinit var session: InstrumentOutput
         val settings = state.value
         var failed: String? = null
         session = InstrumentOutput(
             this, target, settings.model.profile.withBitrate(if (settings.highQuality) maxOf(settings.model.profile.bitrate(), 6_291_456) else settings.model.profile.bitrate()), settings.displayArea, if (testPattern) null else preview,
-            requestedFps = minOf(settings.fps, source?.fallback?.fps() ?: settings.fps),
+            requestedFps = minOf(settings.fps, source?.fallback?.fps() ?: if (localScreenCapture != null) 30 else settings.fps),
             displayMode = settings.displayMode,
             onKey = { code, type ->
                 val now = SystemClock.uptimeMillis()
@@ -366,6 +497,10 @@ class ProjectionService : Service() {
 
     internal fun pauseOutput() {
         autoOutput = false
+        if (localScreenCapture != null) {
+            stopLocalScreenCapture()
+            return
+        }
         stopOutput()
     }
 
@@ -407,9 +542,9 @@ class ProjectionService : Service() {
         mutableState.update { it.copy(logs = (listOf(message) + it.logs).take(30)) }
     }
 
-    private fun keepRunning() {
-        if (foreground) return
-        startService(Intent(this, ProjectionService::class.java))
+    private fun keepRunning(mediaProjection: Boolean = false) {
+        if (foreground && (!mediaProjection || mediaProjectionForeground)) return
+        if (!foreground) startService(Intent(this, ProjectionService::class.java))
         val open = PendingIntent.getActivity(this, 0, Intent(this, CouiCarLifeActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 0, Intent(this, ProjectionService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL)
@@ -421,18 +556,28 @@ class ProjectionService : Service() {
             .addAction(Notification.Action.Builder(null, "停止", stop).build())
             .build()
         try {
-            startForeground(1, notification)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                    (if (mediaProjection) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
+                startForeground(1, notification, type)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(1, notification, if (mediaProjection) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
+            } else {
+                startForeground(1, notification)
+            }
         } catch (failure: RuntimeException) {
             io.github.lswlc33.zeehowebnext.AppNotificationHistory.record(this, null, "carlife", null, 1, notification, false, failure.javaClass.simpleName)
             throw failure
         }
         foreground = true
+        mediaProjectionForeground = mediaProjectionForeground || mediaProjection
         io.github.lswlc33.zeehowebnext.AppNotificationHistory.record(this, null, "carlife", null, 1, notification, true, "")
     }
 
     private fun releaseForegroundIfIdle() {
-        if (source == null && output == null && foreground) {
+        if (source == null && localScreenCapture == null && output == null && foreground) {
             foreground = false
+            mediaProjectionForeground = false
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -441,6 +586,10 @@ class ProjectionService : Service() {
     override fun onDestroy() {
         output?.stop()
         output = null
+        localScreenCapture?.let { capture ->
+            localScreenCapture = null
+            releaseLocalScreenCapture(capture)
+        }
         val session = source
         source = null
         session?.close()

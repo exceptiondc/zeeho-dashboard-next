@@ -73,6 +73,13 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
     val tierId = listOf("auto", "compatibility", "performance", "safe")[tier]
     val home = session.obj("vehicle_home").ifEmpty { androidMediaVehicleHome(state) }
     val available = state.vehicle != null && session.identity != null && MediaCapability.ScreenCast in session.host.capabilities
+    val localTestAvailable = session.identity != null &&
+        (MediaCapability.CarLife in session.host.capabilities || LocalAppHostCapabilities.current.carWithin)
+    var localTestPage by remember(session) { mutableStateOf(false) }
+    if (localTestPage) {
+        AndroidMediaLocalScreenTestPage(state, session, modifier) { localTestPage = false }
+        return
+    }
     val stage = mediaCastStage(snapshot.cast)
     val active = snapshot.cast.text("sessionActive") == "true"
     val connectEnabled = available && stage.canConnect && !session.busy
@@ -96,6 +103,19 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
     }
     CouiPage(title = stringResource(Res.string.media_cm_cast_title), modifier = modifier, onBack = onBack,
         snackbarHostState = session.snackbar) {
+        item("local-test") {
+            PreferenceCategory(title = stringResource(Res.string.media_cm_local_test_section))
+            AndroidMediaCard {
+                item {
+                    BasicComponent(
+                        title = stringResource(Res.string.media_cm_local_test_entry),
+                        summary = stringResource(Res.string.media_cm_local_test_entry_summary),
+                        enabled = localTestAvailable,
+                        onClick = { localTestPage = true },
+                    )
+                }
+            }
+        }
         item("wifi") {
             PreferenceCategory(title = stringResource(Res.string.media_cmc_step_wifi))
             AndroidMediaCard {
@@ -165,6 +185,137 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
 }
 
 @Composable
+private fun AndroidMediaLocalScreenTestPage(
+    state: AppState,
+    session: AndroidMediaSession,
+    modifier: Modifier,
+    onBack: () -> Unit,
+) {
+    val snapshot by session.host.snapshot.collectAsState()
+    val status = snapshot.carLife
+    val connected = status.text("connected") == "true"
+    val connecting = status.text("connecting") == "true"
+    val localScreenRunning = status.text("localScreenRunning") == "true"
+    val sourceRunning = status.text("carLifeRunning") == "true"
+    val outputRunning = status.text("outputRunning") == "true"
+    val castRunning = snapshot.cast.text("sessionActive") == "true"
+    val fullCarLife = session.identity != null && MediaCapability.CarLife in session.host.capabilities
+    val available = fullCarLife || (session.identity != null && LocalAppHostCapabilities.current.carWithin)
+    val models = (status["models"] as? JsonArray)?.mapNotNull { element ->
+        val row = element as? JsonObject ?: return@mapNotNull null
+        val id = row.text("id")
+        val title = row.text("title")
+        if (id.isNotBlank() && title.isNotBlank()) id to title else null
+    }.orEmpty().ifEmpty {
+        listOf(
+            "ZEEHO" to "极核 6.2 寸（1024×480）",
+            "ZEEHO_AE5I" to "极核 AE5i Pro 6.2 寸（1024×600）",
+            "ZEEHO_AE4I" to "极核 AE4i Pro+ 6.2 寸（2048×968）",
+            "ZEEHO_AE6" to "极核 AE6 系列 6.2 寸（2048×968）",
+            "ZEEHO_AE3" to "极核 AE3 / AE3i 5 寸（1600×770）",
+            "ZEEHO_SEPLUS" to "极核 SE+ 5/5.5 寸（800×480）",
+            "ZEEHO_AE2" to "极核 AE2 Pro 5 寸（1024×480）",
+        )
+    }
+    val currentModel = status.text("model").ifBlank { "ZEEHO" }
+    val modelIndex = models.indexOfFirst { it.first == currentModel }.coerceAtLeast(0)
+    val modelTitle = status.text("modelTitle").ifBlank { state.vehicle?.name ?: stringResource(Res.string.media_cs_vehicle) }
+    fun native(action: String, args: JsonObject = mediaJson()) {
+        session.launch {
+            if (!available) {
+                feedback(Res.string.media_host_native_unsupported)
+                return@launch
+            }
+            check(host.carLife(checkNotNull(identity), action, args))
+        }
+    }
+    LaunchedEffect(session, available) { if (available) native("status") }
+    val captureSummary = when {
+        localScreenRunning -> stringResource(Res.string.media_cm_local_test_active)
+        castRunning || sourceRunning || outputRunning -> stringResource(Res.string.media_cm_local_test_blocked)
+        connected -> stringResource(Res.string.media_cm_local_test_ready)
+        else -> stringResource(Res.string.media_cm_local_test_waiting)
+    }
+    val canToggleCapture = available && !session.busy &&
+        (localScreenRunning || connected && !castRunning && !sourceRunning && !outputRunning)
+    CouiPage(
+        title = stringResource(Res.string.media_cm_local_test_title),
+        modifier = modifier,
+        onBack = onBack,
+        overlays = { AndroidMediaSessionOverlays(session) },
+        snackbarHostState = session.snackbar,
+    ) {
+        item("instructions") {
+            AndroidMediaNote(stringResource(Res.string.media_cm_local_test_target_hint))
+        }
+        item("target") {
+            PreferenceCategory(title = stringResource(Res.string.media_cm_local_test_section))
+            AndroidMediaCard {
+                item {
+                    CouiOverlayLifetime {
+                        OverlayDropdownPreference(
+                            title = stringResource(Res.string.media_cl_target_model),
+                            summary = modelTitle,
+                            items = models.map { it.second },
+                            selectedIndex = modelIndex,
+                            enabled = available && !session.busy && !localScreenRunning && !outputRunning && !sourceRunning,
+                            onSelectedIndexChange = { native("model", mediaJson("model" to models[it].first)) },
+                        )
+                    }
+                }
+                item {
+                    BasicComponent(
+                        title = stringResource(when {
+                            connecting -> Res.string.media_cm_local_test_connecting
+                            connected -> Res.string.media_cl_disconnect
+                            else -> Res.string.media_cm_local_test_scan
+                        }),
+                        summary = status.text("connection").ifBlank { modelTitle },
+                        enabled = available && !session.busy && !localScreenRunning && !outputRunning && !sourceRunning && !connecting,
+                        onClick = { native(if (connected) "disconnect" else "scan") },
+                    )
+                }
+                if (!connected && !connecting) androidMediaRows(status["peers"]).forEach { peer ->
+                    item(key = "local-test-peer-" + peer.text("address")) {
+                        BasicComponent(
+                            title = peer.text("name"),
+                            enabled = available && !session.busy && !localScreenRunning && !sourceRunning,
+                            onClick = { native("connect", mediaJson("address" to peer.text("address"))) },
+                        )
+                    }
+                }
+            }
+        }
+        item("capture") {
+            PreferenceCategory(title = stringResource(Res.string.media_cm_local_test_capture))
+            AndroidMediaCard {
+                item { BasicComponent(title = captureSummary, summary = status.text("output")) }
+            }
+            AndroidMediaAction(
+                stringResource(if (localScreenRunning) Res.string.media_cm_local_test_stop else Res.string.media_cm_local_test_start),
+                {
+                    session.launch {
+                        val action = if (localScreenRunning) "stop-local-screen" else "local-screen"
+                        if (!host.carLife(checkNotNull(identity), action)) feedback(Res.string.media_cm_cast_failed)
+                    }
+                },
+                enabled = canToggleCapture,
+                loading = session.busy,
+            )
+        }
+        item("logs") {
+            val lines = (status["logs"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+            AndroidMediaLogCard(
+                title = stringResource(Res.string.media_cl_logs_title),
+                lines = lines,
+                emptyText = stringResource(Res.string.media_cl_logs_empty),
+                categoryTitle = stringResource(Res.string.vehicle_link_logs_category),
+            )
+        }
+    }
+}
+
+@Composable
 internal fun AndroidMediaCarLifePage(
     state: AppState,
     onBack: () -> Unit,
@@ -178,6 +329,7 @@ internal fun AndroidMediaCarLifePage(
     val connected = status.text("connected") == "true"
     val connecting = status.text("connecting") == "true"
     val sourceRunning = status.text("carLifeRunning") == "true"
+    val localScreenRunning = status.text("localScreenRunning") == "true"
     val outputRunning = status.text("outputRunning") == "true"
     val fullCarLife = session.identity != null && MediaCapability.CarLife in session.host.capabilities
     val available = fullCarLife || (session.identity != null && LocalAppHostCapabilities.current.carWithin)
@@ -257,7 +409,7 @@ internal fun AndroidMediaCarLifePage(
                     BasicComponent(
                         title = stringResource(if (sourceRunning) Res.string.media_cl_stop_source else Res.string.vehicle_link_try_start),
                         summary = status.text("source"),
-                        enabled = fullCarLife && !session.busy,
+                        enabled = fullCarLife && !session.busy && !localScreenRunning,
                         onClick = { native(if (sourceRunning) "stop-source" else "source") },
                     )
                 }
@@ -358,7 +510,7 @@ internal fun AndroidMediaCarLifePage(
                     BasicComponent(
                         title = stringResource(if (outputRunning) Res.string.media_cl_stop_output else Res.string.media_cl_send_output),
                         summary = status.text("output"),
-                        enabled = fullCarLife && !session.busy && (outputRunning || connected && sourceRunning),
+                        enabled = (fullCarLife || localScreenRunning) && !session.busy && (outputRunning || connected && sourceRunning),
                         onClick = {
                             if (outputRunning) native("stop-output") else session.offer(review, writeHint) {
                                 session.host.carLife(checkNotNull(session.identity), "output")

@@ -825,4 +825,18 @@
     <string name="media_vm_paint_save">Save Paint</string>
     <string name="media_vm_paint_saved">Vehicle paint saved</string>
     <string name="media_vm_paint_unavailable">Paint customization is available only for 3D vehicle models.</string>
+    <string name="media_cm_local_test_section">Test entry</string>
+    <string name="media_cm_local_test_entry">Local screen projection test</string>
+    <string name="media_cm_local_test_entry_summary">Send the phone display through the CarLife instrument output path to test the vehicle link.</string>
+    <string name="media_cm_local_test_title">Local screen test</string>
+    <string name="media_cm_local_test_target_hint">Choose the target instrument model. AE5i Pro (1024×600) is the intended test target.</string>
+    <string name="media_cm_local_test_scan">Scan instruments</string>
+    <string name="media_cm_local_test_connecting">Connecting to instrument</string>
+    <string name="media_cm_local_test_waiting">Scan for and connect the target instrument first.</string>
+    <string name="media_cm_local_test_ready">Instrument connected. Starting will request Android screen capture permission.</string>
+    <string name="media_cm_local_test_active">The phone display is being sent through the CarLife output path.</string>
+    <string name="media_cm_local_test_blocked">Stop the other projection session before starting this test.</string>
+    <string name="media_cm_local_test_capture">Screen capture test</string>
+    <string name="media_cm_local_test_start">Start local screen projection</string>
+    <string name="media_cm_local_test_stop">Stop local screen projection</string>
 </resources>

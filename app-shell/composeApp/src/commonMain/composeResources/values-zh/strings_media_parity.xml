@@ -825,4 +825,18 @@
     <string name="media_vm_paint_save">保存改色</string>
     <string name="media_vm_paint_saved">车模改色已保存</string>
     <string name="media_vm_paint_unavailable">仅支持对车辆 3D 模型进行改色。</string>
+    <string name="media_cm_local_test_section">测试入口</string>
+    <string name="media_cm_local_test_entry">本机画面投屏测试</string>
+    <string name="media_cm_local_test_entry_summary">通过 CarLife 仪表输出链发送本机画面，单独验证车机输出。</string>
+    <string name="media_cm_local_test_title">本机画面测试</string>
+    <string name="media_cm_local_test_target_hint">请选择目标仪表车型；本次建议测试 AE5i Pro（1024×600）。</string>
+    <string name="media_cm_local_test_scan">扫描仪表</string>
+    <string name="media_cm_local_test_connecting">正在连接仪表</string>
+    <string name="media_cm_local_test_waiting">请先扫描并连接目标仪表。</string>
+    <string name="media_cm_local_test_ready">仪表已连接；开始后会申请系统屏幕共享权限。</string>
+    <string name="media_cm_local_test_active">本机画面正在通过 CarLife 仪表输出链发送。</string>
+    <string name="media_cm_local_test_blocked">请先停止其他投屏会话，再启动本机画面测试。</string>
+    <string name="media_cm_local_test_capture">屏幕采集测试</string>
+    <string name="media_cm_local_test_start">开始本机画面投屏</string>
+    <string name="media_cm_local_test_stop">停止本机画面投屏</string>
 </resources>

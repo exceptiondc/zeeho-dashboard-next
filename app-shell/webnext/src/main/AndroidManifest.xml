@@ -222,7 +222,7 @@
         <service
             android:name="com.example.carwithin.ProjectionService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|mediaProjection">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-initiated CarLife reception and instrument projection" />
         </service>
