@@ -301,7 +301,6 @@ object CouiVehicleSettingResolver {
         }
         // 加载/写入只是临时禁用，不应让原本可用的行在操作期间消失。
         fun visibleEntry(definition: VehicleEntryDefinition): ResolvedVehicleEntry? {
-            if (definition.id == "custom-drive-mode" && !context.demo && !CouiVehicleSettingPolicy.customDriveModeSupported(context.model)) return null
             if (definition.visibilityRule == VehicleVisibilityRule.MeterBattery &&
                 (!snapshot.meterBatteryConfirmed || context.demo || context.shared ||
                     !context.model.filterNot(Char::isWhitespace).uppercase().let {
