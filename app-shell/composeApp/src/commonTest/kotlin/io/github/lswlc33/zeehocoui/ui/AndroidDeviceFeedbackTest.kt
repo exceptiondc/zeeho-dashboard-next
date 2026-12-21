@@ -58,6 +58,21 @@ class AndroidDeviceFeedbackTest {
         assertNull(firmwareHost("https://127.0.0.1/feed"))
     }
 
+    @Test fun stockFirmwareIsScopedToTheMeterAndKeepsVerificationOnlyAfterMerge() {
+        val feed = """{"name":"Stock","packages":[
+            {"models":["AE3","AE3PRO"],"version":"SW.1.0.1","name":"DASH.zip","size":128,"url":"https://example.org/3","sha256":"${"a".repeat(64)}","localOnly":true},
+            {"models":["AE4MAXMY25"],"version":"SW.1.0.2","name":"ae4.bin","size":256,"url":"https://example.org/4","sha256":"${"b".repeat(64)}"},
+            {"models":["AE5","AE5I"],"version":"SW.1.0.3","name":"ae5.bin","size":512,"url":"https://example.org/5","sha256":"${"c".repeat(64)}"}
+        ]}"""
+        val archive = firmwareFeed(feed, "AE3PRO").packages.single()
+        val official = archive.copy(name = "official.zip", localOnly = false)
+        assertTrue(mergeOfficialFirmware(listOf(official), listOf(archive), "AE3PRO").single().localOnly)
+        assertEquals("ae4.bin", firmwareFeed(feed, "AE4MAXMY25").packages.single().name)
+        assertFalse(firmwareFeed(feed, "AE5I").packages.single().localOnly)
+        assertTrue(firmwareFeed(feed, "AE4MAX2").packages.isEmpty())
+        assertEquals(official, mergeOfficialFirmware(listOf(official), emptyList(), "AE7").single().copy(models = official.models))
+    }
+
     @Test fun firmwareOfficialMergeUsesDigestThenExactFingerprintAndPreservesArchiveFallback() {
         val stock = AndroidDeviceFirmwarePackage(
             "dash.bin", 128, "https://mirror.example.org/dash.bin", "a".repeat(64), "SW.1.01.15",

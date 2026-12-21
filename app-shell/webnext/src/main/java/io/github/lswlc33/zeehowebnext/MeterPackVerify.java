@@ -43,15 +43,12 @@ public final class MeterPackVerify {
 
         public final int partitions;
 
-        public final int md5Points;
-
         public final String label;
 
-        PackProfile(long minBytes, long maxBytes, int partitions, int md5Points, String label) {
+        PackProfile(long minBytes, long maxBytes, int partitions, String label) {
             this.minBytes = minBytes;
             this.maxBytes = maxBytes;
             this.partitions = partitions;
-            this.md5Points = md5Points;
             this.label = label;
         }
 
@@ -73,15 +70,8 @@ public final class MeterPackVerify {
     /** 平台下界：低于 80 MiB 视为截断/拼接或半包，直接拒绝。 */
     static final long MIN_PACK_BYTES = 80L * 1024 * 1024;
 
-    /**
-     * 档案按顺序匹配，区间互不重叠：AE4/AE5 平台在最宽档内（AE7 用同一族整包但 md5 校验点不同，
-     * 由上界更大的一档覆盖），结构不符时后续检查会给出具体哪一项不行。
-     */
     private static final PackProfile[] KNOWN_PACK_PROFILES = {
-            new PackProfile(MIN_PACK_BYTES, 135L * 1024 * 1024, 19, 74,
-                    "AE4/AE5 平台整车包（AE5i SW.1.00.56 / 1.01.15 档，≥80 MiB）"),
-            new PackProfile(135L * 1024 * 1024 + 1L, 143L * 1024 * 1024, 19, 75,
-                    "AE7 整车包（SW.1.00.48 原厂实测档）"),
+            new PackProfile(MIN_PACK_BYTES, 143L * 1024 * 1024, 19, "GEMINI 整包"),
     };
 
     /** 命中任一档案区间即表示尺寸合理；字节数不再要求与某次实测完全相等。 */
@@ -402,25 +392,7 @@ public final class MeterPackVerify {
                 c4.ok = false;
                 c4.detail = "跳过（找不到脚本）";
             } else {
-                ScriptResult t4 = checkScriptMd5s(f, script[1], script[2]);
-                boolean c4count = t4.total == profile.md5Points;
-                c4.ok = t4.bad == 0 && t4.oob == 0 && c4count;
-                StringBuilder d4 = new StringBuilder();
-                d4.append(t4.bad == 0 ? "已识别 " + t4.total + " 项，全对"
-                        : t4.bad + " / " + t4.total + " 项不符");
-                if (t4.oob > 0) {
-                    d4.append("；").append(t4.oob).append(" 项区间越界");
-                }
-                if (!c4count) {
-                    d4.append("；★ 校验点应为 ").append(profile.md5Points)
-                            .append("，实际 ").append(t4.total)
-                            .append(" —— 脚本结构可能已变，配对关系需重新分析");
-                }
-                if (t4.fatloads > t4.total) {
-                    d4.append("；fatload ").append(t4.fatloads)
-                            .append(" 个但只配对到 ").append(t4.total).append(" 个校验点");
-                }
-                c4.detail = d4.toString();
+                checkScriptMd5s(f, script[1], script[2], t3.partitions, c4);
             }
 
             checkPayloads(r, f, progress);
@@ -723,7 +695,10 @@ public final class MeterPackVerify {
         return -1;
     }
 
+    record Partition(long offset, long length, boolean mcu) {}
+
     private static final class TableResult {
+        final List<Partition> partitions = new ArrayList<>();
         int total;
         int bad;
         int oob;
@@ -764,6 +739,7 @@ public final class MeterPackVerify {
                 r.oob++;
                 continue;
             }
+            r.partitions.add(new Partition(off, len, name.equals("FLASH_DRIVER") || name.equals("GD32_APP")));
             if (!md5OfRange(f, s, len).equals(stored)) {
                 r.bad++;
             }
@@ -771,60 +747,43 @@ public final class MeterPackVerify {
         return r;
     }
 
-    private static final class ScriptResult {
-        int total;
-        int bad;
-        int oob;
-        int fatloads;
-    }
-
-    private static ScriptResult checkScriptMd5s(java.io.RandomAccessFile f, int doff, int size)
-            throws Exception {
-        ScriptResult r = new ScriptResult();
+    static void checkScriptMd5s(java.io.RandomAccessFile f, int doff, int size,
+                                List<Partition> partitions, Check check) throws Exception {
         byte[] script = new byte[size];
         f.seek(doff);
         f.readFully(script);
-        String s = new String(script, java.nio.charset.StandardCharsets.ISO_8859_1);
-
-        java.util.regex.Matcher mo = java.util.regex.Pattern
-                .compile("isp_image_header_offset \\+ (0x[0-9A-Fa-f]+)").matcher(s);
-        List<int[]> writes = new ArrayList<>();
-        while (mo.find()) {
-            writes.add(new int[]{mo.start(), (int) Long.parseLong(mo.group(1).substring(2), 16)});
-        }
-        java.util.regex.Matcher ms = java.util.regex.Pattern
-                .compile("fatload \\$isp_if \\$isp_dev \\$isp_ram_addr "
-                        + "\\$isp_update_file_name (0x[0-9A-Fa-f]+)").matcher(s);
-        List<int[]> sizes = new ArrayList<>();
-        while (ms.find()) {
-            sizes.add(new int[]{ms.start(), (int) Long.parseLong(ms.group(1).substring(2), 16)});
-        }
-        java.util.regex.Matcher mm = java.util.regex.Pattern
-                .compile("if test \"\\$md5sum_value\" = ([0-9a-f]{32})").matcher(s);
-        List<String> md5vals = new ArrayList<>();
-        while (mm.find()) {
-            md5vals.add(mm.group(1));
-        }
-        r.fatloads = sizes.size();
-        if (md5vals.isEmpty() || sizes.isEmpty()) {
-            return r;
-        }
-
-        int total = Math.min(md5vals.size(), sizes.size());
-        r.total = total;
-        for (int i = 0; i < total; i++) {
-            int of = i < writes.size() ? writes.get(i)[1] : sizes.get(i)[1];
-            int sz = sizes.get(i)[1];
-            long start = IMAGE_SKIP + of;
-            if (start < 0 || start + sz > f.length()) {
-                r.oob++;
-                continue;
-            }
-            if (!md5OfRange(f, start, sz).equals(md5vals.get(i))) {
-                r.bad++;
+        String text = new String(script, java.nio.charset.StandardCharsets.ISO_8859_1);
+        java.util.regex.Matcher loads = java.util.regex.Pattern.compile(
+                "isp_image_header_offset \\+ 0x([0-9A-Fa-f]{1,8})[^\\n]*\\n\\s*"
+                + "fatload \\$isp_if \\$isp_dev \\$isp_ram_addr2? \\$isp_update_file_name 0x([0-9A-Fa-f]{1,8}) \\$isp_update_file_offset"
+                + "|fatload \\$isp_if").matcher(text);
+        java.util.regex.Matcher hashes = java.util.regex.Pattern.compile(
+                "md5sum \\$isp_ram_addr 0x([0-9A-Fa-f]{1,8}) md5sum_value\\s+"
+                + "if test \"\\$md5sum_value\" = ([0-9a-fA-F]{32})\\b"
+                + "|if test \"\\$md5sum_value\"").matcher(text);
+        int verified = 0;
+        for (Partition part : partitions) {
+            long cursor = part.offset;
+            long end = cursor + part.length;
+            while (cursor < end) {
+                check.detail = "脚本读取位置或长度与分区不符，偏移 " + cursor;
+                if (!loads.find() || loads.group(1) == null || Long.parseLong(loads.group(1), 16) != cursor) return;
+                long length = Long.parseLong(loads.group(2), 16);
+                if (length == 0 || length > end - cursor) return;
+                if (part.mcu) {
+                    if (length != part.length) return;
+                } else {
+                    check.detail = "缺少分块校验或 MD5 不符，偏移 " + cursor;
+                    if (!hashes.find() || hashes.group(1) == null || hashes.start() < loads.end()
+                            || Long.parseLong(hashes.group(1), 16) != length
+                            || !md5OfRange(f, IMAGE_SKIP + cursor, length).equalsIgnoreCase(hashes.group(2))) return;
+                    verified++;
+                }
+                cursor += length;
             }
         }
-        return r;
+        check.ok = verified > 0 && !loads.find() && !hashes.find();
+        check.detail = check.ok ? "已验证 " + verified + " 个分块" : "缺少校验点或脚本包含多余的读取或校验";
     }
 
     private static int[] findMainScript(java.io.RandomAccessFile f, long packSize)

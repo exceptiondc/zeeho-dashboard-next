@@ -45,7 +45,7 @@ internal fun androidDeviceNfcKeys(state: AppState?): List<AndroidDeviceNfcRow>? 
 internal data class AndroidDeviceFirmwarePackage(
     val name: String, val sizeBytes: Long?, val url: String = "", val sha256: String = "",
     val version: String = "", val models: List<String> = emptyList(), val notes: String = "", val testStatus: String = "",
-    val archive: Boolean = false, val mirrors: List<String> = emptyList(),
+    val archive: Boolean = false, val mirrors: List<String> = emptyList(), val localOnly: Boolean = false,
 ) {
     override fun toString() = "FirmwarePackage(size=$sizeBytes)"
 }

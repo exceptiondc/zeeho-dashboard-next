@@ -72,6 +72,7 @@ private class IosDeviceHostSession(
     private var pickedPackageName: String = ""
     private var pickedPackageBytes: ByteArray? = null
     private var firmwareFile: FirmwareFile? = null
+    private var packageLocalOnly = false
     private var meterPackageId = 0
     private var pickedAudioName: String = ""
     private var pickedAudioBytes: ByteArray? = null
@@ -552,7 +553,8 @@ private class IosDeviceHostSession(
             if (pickedPackageName.isNotBlank()) {
                 cur["packageName"] = JsonPrimitive(pickedPackageName)
                 cur["packageBytes"] = JsonPrimitive((firmwareFile?.bytes ?: pickedPackageBytes?.size?.toLong() ?: 0L).toString())
-                cur["packageReady"] = JsonPrimitive(firmwareFile != null || pickedPackageBytes?.isNotEmpty() == true)
+                cur["localOnly"] = JsonPrimitive(packageLocalOnly)
+                cur["packageReady"] = JsonPrimitive(!packageLocalOnly && (firmwareFile != null || pickedPackageBytes?.isNotEmpty() == true))
                 cur["packageId"] = JsonPrimitive(meterPackageId.toString())
             }
             if (pickedAudioName.isNotBlank()) cur["audioName"] = JsonPrimitive(pickedAudioName)
@@ -624,6 +626,7 @@ private class IosDeviceHostSession(
         if (picked.second.size > 64 * 1024 * 1024) return DeviceHostResult("DEVICE_FILE_TOO_LARGE", false)
         if (closed || !repository.featureIdentityCurrent(identity)) return DeviceHostResult("STALE_RESULT", false)
         firmwareFile?.discard(); firmwareFile = null
+        packageLocalOnly = false
         pickedPackageName = picked.first; pickedPackageBytes = picked.second
         meterPackageId++
         appendMeterLog("[iOS] Selected package: " + pickedPackageName + " (" + picked.second.size + " B)")
@@ -640,11 +643,12 @@ private class IosDeviceHostSession(
         return DeviceHostResult("DEVICE_SAVED", true)
     }
 
-    override suspend fun loadFirmware(file: FirmwareFile): Boolean {
+    override suspend fun loadFirmware(file: FirmwareFile, localOnly: Boolean): Boolean {
         if (closed || !repository.featureIdentityCurrent(identity) || repository.state.value.vehicle?.shared != false) return false
         if (file.bytes !in 1..512L * 1024 * 1024 || state.value.meter["busy"] == JsonPrimitive(true)) return false
         firmwareFile?.discard()
         firmwareFile = file
+        packageLocalOnly = localOnly
         pickedPackageBytes = null
         pickedPackageName = file.name
         meterPackageId++
@@ -662,6 +666,7 @@ private class IosDeviceHostSession(
         }
         if (meter["busy"] == JsonPrimitive(true)) return DeviceHostResult("DEVICE_BUSY", false)
         if (meter["connected"] != JsonPrimitive(true)) return DeviceHostResult("DEVICE_NOT_CONNECTED", false)
+        if (packageLocalOnly) return DeviceHostResult("DEVICE_PACKAGE_INVALID", false)
         val file = firmwareFile
         val bytes = pickedPackageBytes
         val size = file?.bytes ?: bytes?.size?.toLong() ?: return DeviceHostResult("DEVICE_PACKAGE_INVALID", false)

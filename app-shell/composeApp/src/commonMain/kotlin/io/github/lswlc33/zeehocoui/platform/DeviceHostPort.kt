@@ -17,7 +17,7 @@ public interface DeviceHostPort {
 public interface DeviceHostSession {
     public val state: StateFlow<DeviceHostSnapshot>
     public suspend fun perform(command: DeviceHostCommand): DeviceHostResult
-    public suspend fun loadFirmware(file: FirmwareFile): Boolean = false
+    public suspend fun loadFirmware(file: FirmwareFile, localOnly: Boolean = false): Boolean = false
     /** Immediately revoke callbacks and queued writes, then release the platform transport. */
     public fun close()
 }

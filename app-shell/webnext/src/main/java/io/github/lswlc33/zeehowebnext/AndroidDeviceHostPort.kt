@@ -798,16 +798,16 @@ private class AndroidDeviceHostSession(
         loadMeterPackage { copySelected(uri, MeterOtaWire.MAX_FILE, ".pkg") }
     }
 
-    override suspend fun loadFirmware(file: FirmwareFile): Boolean {
+    override suspend fun loadFirmware(file: FirmwareFile, localOnly: Boolean): Boolean {
         requireCurrent(true)
         val source = File(file.path)
         if (!source.isFile || source.length() != file.bytes || file.bytes !in 1..MeterOtaWire.MAX_FILE) {
             throw AppFailure("DEVICE_PACKAGE_INVALID")
         }
-        return loadMeterPackage { file.name to source }
+        return loadMeterPackage(localOnly) { file.name to source }
     }
 
-    private suspend fun loadMeterPackage(source: suspend () -> Pair<String, File>): Boolean {
+    private suspend fun loadMeterPackage(verificationOnly: Boolean = false, source: suspend () -> Pair<String, File>): Boolean {
         requireCurrent(true)
         if (!meterLock.tryLock()) throw AppFailure("DEVICE_BUSY")
         meter("busy" to JsonPrimitive(true), "phase" to JsonPrimitive("verify"), "result" to JsonNull)
@@ -819,7 +819,7 @@ private class AndroidDeviceHostSession(
                 if (!MeterPackVerify.isRawPack(file) && Ae3MeterPackage.hasManifest(file)) {
                     Ae3MeterPackage.verify(file)
                     true to true
-                } else MeterPackVerify.verifyAny(file) { }.allOk() to false
+                } else MeterPackVerify.verifyAny(file) { }.allOk() to verificationOnly
             }
             currentCoroutineContext().ensureActive(); requireCurrent(true)
             packageFile?.delete(); packageFile = file; packageId = UUID.randomUUID().toString()

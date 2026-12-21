@@ -434,7 +434,7 @@ internal fun AndroidDeviceOtaPushPage(
         downloaded = pending
         var accepted = false
         try {
-            accepted = owned && session?.loadFirmware(pending.file) == true
+            accepted = owned && session?.loadFirmware(pending.file, pending.pkg.localOnly) == true
             downloadReady = accepted
             importedPackageId = session?.state?.value?.meter?.text("packageId").orEmpty()
             if (!accepted) feedback.notice("DEVICE_PACKAGE_INVALID")

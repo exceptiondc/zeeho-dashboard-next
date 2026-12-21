@@ -59,7 +59,8 @@ internal fun firmwareFeed(json: String, model: String): FirmwareFeed {
         require(firmwareNamePattern.matches(pkg.name))
         require(pkg.sizeBytes != null && pkg.sizeBytes in 1..firmwareLimit)
         require(shaPattern.matches(pkg.sha256) && firmwareHost(pkg.url) != null)
-        pkg.copy(version = version, models = models, testStatus = row.text("testStatus").take(240))
+        pkg.copy(version = version, models = models, testStatus = row.text("testStatus").take(240),
+            localOnly = row["localOnly"] == JsonPrimitive(true))
     }.filter { model in it.models }
     return FirmwareFeed(name, sortedFirmware(packages.distinctBy { it.sha256 }))
 }
@@ -184,6 +185,7 @@ internal fun mergeOfficialFirmware(
             url = url, sha256 = preferred.sha256.ifBlank { fallback.sha256 },
             version = preferred.version.ifBlank { fallback.version }, sizeBytes = preferred.sizeBytes ?: fallback.sizeBytes,
             notes = preferred.notes.ifBlank { fallback.notes }, testStatus = preferred.testStatus.ifBlank { fallback.testStatus },
+            localOnly = preferred.localOnly || fallback.localOnly,
             archive = preferred.archive || preferred.url.isBlank() && fallback.archive,
             mirrors = (preferred.mirrors + fallback.url + fallback.mirrors).filter { it.isNotBlank() && it != url }.distinct(),
         )
