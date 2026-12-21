@@ -9,6 +9,7 @@ const bridge = readFileSync(path.join(root, 'ios-shell/ZeehoCouiApp/SystemSurfac
 const page = readFileSync(path.join(root, 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/CarPlayEntryPage.kt'), 'utf8');
 const controller = readFileSync(path.join(root, 'ios-shell/ZeehoCouiApp/CarPlay/CarPlaySessionController.swift'), 'utf8');
 const info = readFileSync(path.join(root, 'ios-shell/ZeehoCouiApp/CarPlay/CarPlayInfo.swift'), 'utf8');
+const screenStream = readFileSync(path.join(root, 'ios-shell/ZeehoCouiApp/CarPlay/ScreenStream.swift'), 'utf8');
 const renderer = readFileSync(path.join(root, 'ios-shell/ZeehoCouiApp/CarPlay/H264Surface.swift'), 'utf8');
 const has = (s, t) => assert.ok(s.includes(t), 'missing: ' + t);
 const absent = (s, t) => assert.ok(!s.includes(t), 'forbidden: ' + t);
@@ -87,6 +88,7 @@ const deliverStart = controller.indexOf('private func deliverVideo');
 const deliverEnd = controller.indexOf('private func stopOnQueue', deliverStart);
 assert.ok(deliverStart >= 0 && deliverEnd > deliverStart, 'missing deliverVideo block');
 absent(controller.slice(deliverStart, deliverEnd), 'didReceiveVideo()');
+has(screenStream, 'data.starts(with: [0, 0, 0, 1]) || data.starts(with: [0, 0, 1])');
 has(renderer, 'awaitingKeyframe = !keyframe');
 has(renderer, 'display.isReadyForDisplay');
 has(renderer, 'onKeyframeNeeded?(CWL("视频参数集已就绪，等待关键帧"))');
