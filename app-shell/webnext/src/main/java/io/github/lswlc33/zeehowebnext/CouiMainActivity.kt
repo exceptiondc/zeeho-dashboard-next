@@ -1,5 +1,6 @@
 package io.github.lswlc33.zeehowebnext
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +23,8 @@ import kotlinx.coroutines.*
 
 /** Lifecycle, permissions, intents and native services only; all screens live in commonMain. */
 class CouiMainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.withCouiAppLocale())
+
     private lateinit var runtime: AndroidKmpRuntime
     private lateinit var nativeBridge: AndroidKmpNativeBridge
     private lateinit var archiveBridge: AndroidSystemArchiveBridge

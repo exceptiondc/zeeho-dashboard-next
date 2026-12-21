@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.lswlc33.zeehocoui.platform.FirmwareFile
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.platform.*
 import kotlinx.coroutines.*
@@ -192,7 +193,7 @@ private class AndroidDeviceHostSession(
     private var connectedPeer = ""
     private var targetPeer = ""
     private var meterRouteKey = ""
-    private val otaPage = route == "ota_push" || route == "ota_settings"
+    private val otaPage = route == "ota_push"
     private var meterWifi: MeterWifi? = null
     @Volatile private var meterRevision = 0L
     private var packageFile: File? = null
@@ -334,15 +335,6 @@ private class AndroidDeviceHostSession(
                 }
             }
             DeviceHostAction.ExternalPermissionSettings -> host.activity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")))
-            DeviceHostAction.FirmwareCatalog -> {
-                val expected = when (model()) {
-                    "AE3", "AE3PRO", "AE3I", "AE3IPRO" -> "ae3"
-                    "AE5", "AE5I", "AE5IPRO" -> "ae5"
-                    else -> throw AppFailure("DEVICE_MODEL_UNSUPPORTED")
-                }
-                if (p["model"] != expected) throw AppFailure("STALE_RESULT")
-                host.activity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wintsa123.github.io/zeeho-3d-models/firmware/?model=$expected")))
-            }
             DeviceHostAction.ExternalStopScan -> ensureExternal().stopScan()
             DeviceHostAction.ExternalDisconnect -> ensureExternal().disconnect()
             DeviceHostAction.ExternalForget -> {
@@ -803,12 +795,25 @@ private class AndroidDeviceHostSession(
     }
     private suspend fun pickPackage() {
         val uri = host.document("*/*") ?: return
-        if (!identityCurrent()) throw AppFailure("STALE_RESULT")
+        loadMeterPackage { copySelected(uri, MeterOtaWire.MAX_FILE, ".pkg") }
+    }
+
+    override suspend fun loadFirmware(file: FirmwareFile): Boolean {
+        requireCurrent(true)
+        val source = File(file.path)
+        if (!source.isFile || source.length() != file.bytes || file.bytes !in 1..MeterOtaWire.MAX_FILE) {
+            throw AppFailure("DEVICE_PACKAGE_INVALID")
+        }
+        return loadMeterPackage { file.name to source }
+    }
+
+    private suspend fun loadMeterPackage(source: suspend () -> Pair<String, File>): Boolean {
+        requireCurrent(true)
         if (!meterLock.tryLock()) throw AppFailure("DEVICE_BUSY")
         meter("busy" to JsonPrimitive(true), "phase" to JsonPrimitive("verify"), "result" to JsonNull)
         var pending: File? = null
         try {
-            val (name, file) = copySelected(uri, MeterOtaWire.MAX_FILE, ".pkg")
+            val (name, file) = source()
             pending = file
             val (verified, localOnly) = runInterruptible(Dispatchers.IO) {
                 if (!MeterPackVerify.isRawPack(file) && Ae3MeterPackage.hasManifest(file)) {
@@ -816,9 +821,10 @@ private class AndroidDeviceHostSession(
                     true to true
                 } else MeterPackVerify.verifyAny(file) { }.allOk() to false
             }
-            if (!identityCurrent()) throw AppFailure("STALE_RESULT")
+            currentCoroutineContext().ensureActive(); requireCurrent(true)
             packageFile?.delete(); packageFile = file; packageId = UUID.randomUUID().toString()
             meter("packageName" to JsonPrimitive(name), "packageBytes" to JsonPrimitive(file.length()), "localOnly" to JsonPrimitive(localOnly), "packageReady" to JsonPrimitive(verified && !localOnly), "packageId" to JsonPrimitive(packageId), "progress" to JsonPrimitive(0), "error" to JsonPrimitive(if (verified) "" else "DEVICE_PACKAGE_INVALID"))
+            return verified
         } catch (failure: Throwable) { pending?.delete(); meter("localOnly" to JsonNull, "packageReady" to JsonPrimitive(false), "error" to JsonPrimitive("DEVICE_PACKAGE_INVALID")); throw failure }
         finally { meter("busy" to JsonPrimitive(false), "phase" to JsonPrimitive("")); meterLock.unlock() }
     }
@@ -851,11 +857,9 @@ private class AndroidDeviceHostSession(
         val checkedVersion = if (wifi?.needsCheck == true) state.value.meter.text("wifiVersion").ifBlank {
             throw AppFailure("DEVICE_WIFI_VERSION_FAILED")
         } else null
-        val journal = if (command.action == DeviceHostAction.MeterFlash)
-            AppLog.application(app, "meter-pack-push").withRun("meter-pack-" + UUID.randomUUID()) else null
+        val journal = AppLog.application(app, "meter-pack-push").withRun("meter-pack-" + UUID.randomUUID())
         val started = System.nanoTime()
         fun trace(stage: String, detail: String, warn: Boolean = false) {
-            if (journal == null) return
             val line = "+${(System.nanoTime() - started) / 1_000_000}ms $detail"
             log("OTA: $line")
             AppLog.event(journal, "network", "仪表固件推送", stage, if (warn) "warn" else "info", line)
@@ -865,9 +869,17 @@ private class AndroidDeviceHostSession(
             wifi.needsCheck -> "wifi_checked"
             else -> "wifi"
         }
-        trace("start", "offline push begin; flash=$flash; route=$mode")
+        val phoneOta = command.action == DeviceHostAction.MeterPhoneOta
+        val start = if (phoneOta) "phone OTA begin" else "offline push begin"
+        trace("start", "$start; flash=$flash; route=$mode")
         fun activeRoute() = guarded(serial) && revision == meterRevision
+        var milestone = -1L
         fun progress(sent: Long, total: Long) {
+            val step = sent * 4 / total.coerceAtLeast(1)
+            if (step > milestone) {
+                milestone = step
+                trace("progress", "sent=$sent; total=$total")
+            }
             main.post { if (activeRoute()) meter("progress" to JsonPrimitive((sent * 100 / total.coerceAtLeast(1)).toInt())) }
         }
         fun checkVersion(installed: String) {
@@ -896,10 +908,14 @@ private class AndroidDeviceHostSession(
                 val pack = MeterPackVerify.extractInnerPack(source)
                 try {
                     trace("extract", "inner pack ready; bytes=${pack.length()}")
-                    if (command.action == DeviceHostAction.MeterPhoneOta) {
+                    if (phoneOta) {
+                        offlinePhase = "version"
+                        trace("version", "phone OTA handshake begin")
                         val version = MeterOtaWire.packageVersion(pack); val digest = MeterOtaWire.md5(pack)
                         withOtaVersion(target, ::valid) { wire, installed ->
                             checkVersion(installed)
+                            offlinePhase = "data"
+                            trace("data", "phone OTA handshake complete")
                             main.post { if (activeRoute()) meter("installedVersion" to JsonPrimitive(installed), "targetVersion" to JsonPrimitive(version)) }
                             try { wire.push(pack, MeterPackPusher.REMOTE_NAME, version, digest, model()) { sent, total ->
                                 valid(); progress(sent, total)
@@ -925,7 +941,7 @@ private class AndroidDeviceHostSession(
                             override fun onPhase(phase: String) {
                                 offlinePhase = phase
                                 if (phase == "data") transferStarted = true
-                                if (phase == "port_wait" || phase == "data") trace(phase, "phase=$phase")
+                                trace(phase, "phase=$phase")
                                 main.post { if (activeRoute()) meter("phase" to JsonPrimitive(phase)) }
                             }
                             override fun onFailure(error: Exception) {
@@ -947,7 +963,7 @@ private class AndroidDeviceHostSession(
             val code = (failure as? AppFailure)?.code ?: InstrumentSocketDiagnostics.errorCode(failure)
             trace("failed", "interrupted at $offlinePhase; code=$code", warn = true)
             if (transferStarted) {
-                val interrupted = when (offlinePhase) {
+                val interrupted = if (phoneOta) "outcome_unknown" else when (offlinePhase) {
                     "data", "drain" -> "flash_not_sent"
                     "wait" -> "flash_unconfirmed"
                     else -> "outcome_unknown"
@@ -957,7 +973,7 @@ private class AndroidDeviceHostSession(
             throw failure
         }
         requireCurrent(true)
-        trace("result", "offline push result=$result")
+        trace("result", if (phoneOta) "phone OTA result=$result" else "offline push result=$result")
         meter("result" to JsonPrimitive(result), "phase" to JsonPrimitive(""), "progress" to JsonPrimitive(100))
     }
 }

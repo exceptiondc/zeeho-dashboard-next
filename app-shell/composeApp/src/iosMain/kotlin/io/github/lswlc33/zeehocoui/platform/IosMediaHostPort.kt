@@ -198,6 +198,7 @@ public class IosMediaHostPort(
     }
 
     override fun createResourceClient(): HttpClient = createIosHttpClient()
+    override fun createFirmwareClient(): HttpClient = createIosHttpClient(resourceSeconds = 900)
 
     override suspend fun pick(kind: MediaAssetKind): MediaAsset? = withContext(Dispatchers.Default) {
         val types = when (kind) {

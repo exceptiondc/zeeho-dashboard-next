@@ -3,6 +3,9 @@ package io.github.lswlc33.zeehocoui.ui
 import io.github.lswlc33.zeehocoui.data.AppFailure
 import io.github.lswlc33.zeehocoui.data.AppReply
 import io.github.lswlc33.zeehocoui.platform.*
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.*
+import io.ktor.http.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
@@ -18,6 +21,94 @@ private class FeedbackDeviceHost : DeviceHostSession {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AndroidDeviceFeedbackTest {
+    @Test fun firmwareDownloadRejectsTruncationRedirectAndOversizeWithoutCredentials() = runTest {
+        withContext(Dispatchers.Default) {
+            val client = HttpClient(MockEngine { request ->
+                assertNull(request.headers[HttpHeaders.Authorization])
+                assertNull(request.headers[HttpHeaders.Cookie])
+                if (request.url.encodedPath == "/redirect") respond("", HttpStatusCode.Found)
+                else respond("test")
+            }) { followRedirects = false }
+            try {
+                val url = "https://example.org/firmware"
+                var count = 0
+                client.fetchFirmware(url, 4, 4) { _, n -> count += n }
+                assertEquals(4, count)
+                assertFailsWith<IllegalArgumentException> { client.fetchFirmware(url, 5, 5) { _, _ -> } }
+                assertFailsWith<IllegalArgumentException> { client.fetchFirmware(url, null, 3) { _, _ -> } }
+                assertFailsWith<IllegalArgumentException> { client.fetchFirmware("https://example.org/redirect", null, 4) { _, _ -> } }
+            } finally { client.close() }
+        }
+    }
+
+    @Test fun subscriptionRequiresMatchingModelAndBoundedVerifiedDownload() {
+        val digest = "a".repeat(64)
+        val feed = """{"name":"Synthetic OTA","packages":[{"model":"AE5I","version":"SW.1.10.0","fileName":"dash.bin","fileSize":128,"fileUrl":"https://example.org/dash.bin?token=private","sha256":"$digest"}]}"""
+        val pkg = firmwareFeed(feed, "AE5I").packages.single()
+        val version = pkg.version
+        assertEquals(FirmwareVersionStatus.New, firmwareVersionStatus(version, "SW.1.9.99"))
+        assertEquals(FirmwareVersionStatus.Current, firmwareVersionStatus(version, "SW.1.010.0"))
+        assertEquals(FirmwareVersionStatus.Available, firmwareVersionStatus(version, "WS.1.0.0"))
+        assertFalse(pkg.toString().contains("private"))
+        assertTrue(firmwareFeed(feed, "AE5").packages.isEmpty())
+        assertFails { firmwareFeed(feed.replace(digest, "bad"), "AE5I") }
+        assertFails { firmwareFeed(feed.replace("128", "536870913"), "AE5I") }
+        assertFails { firmwareFeed(feed.replace("https:", "http:"), "AE5I") }
+        assertNull(firmwareHost("https://user:secret@example.org/feed"))
+        assertNull(firmwareHost("https://127.0.0.1/feed"))
+    }
+
+    @Test fun firmwareOfficialMergeUsesDigestThenExactFingerprintAndPreservesArchiveFallback() {
+        val stock = AndroidDeviceFirmwarePackage(
+            "dash.bin", 128, "https://mirror.example.org/dash.bin", "a".repeat(64), "SW.1.01.15",
+        )
+        val official = stock.copy(url = "https://official.example.org/dash.bin", sha256 = "", version = "SW1.1.15")
+        val merged = mergeOfficialFirmware(listOf(official), listOf(stock), "AE5I").single()
+        assertEquals(official.url, merged.url)
+        assertEquals(listOf(stock.url), merged.mirrors)
+        assertEquals(stock.sha256, merged.sha256)
+        assertFalse(merged.archive)
+        assertTrue(mergeOfficialFirmware(emptyList(), listOf(stock), "AE5I").single().archive)
+        assertEquals(stock.url, mergeOfficialFirmware(listOf(official.copy(url = "http://example.org/dash.bin")), listOf(stock), "AE5I").single().url)
+        assertEquals(2, mergeOfficialFirmware(listOf(official.copy(sha256 = "b".repeat(64))), listOf(stock), "AE5I").size)
+        assertEquals(2, mergeOfficialFirmware(listOf(official.copy(sizeBytes = 129)), listOf(stock), "AE5I").size)
+        assertEquals(1, mergeOfficialFirmware(listOf(official.copy(sha256 = stock.sha256, name = "renamed.bin")), listOf(stock), "AE5I").size)
+        assertEquals(FirmwareVersionStatus.History, firmwareVersionStatus(stock.version, "SW.1.01.16"))
+        assertEquals("SW.1.01.15", firmwareVersionIn("GEMINI_PACK_SW.1.01.15.BIN"))
+    }
+
+    @Test fun subscriptionsKeepDisabledSourcesAndMigrateLegacyUrls() {
+        val url = "https://example.org/firmware.json"
+        assertEquals(listOf(FirmwareSource(url, "example.org")), storedFirmwareSources("$url\n$url"))
+        assertFalse(storedFirmwareSources("""[{"url":"$url","name":"Dev","enabled":false}]""").single().enabled)
+        assertTrue(storedFirmwareSources(stockFeedUrl).isEmpty())
+    }
+
+    @Test fun defaultWsSourceCanBeDeletedPermanently() {
+        assertEquals(FirmwareSource(wsFeedUrl, "WS 固件"), storedFirmwareSources("").single())
+        assertTrue(storedFirmwareSources("[]").isEmpty())
+    }
+
+    @Test fun customTabNameSurvivesPersistenceAndFeedRefresh() {
+        val url = "https://example.org/ws.json"
+        val files = object : io.github.lswlc33.zeehocoui.platform.PlatformFileExchange {
+            override var firmwareSources = ""
+            override suspend fun importJson(): String? = null
+            override suspend fun exportJson(suggestedName: String, json: String) = false
+        }
+        val center = FirmwareCenter(files) { "ota_settings" }
+        center.saveSources(listOf(FirmwareSource(url, "My WS", useFeedName = false)))
+        center.recordFeed("AE5I", url, null)
+        assertEquals("My WS", storedFirmwareSources(files.firmwareSources).single().name)
+        val restored = FirmwareCenter(files) { "ota" }
+        val feed = FirmwareFeed("Manifest WS", emptyList())
+        restored.recordFeed("AE5I", url, feed)
+        assertEquals("My WS", restored.sources.single().name)
+        restored.saveSources(listOf(FirmwareSource(url, "example.org")))
+        restored.recordFeed("AE5I", url, feed)
+        assertEquals("Manifest WS", storedFirmwareSources(files.firmwareSources).single().name)
+    }
+
     private fun pairEvent(operation: Long, run: String = "synthetic-run", kind: String = "pair_request_started") = buildJsonObject {
         put("runid", run); put("event", kind)
         put("detail", buildJsonObject { put("operationId", operation); put("accepted", true) })

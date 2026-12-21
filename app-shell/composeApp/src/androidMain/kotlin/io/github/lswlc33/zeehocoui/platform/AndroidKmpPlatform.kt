@@ -610,13 +610,39 @@ public class AndroidPlatformFileExchange(private val activity: ComponentActivity
         }
     }
 
+    private val otaPreferences = activity.getSharedPreferences("ota_sources", Context.MODE_PRIVATE)
+    override var firmwareSources: String
+        get() = otaPreferences.getString("sources", "").orEmpty()
+        set(value) { otaPreferences.edit().putString("sources", value).apply() }
+
+    override suspend fun saveFirmware(
+        name: String, sha256: String, download: suspend ((ByteArray, Int) -> Unit) -> Unit, ready: (FirmwareFile) -> Unit,
+    ) {
+        var temporary: File? = null
+        try {
+            val verified = withContext(Dispatchers.IO) {
+                val file = File.createTempFile("ota-", ".part", activity.cacheDir).also { temporary = it }
+                val hash = MessageDigest.getInstance("SHA-256")
+                file.outputStream().use { output ->
+                    download { bytes, count -> output.write(bytes, 0, count); hash.update(bytes, 0, count) }
+                }
+                if (sha256.isNotEmpty() && hash.digest().toHexString() != sha256) throw AppFailure("DEVICE_PACKAGE_INVALID")
+                FirmwareFile(file.path, name, file.length()) { file.delete() }
+            }
+            currentCoroutineContext().ensureActive()
+            ready(verified)
+            temporary = null
+        } finally { temporary?.delete() }
+    }
+
     override suspend fun exportJson(suggestedName: String, json: String): Boolean {
+        val name = if (suggestedName.endsWith(".json", true)) suggestedName else "$suggestedName.json"
         var encoded: ByteArray? = null
         var owner: Request<Boolean>? = null
         try {
             // Keep the allocated buffer reachable even if cancellation wins the dispatcher return race.
             withContext(Dispatchers.IO) { encoded = encode(json) }
-            val bytes = encoded ?: throw AppFailure("FILE_WRITE")
+            val bytes = encoded
             return withContext(Dispatchers.Main.immediate) {
                 suspendCancellableCoroutine { continuation ->
                     val request = Request(continuation, bytes).also { owner = it }
@@ -625,7 +651,6 @@ public class AndroidPlatformFileExchange(private val activity: ComponentActivity
                     }
                     if (!accepted) { continuation.resumeWithException(AppFailure("FILE_BUSY")); return@suspendCancellableCoroutine }
                     continuation.invokeOnCancellation { cancel(request) }
-                    val name = suggestedName.takeIf { it.endsWith(".json", true) } ?: "$suggestedName.json"
                     try { if (continuation.isActive) exportPicker.launch(name) else finish(request) }
                     catch (_: Exception) { finish(request); if (continuation.isActive) continuation.resumeWithException(AppFailure("FILE_PICKER")) }
                 }
@@ -712,7 +737,7 @@ public class AndroidPlatformFileExchange(private val activity: ComponentActivity
 
     private suspend fun write(uri: Uri, request: Request<*>) {
         active(request)
-        val bytes = request.bytes ?: throw AppFailure("FILE_WRITE")
+        val bytes = checkNotNull(request.bytes)
         val output = activity.contentResolver.openOutputStream(uri, "wt") ?: throw AppFailure("FILE_WRITE")
         synchronized(lock) { request.stream = output }
         output.use {

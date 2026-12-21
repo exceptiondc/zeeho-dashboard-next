@@ -31,7 +31,7 @@ public fun AndroidDevicePage(
     key(route, identity, observed?.accountEpoch, observed?.vehicleEpoch, observed?.currentAccountId,
         observed?.selectedVehicleAccountId, observed?.selectedVin) {
         val cloud = remember(repository, identity) { if (repository != null && identity != null) AndroidDeviceCloudHandle(repository, identity) else null }
-        val host = remember(port, identity) { if (identity != null) port?.open(identity, route) else null }
+        val host = remember(port, identity) { if (identity != null && route !in setOf("ota", "ota_settings")) port?.open(identity, route) else null }
         DisposableEffect(cloud, host) { onDispose { cloud?.close(); host?.close() } }
         CompositionLocalProvider(LocalAndroidDeviceCloud provides cloud, LocalDeviceHostSession provides host) {
             when (route) {
@@ -44,9 +44,8 @@ public fun AndroidDevicePage(
                 "vehicle_share" -> AndroidDeviceSharePage(observed, onBack, modifier)
                 "vehicle_nfc" -> AndroidDeviceNfcPage(observed, onBack, modifier)
                 "ota" -> AndroidDeviceFirmwarePage(onBack, onOpen, modifier, observed)
-                "ota_push" -> AndroidDeviceOtaPushPage(onBack, onOpen, modifier, observed)
-                // 2026-12-09：「仅推包」设置页已下线；旧路由或旧深链统一回到推送页。
-                "ota_settings" -> AndroidDeviceOtaPushPage(onBack, onOpen, modifier, observed)
+                "ota_push" -> AndroidDeviceOtaPushPage(onBack, modifier, observed, identity)
+                "ota_settings" -> AndroidDeviceFirmwareSourcesPage(onBack, modifier, observed)
                 "tire" -> AndroidDeviceTirePage(observed, onBack, modifier)
                 else -> error("Unsupported Android device page: $route")
             }

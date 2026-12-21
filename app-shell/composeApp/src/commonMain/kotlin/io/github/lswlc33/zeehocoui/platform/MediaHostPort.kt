@@ -53,6 +53,7 @@ interface MediaHostPort {
     val snapshot: StateFlow<MediaHostSnapshot>
     /** Platform HTTP engine only; common owns fixed-route requests, bounds, identity and parsing. */
     fun createResourceClient(): io.ktor.client.HttpClient? = io.ktor.client.HttpClient { followRedirects = false; expectSuccess = false }
+    fun createFirmwareClient(): io.ktor.client.HttpClient? = createResourceClient()
     suspend fun pick(kind: MediaAssetKind): MediaAsset? = null
     /** Returns a validated <=200KB audio file; cropping/transcoding uses system codecs. */
     suspend fun prepareAudio(asset: MediaAsset, startMs: Long = 0, endMs: Long = asset.durationMs): MediaAsset? = null

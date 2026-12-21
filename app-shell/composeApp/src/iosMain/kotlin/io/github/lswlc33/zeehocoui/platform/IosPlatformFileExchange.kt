@@ -11,6 +11,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import platform.Foundation.*
+import platform.CoreCrypto.*
+import platform.posix.fopen
+import platform.posix.fclose
+import platform.posix.fwrite
 import platform.UIKit.*
 import platform.UniformTypeIdentifiers.UTTypeJSON
 import platform.darwin.NSObject
@@ -68,6 +72,47 @@ class IosPlatformFileExchange(private val presenter: () -> UIViewController?) : 
                 UIDocumentPickerViewController(forExportingURLs = listOf(temporary), asCopy = true)
             } != null
         }
+
+    override var firmwareSources: String
+        get() = NSUserDefaults.standardUserDefaults.stringForKey("ota_sources").orEmpty()
+        set(value) { NSUserDefaults.standardUserDefaults.setObject(value, forKey = "ota_sources") }
+
+    override suspend fun saveFirmware(
+        name: String, sha256: String, download: suspend ((ByteArray, Int) -> Unit) -> Unit, ready: (FirmwareFile) -> Unit,
+    ) {
+        require(name.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,95}")))
+        val parent = NSURL.fileURLWithPath(NSTemporaryDirectory(), isDirectory = true)
+        val directory = iosProtectedDirectory(parent, "ota-" + IosAppPlatform().randomId())
+        try {
+            val file = checkNotNull(directory.URLByAppendingPathComponent(name, isDirectory = false))
+            val length = withContext(Dispatchers.Default) {
+                memScoped {
+                    val hash = alloc<CC_SHA256_CTX>()
+                    CC_SHA256_Init(hash.ptr)
+                    val stream = checkNotNull(fopen(checkNotNull(file.path), "wb"))
+                    var length = 0L
+                    try {
+                        download { bytes, n ->
+                            bytes.usePinned {
+                                check(fwrite(it.addressOf(0), 1uL, n.convert(), stream) == n.toULong())
+                                CC_SHA256_Update(hash.ptr, it.addressOf(0), n.convert())
+                                length += n
+                            }
+                        }
+                    } finally { check(fclose(stream) == 0) }
+                    val digest = ByteArray(32)
+                    digest.usePinned { CC_SHA256_Final(it.addressOf(0).reinterpret(), hash.ptr) }
+                    if (sha256.isNotEmpty() && digest.toHexString() != sha256) throw AppFailure("DEVICE_PACKAGE_INVALID")
+                    length
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            ready(FirmwareFile(checkNotNull(file.path), name, length) { iosRemoveBestEffort(directory) })
+        } catch (failure: Throwable) {
+            iosRemoveBestEffort(directory)
+            throw failure
+        }
+    }
 
     private fun safeJsonName(candidate: String): String {
         if (!Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,95}").matches(candidate)) throw AppFailure("FILE_NAME")

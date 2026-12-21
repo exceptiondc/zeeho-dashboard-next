@@ -17,6 +17,7 @@ public interface DeviceHostPort {
 public interface DeviceHostSession {
     public val state: StateFlow<DeviceHostSnapshot>
     public suspend fun perform(command: DeviceHostCommand): DeviceHostResult
+    public suspend fun loadFirmware(file: FirmwareFile): Boolean = false
     /** Immediately revoke callbacks and queued writes, then release the platform transport. */
     public fun close()
 }
@@ -27,7 +28,6 @@ public val LocalDeviceHostSession = staticCompositionLocalOf<DeviceHostSession?>
 public enum class DeviceHostAction {
     ControllerConnect, ControllerSelect, ControllerWrite,
     ExternalScan, ExternalStopScan, ExternalConnect, ExternalDisconnect, ExternalRetry, ExternalForget, ExternalPermissionSettings,
-    FirmwareCatalog,
     GaugeConnect, GaugeDisconnect, GaugeFormula, GaugeMaxPower, GaugeBoostStyle, GaugeBoostThreshold, GaugeGps,
     InductiveRefresh, InductivePair,
     MeterDetect, MeterPickPackage, MeterScan, MeterStop, MeterConnect, MeterFlash, MeterPhoneOta,

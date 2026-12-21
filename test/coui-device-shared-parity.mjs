@@ -65,7 +65,7 @@ test('shared device UI delegates to identity-scoped host sessions without direct
   assert.match(dispatcher, /identity.accountEpoch == state.accountEpoch && identity.vehicleEpoch == state.vehicleEpoch/);
 });
 
-test('controller, gauge, sharing and OTA retain original control structures', () => {
+test('controller, gauge and sharing retain original control structures', () => {
   const controller = pages['AndroidDeviceConnectionPages.kt'];
   assert.match(controller, /CouiVehicleSettingPolicy\.ae4VoltageOptions/);
   assert.match(controller, /CouiVehicleSettingPolicy\.ae4CurrentOptions/);
@@ -74,17 +74,18 @@ test('controller, gauge, sharing and OTA retain original control structures', ()
   for (const token of ['TopTips(', 'Canvas(', 'drawArc(', 'labels.zip(values).chunked(3)', 'InputPreference(', 'validFormula', 'SwitchPreference(']) assert.ok(gauge.includes(token), token);
   const access = pages['AndroidDeviceAccessPages.kt'];
   for (const token of ['KeyboardType.Phone', 'take(11)', '[0-9]{11}', 'device_parity_cap_positioning', 'device_parity_cap_ride_history', 'device_parity_cap_learn_confirm']) assert.ok(access.includes(token), token);
-  const ota = pages['AndroidDeviceOtaPages.kt'];
-  // Preserve latest main: transfer always proceeds to the explicitly confirmed flash.
-  for (const token of ['device_parity_cmota_pick', 'device_parity_cmota_scan', 'device_parity_cmota_stop_connect', 'CircularProgressIndicator(size = 24.dp)', 'device_parity_cmota_confirm_flash', 'DeviceHostAction.MeterPickPackage']) assert.ok(ota.includes(token), token);
-  assert.ok(!ota.includes('device_parity_cmota_push_only'), 'push-only switch must be gone');
-  assert.ok(!ota.includes('AndroidDeviceOtaSettingsPage'), 'push-only settings page must be gone');
-  assert.ok(pages['AndroidDevicePage.kt'].includes('"ota_settings" -> AndroidDeviceOtaPushPage(onBack, onOpen, modifier, observed)'), 'legacy route falls back to push page');
   const tire = pages['AndroidDeviceTirePage.kt'];
   assert.match(tire, /SegmentButton\(/);
   assert.match(tire, /device_parity_ch_range_day/);
   assert.match(tire, /device_parity_ch_range_week/);
   assert.match(tire, /onRefresh = \{ if \(!busy\) refresh\+\+ \}/);
+});
+
+test('firmware center routes to subscriptions and retains explicit flash confirmation', () => {
+  const ota = pages['AndroidDeviceOtaPages.kt'];
+  for (const token of ['device_parity_cmota_pick', 'ota_connect', 'device_parity_cmota_stop_connect', 'CircularProgressIndicator(size = 24.dp)', 'device_parity_cmota_confirm_flash', 'DeviceHostAction.MeterPickPackage']) assert.ok(ota.includes(token), token);
+  assert.doesNotMatch(ota, /device_parity_cmota_push_only|AndroidDeviceOtaSettingsPage/);
+  assert.match(pages['AndroidDevicePage.kt'], /"ota_settings" -> AndroidDeviceFirmwareSourcesPage\(/);
 });
 
 test('real list rows and hardware capability forms retain conditional controls', () => {

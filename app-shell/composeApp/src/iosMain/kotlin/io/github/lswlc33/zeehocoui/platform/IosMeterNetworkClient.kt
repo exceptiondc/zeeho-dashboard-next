@@ -6,6 +6,7 @@ import kotlinx.cinterop.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import platform.posix.*
 
 internal data class IosMeterEndpoint(
@@ -88,27 +89,45 @@ internal object IosMeterNetworkClient {
         data: ByteArray,
         timeoutMs: Int = 15_000,
         onProgress: (Int) -> Unit = {},
+    ): IosMeterTcpReply = sendBinaryChunks(host, port, headerLine, data.size.toLong(), timeoutMs, onProgress) { offset, count ->
+        data.copyOfRange(offset.toInt(), offset.toInt() + count)
+    }
+
+    suspend fun sendFirmware(
+        host: String, port: Int, headerLine: String, file: FirmwareFile, onProgress: (Int) -> Unit,
+    ): IosMeterTcpReply = withContext(Dispatchers.IO) {
+        val stream = fopen(file.path, "rb") ?: return@withContext IosMeterTcpReply(false, error = "FILE_READ_FAILED")
+        try {
+            sendBinaryChunks(host, port, headerLine, file.bytes, 15_000, onProgress) { _, count ->
+                val bytes = ByteArray(count)
+                val read = bytes.usePinned { fread(it.addressOf(0), 1uL, count.convert(), stream) }
+                bytes.takeIf { read == count.toULong() }
+            }
+        } finally { fclose(stream) }
+    }
+
+    private suspend fun sendBinaryChunks(
+        host: String, port: Int, headerLine: String?, total: Long, timeoutMs: Int,
+        onProgress: (Int) -> Unit, read: (Long, Int) -> ByteArray?,
     ): IosMeterTcpReply = withContext(Dispatchers.IO) {
         val fd = openConnectedSocket(host, port, timeoutMs.coerceAtMost(5_000))
-            ?: return@withContext IosMeterTcpReply(ok = false, error = "CONNECT_FAILED")
+            ?: return@withContext IosMeterTcpReply(false, error = "CONNECT_FAILED")
         try {
+            ensureActive()
             if (!headerLine.isNullOrBlank()) {
-                val hdr = (if (headerLine.endsWith("\n")) headerLine else "$headerLine\n").encodeToByteArray()
-                if (!writeAll(fd, hdr, 3_000)) {
-                    return@withContext IosMeterTcpReply(ok = false, error = "HEADER_WRITE_FAILED")
-                }
+                val header = (if (headerLine.endsWith("\n")) headerLine else "$headerLine\n").encodeToByteArray()
+                if (!writeAll(fd, header, 3_000)) return@withContext IosMeterTcpReply(false, error = "HEADER_WRITE_FAILED")
             }
-            val chunkSize = 8192
-            var offset = 0
-            while (offset < data.size) {
-                val end = (offset + chunkSize).coerceAtMost(data.size)
-                val slice = data.copyOfRange(offset, end)
-                if (!writeAll(fd, slice, timeoutMs)) {
-                    return@withContext IosMeterTcpReply(ok = false, error = "DATA_WRITE_FAILED")
-                }
-                offset = end
-                val pct = if (data.isEmpty()) 100 else ((offset * 100L) / data.size).toInt().coerceIn(0, 100)
-                onProgress(pct)
+            var offset = 0L
+            var percent = -1
+            while (offset < total) {
+                ensureActive()
+                val count = minOf(8192L, total - offset).toInt()
+                val chunk = read(offset, count) ?: return@withContext IosMeterTcpReply(false, error = "FILE_READ_FAILED")
+                if (!writeAll(fd, chunk, timeoutMs)) return@withContext IosMeterTcpReply(false, error = "DATA_WRITE_FAILED")
+                offset += count
+                val next = (offset * 100 / total).toInt()
+                if (next != percent) { percent = next; onProgress(next) }
             }
             val reply = readAvailable(fd, 3_000, maxBytes = 4096)
             IosMeterTcpReply(ok = true, text = reply.decodeToString().trim())
