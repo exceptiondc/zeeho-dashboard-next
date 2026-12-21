@@ -60,10 +60,43 @@ final class H264Surface: UIView {
         if bounds != observedBounds {
             observedBounds = bounds
             display.setNeedsDisplay()
+            guard window != nil, !isHidden, !bounds.isEmpty else {
+                readinessGeneration = UUID()
+                readinessChecking = false
+                checkingDisplaySince = nil
+                publishDisplayState(false)
+                return
+            }
             if hasEnqueuedFrame, !awaitingKeyframe, !rendererNeedsRecovery { scheduleDisplayReadinessCheck() }
         }
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, !isHidden, !bounds.isEmpty else {
+            readinessGeneration = UUID()
+            readinessChecking = false
+            checkingDisplaySince = nil
+            publishDisplayState(false)
+            return
+        }
+        if hasEnqueuedFrame, !awaitingKeyframe, !rendererNeedsRecovery {
+            display.setNeedsDisplay()
+            scheduleDisplayReadinessCheck()
+        }
+    }
+    override var isHidden: Bool {
+        didSet {
+            guard oldValue != isHidden else { return }
+            readinessGeneration = UUID()
+            readinessChecking = false
+            checkingDisplaySince = nil
+            publishDisplayState(false)
+            guard !isHidden, hasEnqueuedFrame, window != nil, !bounds.isEmpty, !awaitingKeyframe, !rendererNeedsRecovery else { return }
+            display.setNeedsDisplay()
+            scheduleDisplayReadinessCheck()
+        }
+    }
     private func installDisplay() {
         display.videoGravity = .resizeAspect
         display.backgroundColor = UIColor.clear.cgColor
@@ -150,13 +183,18 @@ final class H264Surface: UIView {
             onKeyframeNeeded?(CWL("回到前台等待关键帧"))
         }
         if #available(iOS 17.4, *), !display.isReadyForDisplay {
-            checkingDisplaySince = ProcessInfo.processInfo.systemUptime
             publishDisplayState(false)
             onKeyframeNeeded?(CWL("回到前台等待显示"))
-            if hasEnqueuedFrame { scheduleDisplayReadinessCheck() }
+            guard hasEnqueuedFrame, window != nil, !isHidden, !bounds.isEmpty else {
+                readinessGeneration = UUID()
+                readinessChecking = false
+                checkingDisplaySince = nil
+                return
+            }
+            checkingDisplaySince = ProcessInfo.processInfo.systemUptime
+            scheduleDisplayReadinessCheck()
         }
     }
-
     func reset() {
         suspended = false
         checkingDisplaySince = nil; lastRecovery = -.infinity
@@ -229,12 +267,14 @@ final class H264Surface: UIView {
         } else if #available(iOS 17.4, *) {
             if display.isReadyForDisplay {
                 checkingDisplaySince = nil
-            } else if hasEnqueuedFrame {
+            } else if hasEnqueuedFrame, window != nil, !isHidden, !bounds.isEmpty {
                 let started = checkingDisplaySince ?? now
                 checkingDisplaySince = started
                 if now - started >= 1.5, now - lastRecovery >= 1.5 {
                     recover(reason: CWL("收到视频帧后显示层仍未就绪"))
                 }
+            } else {
+                checkingDisplaySince = nil
             }
         }
         if awaitingKeyframe {
@@ -290,10 +330,16 @@ final class H264Surface: UIView {
         }
         if pending.isEmpty {
             display.stopRequestingMediaData(); requesting = false
-            if hasEnqueuedFrame { scheduleDisplayReadinessCheck() }
+            guard hasEnqueuedFrame, window != nil, !isHidden, !bounds.isEmpty else {
+                readinessGeneration = UUID()
+                readinessChecking = false
+                checkingDisplaySince = nil
+                publishDisplayState(false)
+                return
+            }
+            scheduleDisplayReadinessCheck()
         }
     }
-
     private func publishDisplayState(_ ready: Bool) {
         guard reportedReady != ready else { return }
         reportedReady = ready
@@ -302,12 +348,11 @@ final class H264Surface: UIView {
     }
 
     private func readinessNow() -> Bool {
-        if #available(iOS 17.4, *) { return display.isReadyForDisplay || (display.status == .rendering && hasEnqueuedFrame && hasSufficientMediaData) }
-        return hasEnqueuedFrame
+        isReadyForPictureInPicture
     }
 
     private func scheduleDisplayReadinessCheck() {
-        guard !reportedReady, !readinessChecking else { return }
+        guard !reportedReady, !readinessChecking, window != nil, !isHidden, !bounds.isEmpty else { return }
         readinessChecking = true
         readinessGeneration = UUID()
         checkDisplayReadiness(readinessGeneration, attempt: 0)
@@ -316,10 +361,18 @@ final class H264Surface: UIView {
     private func checkDisplayReadiness(_ generation: UUID, attempt: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self, self.readinessGeneration == generation, self.hasEnqueuedFrame else { return }
+            guard self.window != nil, !self.isHidden, !self.bounds.isEmpty else {
+                self.readinessGeneration = UUID()
+                self.readinessChecking = false
+                self.checkingDisplaySince = nil
+                self.publishDisplayState(false)
+                return
+            }
             let ready = self.readinessNow()
             if ready { self.publishDisplayState(true); return }
-            if attempt >= 20, !self.awaitingKeyframe, !self.rendererNeedsRecovery {
+            if attempt >= 20, self.window != nil, !self.isHidden, !self.bounds.isEmpty, !self.awaitingKeyframe, !self.rendererNeedsRecovery {
                 self.readinessChecking = false
+                self.checkingDisplaySince = nil
                 self.onLog?(CWL("预览显示层超时，正在请求关键帧"))
                 self.recover(reason: CWL("显示层在 3 秒内未就绪"))
                 return
@@ -329,7 +382,6 @@ final class H264Surface: UIView {
             else { self.readinessChecking = false }
         }
     }
-
     // Each UITouch keeps a small id from touchesBegan to touchesEnded, so a finger keeps its HID slot.
     private var fingers: [ObjectIdentifier: (id: Int, touch: UITouch)] = [:]
     private var nextFingerID = 0

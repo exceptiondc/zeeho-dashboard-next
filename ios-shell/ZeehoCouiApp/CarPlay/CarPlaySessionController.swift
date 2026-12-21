@@ -17,15 +17,45 @@ final class CarPlaySessionController {
     private var listener: NWListener?
     private var connections: [UUID: NWConnection] = [:]
     private var probe: SameDeviceProbe?
+    private let generationLock = NSLock()
     private var generation = UUID()
     private var sessions: [UUID: Session] = [:]
+    private func currentGeneration() -> UUID {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        return generation
+    }
+    private func isCurrent(_ run: UUID) -> Bool {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        return generation == run
+    }
+    private func advanceGeneration() -> UUID {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        generation = UUID()
+        return generation
+    }
     private var config: ReceiverConfiguration?
     private var identity: AccessoryIdentity?
     private var airPlayCredentials: AirPlayCredentials?
-    private var receivedVideo = false
+    private var previewReady = false
     private init() {
         previewView.onLog = { [weak self] in self?.log($0) }
-        previewView.onDisplayState = { [weak self] ready in self?.onPreviewState?(ready) }
+        previewView.onDisplayState = { [weak self] ready in
+            guard let self else { return }
+            let run = self.currentGeneration()
+            self.queue.async { [weak self] in
+                guard let self, self.isCurrent(run), !self.sessions.isEmpty else { return }
+                self.previewReady = ready
+                if ready { self.setPhase(.streaming, "CarPlay 预览已就绪", generation: run) }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isCurrent(run) else { return }
+                    self.onPreviewState?(ready)
+                    if ready { self.probe?.didReceiveVideo() }
+                }
+            }
+        }
         previewView.onKeyframeNeeded = { [weak self] reason in
             guard let self else { return }
             self.log(reason)
@@ -57,39 +87,50 @@ final class CarPlaySessionController {
     private func begin(configuration: ReceiverConfiguration, identity: AccessoryIdentity) {
         self.config = configuration
         self.identity = identity
-        generation = UUID()
-        let run = generation
+        let run = advanceGeneration()
         do { airPlayCredentials = try AirPlayCredentials() }
         catch { fail("AirPlay 身份创建失败：\(error.localizedDescription)", generation: run); return }
-        setPhase(.starting, "正在启动本机 CarPlay 配件（\(configuration.maxFPS) FPS）")
+        setPhase(.starting, "正在启动本机 CarPlay 配件（\(configuration.maxFPS) FPS）", generation: run)
         let probe = SameDeviceProbe()
         probe.onLog = { [weak self] in self?.log($0) }
         probe.onStage = { [weak self] message in
             self?.queue.async { [weak self] in
-                guard let self, self.generation == run else { return }
-                self.setPhase(.connected, message)
+                guard let self, self.isCurrent(run) else { return }
+                self.setPhase(.connected, message, generation: run)
             }
         }
         probe.onFinished = { [weak self] message in self?.fail(message, generation: run) }
         self.probe = probe
         startListener(configuration: configuration, identity: identity, generation: run) { [weak self, weak probe] livePort in
-            guard let self, let probe, self.generation == run else { return }
+            guard let self, let probe, self.isCurrent(run) else { return }
             var live = configuration
             live.port = livePort
             DispatchQueue.main.async { [weak self, weak probe] in
-                guard let self, let probe, self.generation == run else { return }
+                guard let self, let probe, self.isCurrent(run) else { return }
                 probe.start(configuration: live, identity: identity, expectsLocalControl: true)
             }
             self.queue.asyncAfter(deadline: .now() + 45) { [weak self] in
-                guard let self, self.generation == run, !self.receivedVideo else { return }
-                self.fail("CarPlay 45 秒内未收到视频", generation: run)
+                guard let self, self.isCurrent(run), !self.previewReady else { return }
+                self.fail("CarPlay 45 秒内视频预览未就绪", generation: run)
             }
         }
     }
 
     @discardableResult
     func stop() -> Bool {
-        if Thread.isMainThread { setPhase(.stopping, "正在停止 CarPlay"); queue.async { [weak self] in self?.stopOnQueue() } } else { stopOnQueue() }
+        let stoppedGeneration = advanceGeneration()
+        if Thread.isMainThread {
+            onState?(.stopping, "正在停止 CarPlay")
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isCurrent(stoppedGeneration) else { return }
+                self.onState?(.stopping, "正在停止 CarPlay")
+            }
+        }
+        queue.async { [weak self] in
+            guard let self, self.isCurrent(stoppedGeneration) else { return }
+            _ = self.stopOnQueue(generation: stoppedGeneration)
+        }
         return true
     }
 
@@ -112,7 +153,7 @@ final class CarPlaySessionController {
             let listener = try NWListener(using: .tcp, on: port)
             self.listener = listener
             listener.stateUpdateHandler = { [weak self, weak listener] state in
-                guard let self, let listener, self.generation == generation, self.listener === listener else { return }
+                guard let self, let listener, self.isCurrent(generation), self.listener === listener else { return }
                 if case .ready = state, let livePort = listener.port?.rawValue {
                     self.log("RTSP 接收端口已就绪：\(livePort)")
                     onReady(livePort)
@@ -126,17 +167,17 @@ final class CarPlaySessionController {
                 }
             }
             listener.newConnectionHandler = { [weak self, weak listener] connection in
-                guard let self, let listener, self.generation == generation, self.listener === listener, self.connections.count < 8 else { connection.cancel(); return }
+                guard let self, let listener, self.isCurrent(generation), self.listener === listener, self.connections.count < 8 else { connection.cancel(); return }
                 let id = UUID()
                 self.connections[id] = connection
                 let session = Session(credentials: self.airPlayCredentials)
                 self.sessions[id] = session
                 if case let .hostPort(host, _) = connection.endpoint { session.peerAddress = "\(host)" }
                 connection.stateUpdateHandler = { [weak self, weak connection] state in
-                    guard let self, let connection, self.generation == generation, self.connections[id] === connection, self.sessions[id] === session else { return }
+                    guard let self, let connection, self.isCurrent(generation), self.connections[id] === connection, self.sessions[id] === session else { return }
                     switch state {
                     case .ready:
-                        self.setPhase(.connected, "CarPlay 控制连接已建立")
+                        self.setPhase(.connected, "CarPlay 控制连接已建立", generation: generation)
                         self.receive(connection, id: id, session: session, configuration: configuration, identity: identity, generation: generation)
                     case .failed(let error):
                         self.log("CarPlay 控制连接错误：\(error.localizedDescription)")
@@ -172,7 +213,7 @@ final class CarPlaySessionController {
 
     private func receive(_ connection: NWConnection, id: UUID, session: Session, configuration: ReceiverConfiguration, identity: AccessoryIdentity, generation run: UUID) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 32768) { [weak self, weak connection] data, _, complete, error in
-            guard let self, let connection, self.generation == run, self.connections[id] === connection, self.sessions[id] === session else { return }
+            guard let self, let connection, self.isCurrent(run), self.connections[id] === connection, self.sessions[id] === session else { return }
             do {
                 if let data, !data.isEmpty {
                     var input = data
@@ -189,7 +230,7 @@ final class CarPlaySessionController {
                             session.cipher = ControlCipher(readKey: keys.read, writeKey: keys.write)
                             self.log("Pair-Verify 已通过，已启用加密控制")
                             DispatchQueue.main.async { [weak self] in
-                                guard let self, self.generation == run else { return }
+                                guard let self, self.isCurrent(run) else { return }
                                 self.probe?.didVerifyControl()
                             }
                             input = session.parser.takeBufferedData()
@@ -223,17 +264,15 @@ final class CarPlaySessionController {
             if session.media == nil {
                 let media = CarPlayMediaSession(queue: queue, secret: secret, peerAddress: session.peerAddress, audioEnabled: configuration.audioEnabled, hevc: configuration.videoCodec == .h265, verifiedStreams: session.verified)
                 media.onLog = { [weak self] in self?.log($0) }
-                let run = generation
+                let run = currentGeneration()
                 media.onStartupMilestone = { [weak self] milestone in
                     DispatchQueue.main.async { [weak self] in
-                        guard let self, self.generation == run else { return }
+                        guard let self, self.isCurrent(run) else { return }
                         self.probe?.noteStartupMilestone(milestone)
                     }
                 }
                 media.onVideo = { [weak self] data, codec in
-                    guard let self, self.generation == run else { return }
-                    if !self.receivedVideo { self.setPhase(.streaming, "CarPlay 正在输出视频") }
-                    self.receivedVideo = true
+                    guard let self, self.isCurrent(run) else { return }
                     self.deliverVideo(data, codec: codec, generation: run)
                 }
                 session.media = media
@@ -277,25 +316,48 @@ final class CarPlaySessionController {
 
     private func deliverVideo(_ data: Data, codec: VideoCodec, generation: UUID) {
         let consume = { [weak self] in
-            guard let self, self.generation == generation else { return }
-            self.probe?.didReceiveVideo()
+            guard let self, self.isCurrent(generation) else { return }
             do { try self.previewView.enqueue(accessUnit: data, codec: codec) }
             catch { self.log("本机预览无法加载视频帧：\(error.localizedDescription)") }
-            self.onInstrumentVideo?(data, codec, codec.isRandomAccess(data))
+            let randomAccess = (try? AnnexB.units(in: data).contains(where: codec.isRandomAccess)) ?? false
+            self.onInstrumentVideo?(data, codec, randomAccess)
         }
         if Thread.isMainThread { consume() } else { DispatchQueue.main.async(execute: consume) }
     }
-    private func stopOnQueue(emitIdle: Bool = true) { generation = UUID(); let stoppedGeneration = generation; probe?.stop(); probe = nil; listener?.cancel(); listener = nil; for connection in connections.values { connection.cancel() }; connections.removeAll(); sessions.values.forEach { $0.media?.stop() }; sessions.removeAll(); config = nil; identity = nil; airPlayCredentials = nil; receivedVideo = false; DispatchQueue.main.async { [weak self] in
-            guard let self, self.generation == stoppedGeneration else { return }
+    @discardableResult
+    private func stopOnQueue(emitIdle: Bool = true, generation token: UUID? = nil) -> UUID {
+        let stoppedGeneration = token ?? advanceGeneration()
+        probe?.stop()
+        probe = nil
+        listener?.cancel()
+        listener = nil
+        for connection in connections.values { connection.cancel() }
+        connections.removeAll()
+        sessions.values.forEach { $0.media?.stop() }
+        sessions.removeAll()
+        config = nil
+        identity = nil
+        airPlayCredentials = nil
+        previewReady = false
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isCurrent(stoppedGeneration) else { return }
             self.previewView.reset()
             self.onPreviewState?(false)
-            if emitIdle { self.setPhase(.idle, "已停止") }
-        } }
-    private func setPhase(_ phase: Phase, _ message: String) { DispatchQueue.main.async { [weak self] in self?.onState?(phase, message) } }
+            if emitIdle { self.setPhase(.idle, "已停止", generation: stoppedGeneration) }
+        }
+        return stoppedGeneration
+    }
+    private func setPhase(_ phase: Phase, _ message: String, generation run: UUID? = nil) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if let run, !self.isCurrent(run) { return }
+            self.onState?(phase, message)
+        }
+    }
     private func log(_ message: String) { DispatchQueue.main.async { [weak self] in self?.onLog?(message) } }
     private func fail(_ message: String, generation run: UUID? = nil) {
         queue.async { [weak self] in
-            guard let self, run == nil || self.generation == run else { return }
+            guard let self, run == nil || run.map({ self.isCurrent($0) }) == true else { return }
             if var config = self.config, config.maxFPS > 30, let identity = self.identity {
                 config.maxFPS = 30
                 self.log("CarPlay 60 FPS 会话失败，回退 30 FPS：\(message)")
@@ -307,8 +369,8 @@ final class CarPlaySessionController {
                 self.begin(configuration: config, identity: identity)
                 return
             }
-            self.stopOnQueue(emitIdle: false)
-            self.setPhase(.failed, message)
+            let failedGeneration = self.stopOnQueue(emitIdle: false)
+            self.setPhase(.failed, message, generation: failedGeneration)
         }
     }
 }
