@@ -410,7 +410,7 @@ private fun AndroidSystemMessageInbox(
         customContent = {
             key(message) {
                 Text(body, style = COUITheme.textStyles.bodyM,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()))
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = 340.dp).verticalScroll(rememberScrollState()))
             }
         }) {
         DialogButtonBar(
