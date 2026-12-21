@@ -90,6 +90,19 @@ final class CouiNotifyLogDetailContract {
         check(exported.contains(marker) && !exported.contains(syntheticToken) && !exported.contains("fixture-password"), "TXT export reads retained redacted body");
         check(exported.contains("logBodyOmitted") && exported.contains("synthetic-code") && exported.contains("synthetic-status"), "exported large response keeps bounded summary and status");
         check(!exported.contains("unstructured-tail"), "generic native response budget unchanged");
+
+        AppLog.Scope route = AppLog.application(c, "meter-pack-push");
+        AppLog.event(route, "network", "synthetic OTA", "route", "info", "fixture-route-probe");
+        AppLog.event(route.withRun("fixture-meter-pack"), "network", "synthetic OTA", "trigger", "info", "fixture-ota-trigger");
+        String filler = "x".repeat(3900);
+        for (int i = 0; i < AppLog.MAX_BYTES / filler.length() + 64; i++) {
+            AppLog.event(scope, "network", "synthetic chatter", "test", "info", filler);
+            if (i % 128 == 127) AppLog.flush(c);
+        }
+        exported = AppLog.exportText(c);
+        check(!exported.contains("fixture-route-probe"), "capacity evicts ordinary route probes");
+        check(exported.contains("fixture-meter-pack") && exported.contains("fixture-ota-trigger"),
+            "capacity retains native OTA stages with a run ID");
     }
 
     private static void contentHistory(Context c) throws Exception {

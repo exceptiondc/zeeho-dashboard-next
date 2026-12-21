@@ -64,10 +64,10 @@
     <string name="device_wiring_package_failed">Package verification failed</string>
     <string name="device_wiring_transfer_started">Transfer started; installation has not been confirmed.</string>
     <string name="device_wiring_flash_drain">Firmware data sent. Keep this page open while the installation request is prepared.</string>
-    <string name="device_wiring_flash_wait">Installation requested. Waiting for the instrument to respond…</string>
+    <string name="device_wiring_flash_wait">Installation requested. Keeping the connection open for 2 seconds…</string>
     <string name="device_wiring_flash_not_sent">Transfer interrupted before the installation request was sent. Check the transfer log.</string>
     <string name="device_wiring_flash_unconfirmed">Installation requested, but monitoring was interrupted. Keep power on and check the instrument before any further transfer.</string>
-    <string name="device_wiring_flash_no_reply">Installation requested. No response within 15 seconds. Installation status is unknown. Keep power on and do not resend.</string>
+    <string name="device_wiring_flash_no_reply">Installation requested. No response within 2 seconds. Installation status is unknown. Keep power on and do not resend.</string>
     <string name="device_wiring_flash_disconnected">Installation requested. The connection closed without a reply. Keep power on and check for a restart and a version change.</string>
     <string name="device_wiring_flash_reply">Installation requested. Data received, installation unconfirmed. Keep power on, check the instrument and verify the version after restart.</string>
     <string name="device_wiring_transfer_complete">Transfer completed. Check the instrument for the installation result.</string>

@@ -871,7 +871,7 @@ private class AndroidDeviceHostSession(
         }
         val phoneOta = command.action == DeviceHostAction.MeterPhoneOta
         val start = if (phoneOta) "phone OTA begin" else "offline push begin"
-        trace("start", "$start; flash=$flash; route=$mode")
+        trace("start", "$start; runId=${journal.runId}; flash=$flash; route=$mode")
         fun activeRoute() = guarded(serial) && revision == meterRevision
         var milestone = -1L
         fun progress(sent: Long, total: Long) {
@@ -931,6 +931,7 @@ private class AndroidDeviceHostSession(
                         offlinePhase = "pack_check"
                         val outcome = MeterPackPusher.push(target.address, { valid(); target.socket().also { sockets.add(it) } }, pack, flash, object : MeterPackPusher.Callback {
                             override fun checkCurrent() = valid()
+                            override fun onSocketClosed(socket: Socket) { sockets.remove(socket) }
                             override fun onLog(line: String) = trace(offlinePhase, line)
                             override fun onProgressLog(line: String) = log(line)
                             override fun onConnectAttempt(attempt: Int, local: java.net.InetAddress?, error: Exception?, elapsedMs: Long) {
