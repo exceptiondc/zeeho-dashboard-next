@@ -333,7 +333,14 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
                 }
             }
         }
-        if ((currentMediaSnapshot != null || mediaAccessRequired) && musicCardVisible) item("music") {
+        val hasCurrentMediaTrack = currentMediaSnapshot?.let {
+            it.title.isNotBlank() ||
+                it.artist.isNotBlank() ||
+                it.album.isNotBlank() ||
+                it.artworkUrl.isNotBlank() ||
+                it.artwork != null
+        } == true
+        if ((hasCurrentMediaTrack || mediaAccessRequired) && musicCardVisible) item("music") {
             CurrentMediaCard(
                 host = currentMediaHost,
                 accessRequired = mediaAccessRequired,
