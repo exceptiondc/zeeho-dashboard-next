@@ -329,16 +329,16 @@ final class Poller {
         double soc = validSoc(batterySoc) ? batterySoc : homeSoc;
         if (validSoc(soc)) j.put("soc", (int) Math.round(soc));
         String batteryCode = chargeCode(b), homeCode = chargeCode(h);
-        Object rawBatteryCode = value(b, "chargeState");
-        boolean batteryCodeMissing = rawBatteryCode == null
-            || rawBatteryCode instanceof String && ((String) rawBatteryCode).trim().isEmpty();
-        String chargeSource = !batteryCode.isEmpty() ? "battery"
+        String batteryText = ApiClient.text(b, "chargeStateStr");
+        boolean batteryCodeMissing = batteryCode.isEmpty() || "-1".equals(batteryCode);
+        boolean batteryTextKnown = BatteryReading.chargeState(null, null, batteryText) >= 0;
+        String chargeSource = !batteryCodeMissing || batteryTextKnown ? "battery"
             : batteryCodeMissing && batteryAt > 0 && vehicleAt > 0 && !homeCode.isEmpty()
                 && Math.abs(vehicleAt - batteryAt) <= 90_000L ? "vehicle" : "unknown";
-        String sampleCode = "battery".equals(chargeSource) ? batteryCode
+        String sampleCode = "battery".equals(chargeSource) ? batteryCodeMissing ? "" : batteryCode
             : "vehicle".equals(chargeSource) ? homeCode : "";
-        int charge = BatteryReading.chargeState(batteryCode.isEmpty() ? homeCode.isEmpty() ? null : homeCode : batteryCode,
-            null, ApiClient.text(b, "chargeStateStr"));
+        int charge = BatteryReading.chargeState(batteryCodeMissing && batteryTextKnown ? null
+            : batteryCodeMissing ? homeCode.isEmpty() ? null : homeCode : batteryCode, null, batteryText);
         if (charge >= 0) j.put("charging", charge);
 
         if (h != null) {
@@ -401,9 +401,9 @@ final class Poller {
         putNumber(sample, "current", amp);
         putNumber(sample, "power", watt);
         // 本轮电池码优先；home 兜底必须来自同轮且相近时钟，来源标签供落盘闸门再次核实。
-        sample.put("chargeSource", chargeSource).put("chargeCode", sampleCode);
+        sample.put("chargeSource", chargeSource).put("chargeCode", sampleCode).put("chargeText", batteryText);
         if ("battery".equals(chargeSource)) sample.put("vehicleAt", 0);
-        sample.put("charging", !sampleCode.isEmpty() && charge >= 0 ? charge : JSONObject.NULL);
+        sample.put("charging", !"unknown".equals(chargeSource) && charge >= 0 ? charge : JSONObject.NULL);
         j.put("sample", sample);
         if (b != null) {
             // 真实 battery partial 里的缺值明确清 unknown；不让旧 255W/旧电流沿用为新读数。
@@ -417,13 +417,8 @@ final class Poller {
             if (range >= 0) j.put("rangeMile", (int) Math.round(range * 1000));
             else j.put("rangeMile", JSONObject.NULL);
             // 0/空温度表示未上报，SOH 仅接收 0..100 内的正数；次数的 0 是有效值。
-            JSONObject batteryInfo = b;
-            JSONArray batteryList = b.optJSONArray("batteryInfoList");
-            JSONObject firstBattery = batteryList == null || batteryList.length() == 0 ? null : batteryList.optJSONObject(0);
-            double temp = numeric(batteryInfo, "batteryTemp");
-            if (!Double.isFinite(temp) || temp == 0) temp = numeric(firstBattery, "batteryTemp");
-            double soh = numeric(batteryInfo, "soh");
-            if (!Double.isFinite(soh) || soh <= 0 || soh > 100) soh = numeric(firstBattery, "soh");
+            double temp = batteryInfoValue(b, "batteryTemp");
+            double soh = batteryInfoValue(b, "soh");
             if (Double.isFinite(temp) && temp != 0 && temp >= -50 && temp <= 150) j.put("batteryTemp", temp);
             else j.put("batteryTemp", JSONObject.NULL);
             if (Double.isFinite(soh) && soh > 0 && soh <= 100) j.put("soh", soh);
@@ -547,6 +542,23 @@ final class Poller {
         return BatteryReading.number(value(j, key));
     }
 
+    private static double batteryInfoValue(JSONObject battery, String key) {
+        double value = numeric(battery, key);
+        if (validBatteryInfoValue(key, value)) return value;
+        JSONArray list = battery == null ? null : battery.optJSONArray("batteryInfoList");
+        for (int i = 0; list != null && i < list.length(); i++) {
+            value = numeric(list.optJSONObject(i), key);
+            if (validBatteryInfoValue(key, value)) return value;
+        }
+        return Double.NaN;
+    }
+
+    private static boolean validBatteryInfoValue(String key, double value) {
+        return "batteryTemp".equals(key)
+            ? Double.isFinite(value) && value != 0 && value >= -50 && value <= 150
+            : Double.isFinite(value) && value > 0 && value <= 100;
+    }
+
     private static double voltageOf(JSONObject j) {
         Object v = value(j, "voltage");
         return BatteryReading.voltage(v == null ? value(j, "bmsVoltage") : v);
@@ -556,14 +568,8 @@ final class Poller {
 
     private static boolean batterySample(JSONObject b) {
         if (b == null) return false;
-        double temp = numeric(b, "batteryTemp"), soh = numeric(b, "soh"), range = parseKm(ApiClient.text(b, "hmiRidableMile"));
-        JSONArray list = b.optJSONArray("batteryInfoList");
-        for (int i = 0; list != null && i < list.length(); i++) {
-            JSONObject item = list.optJSONObject(i);
-            if (item == null) continue;
-            if ((!Double.isFinite(temp) || temp == 0) && Double.isFinite(numeric(item, "batteryTemp"))) temp = numeric(item, "batteryTemp");
-            if ((!Double.isFinite(soh) || soh <= 0 || soh > 100) && Double.isFinite(numeric(item, "soh"))) soh = numeric(item, "soh");
-        }
+        double temp = batteryInfoValue(b, "batteryTemp"), soh = batteryInfoValue(b, "soh");
+        double range = parseKm(ApiClient.text(b, "hmiRidableMile"));
         return validSoc(numeric(b, "bmssoc")) || Double.isFinite(voltageOf(b))
             || Double.isFinite(numeric(b, "current")) || Double.isFinite(numeric(b, "power"))
             || Double.isFinite(temp) && temp != 0 && temp >= -50 && temp <= 150

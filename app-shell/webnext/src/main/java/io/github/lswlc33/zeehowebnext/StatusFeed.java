@@ -329,10 +329,12 @@ final class StatusFeed {
         if (state < 0 || state > 2) return -1;
         if (!source.isEmpty()) {
             Object raw = sample.opt("chargeCode");
-            if (!(raw instanceof String) || ((String) raw).trim().isEmpty()) return -1;
-            // chargeCode 是真实原始码，boolean/未知值不得通过 charging=1 给自己洗白。
-            boolean charging = "1".equals(((String) raw).trim());
-            if (charging != (state == 1)) return -1;
+            if (raw instanceof String && !((String) raw).trim().isEmpty()) {
+                // chargeCode 是真实原始码，boolean/未知值不得通过 charging=1 给自己洗白。
+                boolean charging = "1".equals(((String) raw).trim());
+                if (charging != (state == 1)) return -1;
+            } else if (!"battery".equals(source)
+                || BatteryReading.chargeState(null, null, sample.optString("chargeText", "")) != state) return -1;
         }
         return state;
     }
