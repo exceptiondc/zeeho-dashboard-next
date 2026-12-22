@@ -25,6 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.lswlc33.zeehocoui.platform.FirmwareFile
+import io.github.lswlc33.zeehocoui.theme.CouiThemePreferenceKeys
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.platform.*
 import kotlinx.coroutines.*
@@ -194,6 +195,9 @@ private class AndroidDeviceHostSession(
     private var targetPeer = ""
     private var meterRouteKey = ""
     private val otaPage = route == "ota_push"
+    override val supportsBluetoothOta: Boolean = otaPage && app.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH)
+    private val wsKey by lazy { repository.featureSha256(identity.vin.encodeToByteArray()) }
+    private var pairedMeters = emptyMap<String, BluetoothDevice>()
     private var meterWifi: MeterWifi? = null
     @Volatile private var meterRevision = 0L
     private var packageFile: File? = null
@@ -201,7 +205,7 @@ private class AndroidDeviceHostSession(
     private var audio: ByteArray? = null
     private var audioId = ""
     private val meterLock = Mutex()
-    private val sockets = java.util.Collections.synchronizedSet(mutableSetOf<Socket>())
+    private val sockets = java.util.Collections.synchronizedSet(mutableSetOf<java.io.Closeable>())
     private var meterTask: Job? = null
     private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         main.post { if (identityCurrent()) { val value = readGaugePreferences(prefs); mutable.update { it.copy(powerFormula = value.powerFormula, maxPowerW = value.maxPowerW, maxInputPowerW = value.maxInputPowerW, boostStyle = value.boostStyle, boostThresholdW = value.boostThresholdW, useGpsAbove45 = value.useGpsAbove45, gpsMode = value.gpsMode) }; updateGps() } }
@@ -572,7 +576,7 @@ private class AndroidDeviceHostSession(
         publishMeterLink()
         if (meterLock.isLocked && command.action != DeviceHostAction.MeterCopyLog) throw AppFailure("DEVICE_BUSY")
         val p = command.params
-        if (command.action in setOf(DeviceHostAction.MeterActualSpeed, DeviceHostAction.MeterCardCount, DeviceHostAction.MeterOpacity, DeviceHostAction.MeterKey, DeviceHostAction.MeterAudio, DeviceHostAction.MeterFlash, DeviceHostAction.MeterPhoneOta) &&
+        if (command.action in setOf(DeviceHostAction.MeterActualSpeed, DeviceHostAction.MeterCardCount, DeviceHostAction.MeterOpacity, DeviceHostAction.MeterKey, DeviceHostAction.MeterAudio, DeviceHostAction.MeterFlash, DeviceHostAction.MeterPhoneOta, DeviceHostAction.MeterBluetoothPush) &&
             p["revision"] != state.value.meter.text("revision")) throw AppFailure("STALE_RESULT")
         when (command.action) {
             DeviceHostAction.MeterCopyLog -> {
@@ -603,7 +607,8 @@ private class AndroidDeviceHostSession(
                 currentCoroutineContext().ensureActive(); requireCurrent(true)
                 return DeviceHostResult("DEVICE_AUDIO_QUEUED", acknowledged = true)
             }
-            DeviceHostAction.MeterFlash -> {
+            DeviceHostAction.MeterBluetoothPeers -> return listPairedMeters()
+            DeviceHostAction.MeterFlash, DeviceHostAction.MeterBluetoothPush -> {
                 meterOperation {
                     val previous = host.view.keepScreenOn
                     host.view.keepScreenOn = true
@@ -853,9 +858,105 @@ private class AndroidDeviceHostSession(
         if (!exchange { MeterDisplayWire.sendAudio(it, vehicleModel, version, p["slot"]?.toIntOrNull() ?: -1, bytes) }) throw AppFailure("DEVICE_REQUEST_FAILED")
         meter("audioQueued" to JsonPrimitive(true)); audio?.fill(0); audio = null; audioId = ""; meter("audioId" to JsonPrimitive(""))
     }
+    private fun requireBluetoothOta() {
+        requireCurrent(true)
+        if (!otaPage || !supportsBluetoothOta) throw AppFailure("DEVICE_SPP_UNAVAILABLE")
+        val modes = app.getSharedPreferences(CouiThemePreferenceKeys.STORE, Context.MODE_PRIVATE)
+            .getString(CouiThemePreferenceKeys.WS_VEHICLES, "").orEmpty()
+        if (wsKey !in modes.split(',')) throw AppFailure("STALE_RESULT")
+    }
+
+    private fun listPairedMeters(): DeviceHostResult {
+        requireBluetoothOta()
+        bluetooth(false)?.let { return DeviceHostResult(it) }
+        val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter ?: throw AppFailure("DEVICE_SPP_UNAVAILABLE")
+        val peers = adapter.bondedDevices.filter { it.type != BluetoothDevice.DEVICE_TYPE_LE }
+            .associateBy { UUID.randomUUID().toString() }
+        pairedMeters = peers
+        meter("pairedMeters" to JsonArray(peers.map { (id, device) ->
+            buildJsonObject {
+                put("id", id)
+                val name = device.name.orEmpty().filterNot(Char::isISOControl).take(48)
+                put("name", listOf(name, device.address.takeLast(5)).filter(String::isNotEmpty).joinToString(" · "))
+            }
+        }))
+        return DeviceHostResult(acknowledged = true)
+    }
+
+    private suspend fun pushBluetooth(source: File, id: String?) {
+        requireBluetoothOta()
+        bluetooth(false)?.let { throw AppFailure(it) }
+        val device = pairedMeters[id] ?: throw AppFailure("STALE_RESULT")
+        val serial = generation.get()
+        val task = currentCoroutineContext().job
+        fun valid() {
+            task.ensureActive()
+            requireCurrent(true)
+            if (generation.get() != serial) throw AppFailure("STALE_RESULT")
+        }
+        meter("phase" to JsonPrimitive("spp_verify"), "progress" to JsonPrimitive(0), "result" to JsonNull, "sppHash" to JsonNull)
+        log("WSOTA1: verify")
+        try {
+            val hash = runInterruptible(Dispatchers.IO) {
+                val pack = MeterPackVerify.extractInnerPack(source)
+                try {
+                    if (!MeterBluetoothOtaWire.compatible(pack) || !MeterPackVerify.verifyAny(pack) { valid() }.allOk())
+                        throw AppFailure("DEVICE_SPP_PACKAGE")
+                    valid()
+                    requireBluetoothOta()
+                    if (device.bondState != BluetoothDevice.BOND_BONDED) throw AppFailure("STALE_RESULT")
+                    meter("phase" to JsonPrimitive("connect"))
+                    device.createRfcommSocketToServiceRecord(MeterBluetoothOtaWire.SPP).use { socket ->
+                        sockets.add(socket)
+                        // BluetoothSocket has no read timeout. Closing also interrupts connect and blocked writes.
+                        val timeout = Runnable { runCatching { socket.close() } }
+                        val callback = object : MeterBluetoothOtaWire.Callback {
+                            var last = -1
+                            override fun checkCurrent() = valid()
+                            override fun deadline(milliseconds: Int) {
+                                valid()
+                                requireBluetoothOta()
+                                main.removeCallbacks(timeout)
+                                main.postDelayed(timeout, milliseconds.toLong())
+                            }
+                            override fun progress(percent: Int) {
+                                if (percent == last) return
+                                last = percent
+                                if (percent % 25 == 0) log("WSOTA1: $percent%")
+                                if (guarded(serial)) meter("phase" to JsonPrimitive("data"), "progress" to JsonPrimitive(percent))
+                            }
+                        }
+                        try {
+                            callback.deadline(15000)
+                            socket.connect()
+                            valid()
+                            MeterBluetoothOtaWire.push(pack, socket.inputStream, socket.outputStream, callback)
+                        } finally {
+                            main.removeCallbacks(timeout)
+                            sockets.remove(socket)
+                        }
+                    }
+                } finally { if (pack != source) pack.delete() }
+            }
+            valid()
+            requireBluetoothOta()
+            log("WSOTA1: RECEIVED")
+            meter("result" to JsonPrimitive("spp_received"), "sppHash" to JsonPrimitive(hash), "progress" to JsonPrimitive(100))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            log("WSOTA1: failed")
+            if (failure is AppFailure) throw failure
+            throw AppFailure("DEVICE_SPP_FAILED")
+        } finally {
+            meter("phase" to JsonNull)
+        }
+    }
+
     private suspend fun pushPackage(command: DeviceHostCommand) {
         val source = packageFile ?: throw AppFailure("DEVICE_INVALID_DATA")
         if (command.params["packageId"] != packageId || state.value.meter["packageReady"] != JsonPrimitive(true)) throw AppFailure("STALE_RESULT")
+        if (command.action == DeviceHostAction.MeterBluetoothPush) return pushBluetooth(source, command.params["id"])
         val flash = command.params["flash"] == "true"
         // 固定传完刷写：刷写标志必须为真，仅推包的旧命令视为过期。
         if (command.action == DeviceHostAction.MeterFlash && !flash) throw AppFailure("STALE_RESULT")

@@ -111,4 +111,16 @@
     <string name="device_wiring_client">客户端</string>
     <string name="device_wiring_version_pending">传输已获确认，等待回读安装版本。</string>
     <string name="device_wiring_transfer_unknown">传输在开始发送后中断，仪表端结果未知；已接收的数据不会自动撤回。</string>
+    <string name="ota_wifi">Wi-Fi</string>
+    <string name="ota_bluetooth">蓝牙</string>
+    <string name="ota_spp_devices">读取已配对设备</string>
+    <string name="ota_spp_pair">在系统蓝牙设置中配对仪表，再点此处选择设备。</string>
+    <string name="ota_spp_empty">未找到已配对的经典蓝牙设备。请在系统设置中配对仪表，再点此处刷新。</string>
+    <string name="ota_spp_unavailable">当前设备不支持经典蓝牙串口传输（SPP），请使用 Wi-Fi。</string>
+    <string name="ota_spp_package">蓝牙传输需要完整的 AE5i SW15 GEMINI 固件，请核对所选文件。</string>
+    <string name="ota_spp_failed">未能确认仪表收包，请先检查仪表状态。摘要缺失或不一致时，请在仪表按 BACK 取消。</string>
+    <string name="ota_spp_warn" formatted="false">需 AE5i 仪表已安装 WS.2.88 或更高版本，无需进入 OTA Update。停车挂 P 挡，电量至少 20%。保持本页打开和仪表供电。刷写不可逆，请与可信来源核对 SHA-256 后再在仪表按 SET。</string>
+    <string name="ota_spp_send">通过蓝牙发送</string>
+    <string name="ota_spp_confirm">将所选固件发送至 %1$s？请确认这是当前车辆的仪表。接收后还需在仪表按 SET 才会开始升级。</string>
+    <string name="ota_spp_received">仪表已收包。请核对下方、仪表与可信来源的 SHA-256。120 秒内在仪表按 SET 升级，或按 BACK 取消。重启后核对版本。\nSHA-256\n%1$s</string>
 </resources>

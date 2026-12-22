@@ -147,6 +147,7 @@ private class IosDeviceHostSession(
             DeviceHostAction.MeterConnect -> handleMeterConnect(command.params["id"].orEmpty())
             DeviceHostAction.MeterDetect -> handleMeterDetect()
             DeviceHostAction.MeterPickPackage -> handleMeterPickPackage()
+            DeviceHostAction.MeterBluetoothPeers, DeviceHostAction.MeterBluetoothPush -> DeviceHostResult("DEVICE_SPP_UNAVAILABLE")
             DeviceHostAction.MeterFlash -> handleMeterPushOta(command, phoneOta = false)
             DeviceHostAction.MeterPhoneOta -> handleMeterPushOta(command, phoneOta = true)
             DeviceHostAction.MeterActualSpeed -> handleMeterDisplayCmd("ACTUAL_SPEED " + (command.params["enabled"] ?: "0"))

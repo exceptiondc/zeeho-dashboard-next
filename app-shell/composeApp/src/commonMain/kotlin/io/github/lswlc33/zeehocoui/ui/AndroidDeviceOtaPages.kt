@@ -421,6 +421,7 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
 @Composable
 internal fun AndroidDeviceOtaPushPage(
     onBack: () -> Unit, modifier: Modifier = Modifier, state: AppState? = null, identity: AppFeatureIdentity? = null,
+    wsFirmware: Boolean = false,
 ) {
     val model = androidDeviceMeterModel(state)
     val owned = androidDeviceOwnedMeter(state)
@@ -441,9 +442,16 @@ internal fun AndroidDeviceOtaPushPage(
     val listState = rememberLazyListState()
     LaunchedEffect(transferring) { if (transferring) listState.scrollToItem(0) }
     val ready = meter["packageReady"] == JsonPrimitive(true)
-    val canPush = owned && host.foreground && linked && !busy && !connecting && !wifiNeedsCheck && ready
     val center = LocalFirmwareCenter.current
     val session = LocalDeviceHostSession.current
+    val showTransport = owned && wsFirmware
+    var bluetooth by remember(identity, showTransport) { mutableStateOf(false) }
+    val sppAvailable = session?.supportsBluetoothOta == true
+    val paired = (meter["pairedMeters"] as? JsonArray)?.mapNotNull { it as? JsonObject }
+    var selected by remember(bluetooth, paired) { mutableStateOf("") }
+    val peer = paired?.firstOrNull { it.text("id") == selected }
+    val canSend = host.foreground && !busy && !connecting && ready
+    val canPush = owned && canSend && if (bluetooth) sppAvailable && peer != null else linked && !wifiNeedsCheck
     var downloaded by remember { mutableStateOf<DownloadedFirmware?>(null) }
     var downloadReady by remember { mutableStateOf(false) }
     var importedPackageId by remember { mutableStateOf("") }
@@ -462,7 +470,7 @@ internal fun AndroidDeviceOtaPushPage(
         finally { if (!accepted) pending.file.discard() }
     }
     val showingDownload = downloaded?.takeIf { !downloadReady || importedPackageId == meter.text("packageId") }
-    var review by remember { mutableStateOf<AndroidDeviceMeterReview?>(null) }
+    var review by remember(bluetooth, selected, sppAvailable) { mutableStateOf<AndroidDeviceMeterReview?>(null) }
     var leave by remember { mutableStateOf(false) }
     LaunchedEffect(meter.text("revision"), host.foreground) { if (review?.command?.params?.get("revision") != meter.text("revision") || !host.foreground) review = null }
     fun back() { if (busy && !readingWifi && phase != "verify") leave = true else onBack() }
@@ -473,7 +481,14 @@ internal fun AndroidDeviceOtaPushPage(
         onDispose { registerBack(null) }
     }
     fun offer(action: DeviceHostAction) {
-        // 2026-12-09 起固定「传完触发刷写」，不再有仅推包分支：确认框一律说明会刷写、不可逆。
+        if (action == DeviceHostAction.MeterBluetoothPush) {
+            if (!canPush || !bluetooth || peer == null) return
+            review = AndroidDeviceMeterReview(Res.string.ota_spp_send, DeviceHostCommand(action, mapOf(
+                "packageId" to meter.text("packageId"), "revision" to meter.text("revision"), "id" to selected,
+            )), Res.string.ota_spp_confirm, peer.text("name"))
+            return
+        }
+        // Wi-Fi 传完自动请求刷写。
         val title = if (action == DeviceHostAction.MeterPhoneOta) Res.string.device_parity_cmota_phone_ota else Res.string.device_parity_cmota_flash
         val summary = if (action == DeviceHostAction.MeterPhoneOta) Res.string.device_wiring_phone_confirm else Res.string.device_parity_cmota_confirm_flash
         review = AndroidDeviceMeterReview(title, DeviceHostCommand(action, mapOf("packageId" to meter.text("packageId"),
@@ -494,6 +509,7 @@ internal fun AndroidDeviceOtaPushPage(
                     if (transferring) {
                         val percent = if (phase == "data") (meter["progress"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 100) else null
                         OtaProgress(stringResource(when (phase) {
+                            "spp_verify" -> Res.string.device_acceptance_cmota_phase_verify
                             "port_wait" -> Res.string.device_acceptance_cmota_phase_port_wait
                             "data" -> if (percent == 100) Res.string.device_acceptance_cmota_phase_wait else Res.string.device_acceptance_cmota_phase_data
                             "drain", "trigger" -> Res.string.device_wiring_flash_drain
@@ -503,6 +519,8 @@ internal fun AndroidDeviceOtaPushPage(
                         Text(stringResource(Res.string.ota_keep_power), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
                     } else {
                         Text(when {
+                            meter.text("result") == "spp_received" && meter.text("error").isBlank() ->
+                                stringResource(Res.string.ota_spp_received, meter.text("sppHash"))
                             meter.text("result") == "flash_not_sent" -> stringResource(Res.string.device_wiring_flash_not_sent)
                             meter.text("result") == "flash_unconfirmed" -> stringResource(Res.string.device_wiring_flash_unconfirmed)
                             meter.text("result") == "outcome_unknown" -> stringResource(Res.string.device_wiring_transfer_unknown)
@@ -517,6 +535,14 @@ internal fun AndroidDeviceOtaPushPage(
                     }
                 }
             }
+        }
+        if (showTransport && !transferring) item("transport") {
+            SegmentButton(items = listOf(stringResource(Res.string.ota_wifi), stringResource(Res.string.ota_bluetooth)),
+                selectedIndex = if (bluetooth) 1 else 0, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+                onSelectedIndexChange = { if (!busy && !connecting) {
+                    if (it == 1 && meter["scanning"] == JsonPrimitive(true)) feedback.host(DeviceHostAction.MeterStop, emptyMap())
+                    bluetooth = it == 1
+                } })
         }
         item("package") {
             val transfer = showingDownload
@@ -550,7 +576,22 @@ internal fun AndroidDeviceOtaPushPage(
                     title = stringResource(Res.string.device_wiring_target), summary = meter.text("targetVersion")) }
             }
         }
-        item("connection") {
+        if (bluetooth) item("paired_meters") {
+            RowsCard {
+                if (!sppAvailable) item { BasicComponent(summary = stringResource(Res.string.ota_spp_unavailable)) }
+                else {
+                    item { BasicComponent(title = stringResource(Res.string.ota_spp_devices),
+                        summary = stringResource(if (paired?.isEmpty() == true) Res.string.ota_spp_empty else Res.string.ota_spp_pair),
+                        enabled = !busy && host.foreground, onClick = {
+                            feedback.host(DeviceHostAction.MeterBluetoothPeers, emptyMap())
+                        }) }
+                    paired.orEmpty().forEach { device -> item {
+                        RadioButtonPreference(title = device.text("name"), selected = selected == device.text("id"),
+                            enabled = !busy && host.foreground, onClick = { selected = device.text("id") })
+                    } }
+                }
+            }
+        } else item("connection") {
             val scanning = meter["scanning"] == JsonPrimitive(true)
             val peers = (meter["peers"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             RowsCard {
@@ -653,10 +694,14 @@ internal fun AndroidDeviceOtaPushPage(
                         Text(stringResource(Res.string.device_parity_cmota_warn_title), style = COUITheme.textStyles.headlineXS,
                             color = COUITheme.colorScheme.error)
                     }
-                    Text(stringResource(Res.string.device_parity_cmota_warn_lines), style = COUITheme.textStyles.bodyM)
-                    Button(onClick = { offer(DeviceHostAction.MeterFlash) }, enabled = canPush, modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) { Text(stringResource(Res.string.ota_flash_start)) }
-                    Button(onClick = { offer(DeviceHostAction.MeterPhoneOta) }, enabled = canPush, modifier = Modifier.fillMaxWidth(),
+                    Text(stringResource(if (bluetooth) Res.string.ota_spp_warn else Res.string.device_parity_cmota_warn_lines),
+                        style = COUITheme.textStyles.bodyM)
+                    Button(onClick = { offer(if (bluetooth) DeviceHostAction.MeterBluetoothPush else DeviceHostAction.MeterFlash) },
+                        enabled = canPush, modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
+                        Text(stringResource(if (bluetooth) Res.string.ota_spp_send else Res.string.ota_flash_start))
+                    }
+                    if (!bluetooth) Button(onClick = { offer(DeviceHostAction.MeterPhoneOta) }, enabled = canPush, modifier = Modifier.fillMaxWidth(),
                         materialBackdrop = false) { Text(stringResource(Res.string.device_parity_cmota_phone_ota)) }
                 }
             }
@@ -683,7 +728,7 @@ internal fun AndroidDeviceOtaPushPage(
                 }
             }
         }
-        if (!transferring && owned && (ae3 || model == "AE5I") && meter["wifiNeedsCheck"] != JsonPrimitive(true)) item("meter_controls") {
+        if (!bluetooth && !transferring && owned && (ae3 || model == "AE5I") && meter["wifiNeedsCheck"] != JsonPrimitive(true)) item("meter_controls") {
             AndroidDeviceMeterControls(onReview = { review = it }, feedback = feedback, audioOnly = ae3)
         }
     }

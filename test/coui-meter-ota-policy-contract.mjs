@@ -49,3 +49,22 @@ for (const lang of ['values','values-zh']) {
   assert.match(labels, /name="device_acceptance_cmota_phase_data">[^%<]+<\/string>/);
 }
 console.log('PASS shared device OTA route, metadata/version gate and host flash/phone OTA wiring contract');
+
+assert.match(root, /wsFirmware = observed != null && usesWsFirmware\(observed, repository\)/);
+assert.match(page, /val showTransport = owned && wsFirmware/);
+assert.match(page, /var bluetooth by remember\(identity, showTransport\) \{ mutableStateOf\(false\)/);
+assert.match(page, /if \(showTransport && !transferring\) item\("transport"\)[\s\S]*?ota_wifi[\s\S]*?ota_bluetooth/);
+assert.match(page, /if \(bluetooth\) sppAvailable && peer != null else linked && !wifiNeedsCheck/);
+assert.match(page, /if \(!bluetooth\) Button\(onClick = \{ offer\(DeviceHostAction.MeterPhoneOta\)/);
+assert.match(page, /MeterBluetoothPush[\s\S]*?"id" to selected[\s\S]*?ota_spp_confirm/);
+assert.match(host, /wsKey !in modes.split/);
+assert.match(host, /bluetooth\(false\)[\s\S]*?adapter.bondedDevices/);
+assert.match(host, /device.bondState != BluetoothDevice.BOND_BONDED[\s\S]*?createRfcommSocketToServiceRecord\(MeterBluetoothOtaWire.SPP\)/);
+assert.match(host, /MeterBluetoothOtaWire.push[\s\S]*?valid\(\)[\s\S]*?requireBluetoothOta\(\)[\s\S]*?"spp_received"/);
+assert.match(host, /MeterBluetoothPush\) return pushBluetooth[\s\S]*?val wifi = meterWifi/);
+for (const lang of ['values', 'values-zh']) {
+  const labels = readFileSync(new URL('../app-shell/composeApp/src/commonMain/composeResources/'+lang+'/strings_device_wiring.xml', import.meta.url),'utf8');
+  for (const [, key] of (page + root + controls).matchAll(/Res\.string\.(ota_(?:spp_\w+|wifi|bluetooth))/g))
+    assert.ok(labels.includes('name="' + key + '"'), key);
+}
+console.log('PASS per-vehicle WS selection, paired-device review and transport separation');
