@@ -58,7 +58,7 @@ internal fun AndroidDeviceSharePage(state: AppState?, onBack: () -> Unit, modifi
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (page.active()) { rows = null; failed = true; feedback.notice((failure as? AppFailure)?.code ?: "DEVICE_REQUEST_FAILED") }
-            } finally { if (page.active()) pageBusy = false }
+            } finally { pageBusy = false }
         }
     }
     fun write(key: String, operation: suspend () -> List<AndroidDeviceShareRow>, saved: Boolean = false) {
@@ -72,7 +72,7 @@ internal fun AndroidDeviceSharePage(state: AppState?, onBack: () -> Unit, modifi
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (page.active()) feedback.notice((failure as? AppFailure)?.code ?: "DEVICE_REQUEST_FAILED")
-            } finally { if (page.active()) shareBusyKeys = shareBusyKeys - key }
+            } finally { shareBusyKeys = shareBusyKeys - key }
         }
     }
     LaunchedEffect(handle) { handle?.let { page -> load({ page.shares.load() }) } }
@@ -226,7 +226,7 @@ internal fun AndroidDeviceNfcPage(state: AppState?, onBack: () -> Unit, modifier
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (page.active()) { rows = null; failed = true; feedback.notice((failure as? AppFailure)?.code ?: "DEVICE_REQUEST_FAILED") }
-            } finally { if (page.active()) { busy = false; cleanupPending = page.nfc.needsCleanup } }
+            } finally { busy = false; cleanupPending = page.nfc.needsCleanup }
         }
     }
     fun startLearning() {
@@ -245,9 +245,9 @@ internal fun AndroidDeviceNfcPage(state: AppState?, onBack: () -> Unit, modifier
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { notice = (failure as? AppFailure)?.code ?: "DEVICE_REQUEST_FAILED"; if (page.active()) rows = null }
             finally {
+                busy = false; stage = AndroidDeviceNfcStage.Idle; learnJob = null
+                cleanupPending = page.nfc.needsCleanup
                 if (page.active()) {
-                    busy = false; stage = AndroidDeviceNfcStage.Idle; learnJob = null
-                    cleanupPending = page.nfc.needsCleanup
                     feedback.notice(if (cleanupPending) "DEVICE_EXIT_FAILED" else notice)
                     if (!cleanupPending && notice == "CANCELLED") run({ page.nfc.load() })
                 }
