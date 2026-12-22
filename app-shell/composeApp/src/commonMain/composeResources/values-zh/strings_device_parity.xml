@@ -82,8 +82,10 @@
     <string name="device_parity_cgs_gps_summary">优先使用 5 秒内的 GPS 速度；需要前台精确位置权限，离开仪表或进入后台后停止定位。</string>
     <string name="device_parity_cgs_power_category">功率与电流</string>
     <string name="device_parity_cgs_power_formula">功率公式（W）</string>
-    <string name="device_parity_cgs_max_power">功率表上限（W）</string>
-    <string name="device_parity_cgs_max_power_summary">用于主表盘功率圆环量程及高功率 Boost 触发基准（500–50000 W）。</string>
+    <string name="device_parity_cgs_max_power">输出功率上限（W）</string>
+    <string name="device_parity_cgs_max_power_summary">用于日常骑行输出与主表盘功率圆环量程（500–50000 W）。</string>
+    <string name="device_parity_cgs_input_power">输入功率上限（W）</string>
+    <string name="device_parity_cgs_input_power_summary">用于动能回收输入功率量程（500–50000 W），默认 4000 W。</string>
     <string name="device_parity_cgs_max_power_error">请输入 500 到 50000 之间的整数功率（W）。</string>
     <string name="device_parity_cgs_boost_style">Boost 动画效果</string>
     <string name="device_parity_cgs_boost_style_summary">功率快速攀升并持续超过阈值时触发全屏高能动效。</string>

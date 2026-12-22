@@ -33,7 +33,7 @@ fun VehicleSettingsPage(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     loading: Boolean = false,
-    writingKey: String? = null,
+    writingKeys: Set<String> = emptySet(),
     stateKey: Any? = Unit,
     readOnly: Boolean = false,
     bottomBar: @Composable () -> Unit = {},
@@ -50,7 +50,7 @@ fun VehicleSettingsPage(
     var unavailable by remember(stateKey) { mutableStateOf(false) }
     fun browse(row: ResolvedVehicleEntry) { browsing = row; browseOpen = true }
     @Composable fun rowContent(row: ResolvedVehicleEntry) {
-        if (!platformRow(row)) VehicleSettingsRow(row, text, writingKey,
+        if (!platformRow(row)) VehicleSettingsRow(row, text, writingKeys,
             onOffer = { spec, value -> if (readOnly || !row.canEdit) unavailable = true else onOffer(spec, value) },
             onEdit = { spec -> if (readOnly || !row.canOpen) browse(row) else onEdit(spec) }, onOpen = onOpen,
             browseOnly = readOnly || !row.canOpen, onBrowse = { browse(row) })
@@ -120,7 +120,7 @@ internal fun optionalVehicleSettingsSummary(summary: String?): String? =
 fun VehicleSettingsRow(
     row: ResolvedVehicleEntry,
     text: (Int, List<Any>) -> String,
-    writingKey: String?,
+    writingKeys: Set<String>,
     onOffer: (VehicleSetting, String) -> Unit,
     onEdit: (VehicleSetting) -> Unit,
     onOpen: (String) -> Unit,
@@ -170,7 +170,7 @@ fun VehicleSettingsRow(
             ArrowPreference(title = title, summary = summary, enabled = true, onClick = { onEdit(spec) })
         spec.noWrite || spec.control == VehicleControl.Value -> BasicComponent(title = title, summary = summary, enabled = setting.supported)
         spec.control == VehicleControl.Switch -> SwitchLoadingPreference(checked = raw == "1",
-            title = title, summary = summary, enabled = row.canEdit || browseOnly, isLoading = writingKey == spec.rowKey,
+            title = title, summary = summary, enabled = row.canEdit || browseOnly, isLoading = spec.rowKey in writingKeys,
             onCheckedChange = { onOffer(spec, if (it) "1" else "0") })
         spec.control == VehicleControl.Choice -> {
             val known = spec.options.indexOfFirst { it.first == raw }

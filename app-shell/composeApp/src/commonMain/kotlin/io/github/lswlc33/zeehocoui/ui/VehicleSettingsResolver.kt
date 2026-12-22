@@ -32,6 +32,8 @@ data class VehicleSettingsContext(
     val shared: Boolean = false,
     val loading: Boolean = false,
     val writing: Boolean = false,
+    /** In-flight vehicle writes keyed by the setting row; an empty set keeps legacy global busy semantics. */
+    val writingKeys: Set<String> = emptySet(),
     val hasVehicle: Boolean = true,
     val combo: Boolean = false,
     val seatLoaded: Boolean = false,
@@ -238,13 +240,14 @@ object CouiVehicleSettingResolver {
             spec.bodyKind == "chargePower" -> string(VehicleSettingsText.csd_charge_power_hint)
             else -> if (!usable) vehicleNotes(spec, snapshot.values).firstOrNull() else null
         }?.takeIf(String::isNotBlank)
-        val available = usable && !context.writing && !context.loading
+        val writing = if (context.writingKeys.isNotEmpty()) spec.rowKey in context.writingKeys else context.writing
+        val available = usable && !writing && !context.loading
         // Retained/failed evidence is viewable but never sufficient for a vehicle write.
         val writableEvidence = snapshot.writeReady &&
             (spec.bodyKind != "chargePower" || snapshot.powersFreshness == VehicleSettingsFreshness.Live)
         val canEdit = when {
             spec.bodyKind == "tire_band" -> available && writableEvidence && !context.demo && !context.shared
-            spec.bodyKind == "ck_mode" -> writableEvidence && !context.loading && !context.writing
+            spec.bodyKind == "ck_mode" -> writableEvidence && !context.loading && !writing
             spec.bodyKind in setOf("share", "nfc") -> false
             spec.noState || spec.bodyKind == "button_test" || spec.bodyKind.startsWith("speed:") ->
                 available && writableEvidence && CouiVehicleSettingPolicy.canEditValue(raw, spec.bodyKind, spec.noState)
@@ -308,7 +311,8 @@ object CouiVehicleSettingResolver {
                     })) return null
             val available = entry(definition)
             val row = when {
-                available.setting != null && (context.loading || context.writing) -> available.copy(
+                available.setting != null && (context.loading ||
+                    if (context.writingKeys.isNotEmpty()) available.setting.spec.rowKey in context.writingKeys else context.writing) -> available.copy(
                     setting = available.setting.copy(canOpen = false, canEdit = false),
                     canOpen = false, canEdit = false,
                 )

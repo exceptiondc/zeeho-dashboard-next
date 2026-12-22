@@ -1,8 +1,5 @@
 package io.github.lswlc33.zeehocoui.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -24,7 +21,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,6 +40,10 @@ public val LocalMediaHomeSurface = staticCompositionLocalOf { MediaHomeAppearanc
 internal val LocalMediaWallpaperBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 internal val LocalCouiThemePreferences = staticCompositionLocalOf { CouiThemePreferences() }
 internal val LocalCouiThemePreferencesUpdater = staticCompositionLocalOf<(CouiThemePreferences) -> Unit> { {} }
+private val LocalMediaArtworkSurface = staticCompositionLocalOf { false }
+
+private const val MEDIA_ARTWORK_GAP_GRACE_MS = 1_500L
+private const val MEDIA_ARTWORK_SURFACE_ALPHA = 0.32f
 
 /** Records only the stationary image. Controls sample this sibling, never their own content. */
 @Composable
@@ -83,41 +83,36 @@ internal fun CurrentMediaArtworkBackgroundHost(
     val parentBackdrop = LocalMediaWallpaperBackdrop.current
     val target = artwork.takeIf { enabled }
     var displayedArtwork by remember { mutableStateOf<ImageBitmap?>(null) }
-    var outgoingArtwork by remember { mutableStateOf<ImageBitmap?>(null) }
-    val transition = remember { Animatable(1f) }
-    LaunchedEffect(target) {
-        if (displayedArtwork == target && outgoingArtwork == null) return@LaunchedEffect
-        outgoingArtwork = displayedArtwork
-        displayedArtwork = target
-        transition.snapTo(0f)
-        transition.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
-        outgoingArtwork = null
+    LaunchedEffect(enabled, target) {
+        if (!enabled) {
+            displayedArtwork = null
+            return@LaunchedEffect
+        }
+        if (target != null) {
+            if (displayedArtwork !== target) displayedArtwork = target
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(MEDIA_ARTWORK_GAP_GRACE_MS)
+        displayedArtwork = null
     }
-    val active = displayedArtwork != null || outgoingArtwork != null
+    val active = displayedArtwork != null
     val rootWallpaper = if (active) true else parentRootWallpaper
-    val surface = if (active) MediaHomeAppearance(enabled = true, alpha = 0.82f) else parentSurface
+    val surface = if (active) MediaHomeAppearance(enabled = true, alpha = MEDIA_ARTWORK_SURFACE_ALPHA) else parentSurface
     val backdrop = if (active) null else parentBackdrop
     CompositionLocalProvider(
         LocalMediaRootWallpaper provides rootWallpaper,
         LocalMediaHomeSurface provides surface,
         LocalMediaWallpaperBackdrop provides backdrop,
+        LocalMediaArtworkSurface provides active,
     ) {
         Box(modifier.fillMaxSize()) {
             if (active) {
                 Box(Modifier.matchParentSize().background(COUITheme.colorScheme.backgroundWithCard)) {
-                    outgoingArtwork?.let { image ->
-                        Image(
-                            bitmap = image,
-                            contentDescription = null,
-                            modifier = Modifier.matchParentSize().graphicsLayer { alpha = 1f - transition.value }.blur(42.dp),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
                     displayedArtwork?.let { image ->
                         Image(
                             bitmap = image,
                             contentDescription = null,
-                            modifier = Modifier.matchParentSize().graphicsLayer { alpha = transition.value }.blur(42.dp),
+                            modifier = Modifier.matchParentSize().blur(42.dp),
                             contentScale = ContentScale.Crop,
                         )
                     }
@@ -145,7 +140,9 @@ public fun Modifier.mediaHomeSurfaceBackground(
             mixColor = Color.Transparent, blendColor = Color.Transparent),
     ) else Modifier
     // Resolve translucent dark-theme tints before replacing their opacity.
-    val surface = defaultColor.compositeOver(COUITheme.colorScheme.backgroundWithCard)
+    val surface = if (LocalMediaArtworkSurface.current) {
+        if (COUITheme.colorScheme.isDark) Color.Black else Color.White
+    } else defaultColor.compositeOver(COUITheme.colorScheme.backgroundWithCard)
     return clip(shape).then(material).background(surface.copy(alpha = alpha), shape)
 }
 

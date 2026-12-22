@@ -231,7 +231,7 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
             }
         }
         item("firmware_sources") {
-            TabRow(tabs = listOf(stringResource(Res.string.ota_official)) + sources.map { it.name },
+            TabRowWithContour(tabs = listOf(stringResource(Res.string.ota_official)) + sources.map { it.name },
                 selectedTabIndex = sources.indexOfFirst { it.url == tab } + 1,
                 onTabSelected = { selected = sources.getOrNull(it - 1)?.url ?: stockFeedUrl },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp))

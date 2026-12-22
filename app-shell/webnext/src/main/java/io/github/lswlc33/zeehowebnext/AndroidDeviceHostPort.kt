@@ -166,7 +166,7 @@ private class AndroidDeviceHostSession(
     private val capturedOwner = repository.state.value.accounts.firstOrNull { it.id == identity.ownerAccountId }
     private val prefs = app.getSharedPreferences(CouiGaugePowerPolicy.PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val mutable = MutableStateFlow(DeviceHostSnapshot(
-        powerFormula = readGaugePreferences(prefs).powerFormula, maxPowerW = readGaugePreferences(prefs).maxPowerW, boostStyle = readGaugePreferences(prefs).boostStyle, boostThresholdW = readGaugePreferences(prefs).boostThresholdW, useGpsAbove45 = readGaugePreferences(prefs).useGpsAbove45, gpsMode = readGaugePreferences(prefs).gpsMode,
+        powerFormula = readGaugePreferences(prefs).powerFormula, maxPowerW = readGaugePreferences(prefs).maxPowerW, maxInputPowerW = readGaugePreferences(prefs).maxInputPowerW, boostStyle = readGaugePreferences(prefs).boostStyle, boostThresholdW = readGaugePreferences(prefs).boostThresholdW, useGpsAbove45 = readGaugePreferences(prefs).useGpsAbove45, gpsMode = readGaugePreferences(prefs).gpsMode,
         foreground = host.foreground))
     override val state: StateFlow<DeviceHostSnapshot> = mutable.asStateFlow()
     private var controller: CouiControllerSession? = null
@@ -204,7 +204,7 @@ private class AndroidDeviceHostSession(
     private val sockets = java.util.Collections.synchronizedSet(mutableSetOf<Socket>())
     private var meterTask: Job? = null
     private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        main.post { if (identityCurrent()) { val value = readGaugePreferences(prefs); mutable.update { it.copy(powerFormula = value.powerFormula, maxPowerW = value.maxPowerW, boostStyle = value.boostStyle, boostThresholdW = value.boostThresholdW, useGpsAbove45 = value.useGpsAbove45, gpsMode = value.gpsMode) }; updateGps() } }
+        main.post { if (identityCurrent()) { val value = readGaugePreferences(prefs); mutable.update { it.copy(powerFormula = value.powerFormula, maxPowerW = value.maxPowerW, maxInputPowerW = value.maxInputPowerW, boostStyle = value.boostStyle, boostThresholdW = value.boostThresholdW, useGpsAbove45 = value.useGpsAbove45, gpsMode = value.gpsMode) }; updateGps() } }
     }
 
     init {
@@ -366,6 +366,14 @@ private class AndroidDeviceHostSession(
                 }
                 if (!prefs.edit().putInt(CouiGaugePowerPolicy.KEY_MAX_POWER_W, watts).commit()) throw AppFailure("STORAGE_WRITE")
                 mutable.update { it.copy(maxPowerW = readGaugePreferences(prefs).maxPowerW) }
+            }
+            DeviceHostAction.GaugeMaxInputPower -> {
+                val watts = p["watts"]?.toIntOrNull()
+                if (watts == null || watts !in CouiGaugePowerPolicy.MIN_MAX_POWER_W..CouiGaugePowerPolicy.MAX_MAX_POWER_W) {
+                    throw AppFailure("DEVICE_INVALID_DATA")
+                }
+                if (!prefs.edit().putInt(CouiGaugePowerPolicy.KEY_MAX_INPUT_POWER_W, watts).commit()) throw AppFailure("STORAGE_WRITE")
+                mutable.update { it.copy(maxInputPowerW = readGaugePreferences(prefs).maxInputPowerW) }
             }
             DeviceHostAction.GaugeBoostStyle -> {
                 val style = CouiGaugePowerPolicy.normalizeBoostStyle(p["style"])
