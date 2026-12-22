@@ -313,6 +313,7 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
     DisposableEffect(client) { onDispose { client?.close() } }
     val model = androidDeviceMeterModel(state)
     val scope = rememberCoroutineScope()
+    var removal by remember(center) { mutableStateOf<FirmwareSource?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var editingUrl by remember { mutableStateOf<String?>(null) }
     var draftUrl by remember { mutableStateOf("") }
@@ -356,6 +357,19 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
                 Icon(COUIIcons.Add, stringResource(Res.string.ota_add), Modifier.size(24.dp))
             }
         }, overlays = {
+            val pending = removal
+            CouiOverlayDialog(show = pending != null, title = stringResource(Res.string.ota_remove),
+                summary = stringResource(Res.string.ota_remove_question, pending?.name.orEmpty()),
+                onDismissRequest = { removal = null }) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction(stringResource(Res.string.ios_cancel), recommended = true) { removal = null },
+                    positive = DialogButtonBarAction(stringResource(Res.string.ota_remove),
+                        enabled = pending != null && pending in sources && refreshingUrl != pending.url) {
+                        if (pending != null && pending in sources && refreshingUrl != pending.url) center?.saveSources(sources - pending)
+                        removal = null
+                    },
+                )
+            }
             CouiOverlayDialog(show = showEditor, title = stringResource(if (editingUrl == null) Res.string.ota_add else Res.string.ota_edit),
                 onDismissRequest = { showEditor = false }, customContent = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -397,7 +411,7 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
                         onCheckedChange = { enabled -> center?.saveSources(sources.map { if (it.url == source.url) it.copy(enabled = enabled) else it }) }) }
                     item { BasicComponent(title = stringResource(Res.string.ota_edit), enabled = canEdit, onClick = { edit(source) }) }
                     item { BasicComponent(title = stringResource(Res.string.ota_remove), enabled = refreshingUrl != source.url,
-                        onClick = { center?.saveSources(sources - source) }) }
+                        onClick = { removal = source }) }
                 }
             }
         }

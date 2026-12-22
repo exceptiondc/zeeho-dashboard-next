@@ -115,7 +115,8 @@ internal fun DashboardPage(
         val twinGaugeSupported = remember(state.vehicle?.raw) {
             meterInductiveGeneration(null, state.vehicle?.raw) != 3
         }
-        CouiNavigationMaterialHost(navigationBar = {
+        var firmwareChange by remember { mutableIntStateOf(0) }
+        CouiNavigationMaterialHost(modifier = firmwareTransition(firmwareChange), navigationBar = {
             val colors = FloatingNavigationBarDefaults.itemColors(selectedColor = COUITheme.colorScheme.primary)
             FloatingAccessoryNavigationBar(
                 Modifier.align(Alignment.BottomCenter),
@@ -178,7 +179,7 @@ internal fun DashboardPage(
                             page == 0 -> HomePage(repository, state, initialTask, pendingControl, surfaceError, onDismissPending,
                                 modifier = Modifier.fillMaxSize(), onOpen = onOpen, iosDiagnosticsEnabled = iosDiagnosticsEnabled,
                                 pageActive = tab == 0 && pagerState.currentPage == 0 && pagerState.settledPage == 0 && !pagerState.isScrollInProgress,
-                                actions = header, overlays = overlays)
+                                onFirmwareChanged = { firmwareChange++ }, actions = header, overlays = overlays)
                             page == 1 -> VehicleSettingsPage(settingsPort, modifier = Modifier.fillMaxSize(), actions = header,
                                 pageActive = tab == 1 && pagerState.currentPage == 1 && pagerState.settledPage == 1 && !pagerState.isScrollInProgress,
                                 onOpen = ::open, overlays = overlays)
