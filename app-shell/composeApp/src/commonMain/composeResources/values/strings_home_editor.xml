@@ -1,12 +1,7 @@
 <resources>
-    <string name="ota_remove_question">Unsubscribe from “%1$s”? You can add this source again later.</string>
     <string name="home_edit_cards">Edit dashboard</string>
     <string name="home_edit_hint">Drag handles to reorder. Tap minus to remove.</string>
     <string name="home_add_cards">Add cards and shortcuts</string>
-    <string name="home_firmware">Firmware · %1$s</string>
-    <string name="home_stock">Official</string>
-    <string name="home_ws">Custom · WS</string>
-    <string name="home_ws_hint">Changes dashboard options only. WS supports full-screen casting and key mapping. No firmware is installed.</string>
     <string name="home_control_group">Controls</string>
     <string name="home_duo_group">Parking and rides</string>
     <string name="home_links">Vehicle link and casting</string>

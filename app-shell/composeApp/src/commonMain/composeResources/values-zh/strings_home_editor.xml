@@ -1,12 +1,7 @@
 <resources>
-    <string name="ota_remove_question">确认取消订阅“%1$s”？此来源将从列表移除，之后可重新添加。</string>
     <string name="home_edit_cards">编辑爱车</string>
     <string name="home_edit_hint">拖动右侧手柄排序，点减号移除</string>
     <string name="home_add_cards">添加卡片和快捷按钮</string>
-    <string name="home_firmware">固件版本 · %1$s</string>
-    <string name="home_stock">官方</string>
-    <string name="home_ws">第三方 · WS</string>
-    <string name="home_ws_hint">仅切换面板功能，不会刷写车机。WS 支持全屏投屏与按键映射。</string>
     <string name="home_control_group">快捷车控</string>
     <string name="home_duo_group">停车位置与骑行</string>
     <string name="home_links">车机互联与投屏</string>

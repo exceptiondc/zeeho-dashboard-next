@@ -15,7 +15,6 @@ import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import io.github.lswlc33.zeehocoui.data.AppRepository
 import io.github.lswlc33.zeehocoui.navigation.CouiRoute
 import io.github.lswlc33.zeehocoui.platform.LocalAppHostCapabilities
 import io.github.lswlc33.zeehocoui.resources.*
@@ -144,30 +143,5 @@ internal fun HomeShortcut(id: String, ws: Boolean, open: (CouiRoute) -> Unit) {
         } else BasicComponent(title = stringResource(homeTiles.getValue(id)), onClick = {
             open(when (id) { "battery" -> CouiRoute.Battery; "ride" -> CouiRoute.Ride; else -> CouiRoute.Tire })
         })
-    }
-}
-
-@Composable
-internal fun vehicleModeKey(repository: AppRepository?, vin: String): String? = remember(repository, vin) {
-    if (vin.isBlank()) null else repository?.featureSha256(vin.encodeToByteArray())
-}
-
-@Composable
-internal fun firmwareTransition(trigger: Int): Modifier {
-    val progress = remember { Animatable(1f) }
-    val accent = COUITheme.colorScheme.primary
-    LaunchedEffect(trigger) {
-        if (trigger > 0) {
-            progress.snapTo(0f)
-            progress.animateTo(1f, tween(580, easing = FastOutSlowInEasing))
-        }
-    }
-    return Modifier.graphicsLayer {
-        scaleX = 1f - .035f * (1f - progress.value)
-        scaleY = scaleX
-    }.drawWithContent {
-        drawContent()
-        val t = progress.value
-        if (t < 1f) drawCircle(accent.copy(alpha = .24f * (1f - t)), Offset(size.width, size.height).getDistance() * t, Offset.Zero)
     }
 }
