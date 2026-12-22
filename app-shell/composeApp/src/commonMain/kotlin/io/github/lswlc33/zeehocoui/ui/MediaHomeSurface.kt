@@ -45,7 +45,8 @@ internal val LocalCouiThemePreferences = staticCompositionLocalOf { CouiThemePre
 internal val LocalCouiThemePreferencesUpdater = staticCompositionLocalOf<(CouiThemePreferences) -> Unit> { {} }
 private val LocalMediaArtworkSurface = staticCompositionLocalOf { false }
 
-private const val MEDIA_ARTWORK_GAP_GRACE_MS = 1_500L
+private const val MEDIA_ARTWORK_GAP_GRACE_MS = 5_000L
+private const val MEDIA_ARTWORK_ROTATION_SCALE = 1.6f
 private const val MEDIA_ARTWORK_SURFACE_ALPHA = 0.32f
 
 /** Records only the stationary image. Controls sample this sibling, never their own content. */
@@ -107,7 +108,7 @@ internal fun CurrentMediaArtworkBackgroundHost(
         var previous = 0L
         while (true) {
             withFrameNanos { now ->
-                if (previous != 0L) rotation = (rotation + (now - previous) / 1_000_000_000f * 3f) % 360f
+                if (previous != 0L) rotation = (rotation + (now - previous) / 1_000_000_000f * 12f) % 360f
                 previous = now
             }
         }
@@ -125,14 +126,20 @@ internal fun CurrentMediaArtworkBackgroundHost(
             if (active) {
                 Box(Modifier.matchParentSize().background(COUITheme.colorScheme.backgroundWithCard)) {
                     displayedArtwork?.let { image ->
+                        val artworkModifier = Modifier.matchParentSize().graphicsLayer {
+                            scaleX = MEDIA_ARTWORK_ROTATION_SCALE
+                            scaleY = MEDIA_ARTWORK_ROTATION_SCALE
+                        }.blur(42.dp)
                         Image(
                             bitmap = image,
                             contentDescription = null,
-                            modifier = Modifier.matchParentSize().graphicsLayer {
-                                rotationZ = rotation
-                                scaleX = 1.15f
-                                scaleY = 1.15f
-                            }.blur(42.dp),
+                            modifier = artworkModifier,
+                            contentScale = ContentScale.Crop,
+                        )
+                        Image(
+                            bitmap = image,
+                            contentDescription = null,
+                            modifier = artworkModifier.graphicsLayer { rotationZ = rotation },
                             contentScale = ContentScale.Crop,
                         )
                     }
