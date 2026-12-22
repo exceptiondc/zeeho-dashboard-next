@@ -2,6 +2,7 @@ package io.github.lswlc33.zeehocoui.ui
 
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -15,14 +16,14 @@ import io.github.lswlc33.zeehocoui.data.text
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.preference.*
 import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.Add
-import io.github.suqi8.coui.kmp.icon.extended.Close
+import io.github.suqi8.coui.kmp.icon.extended.*
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
@@ -221,13 +222,15 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
             }
         }) {
         item("firmware_check") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(Res.string.ota_installed), color = COUITheme.colorScheme.labelSecondary, style = COUITheme.textStyles.bodyM)
-                Text(installed.ifBlank { "—" }, style = COUITheme.textStyles.headlineL, fontWeight = FontWeight.SemiBold)
-                Button(onClick = ::check, enabled = !refreshing && downloading == null, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
-                    Text(stringResource(if (refreshing) Res.string.device_acceptance_fwc_checking else Res.string.device_parity_fwc_check))
-                }
+            RowsCard {
+                item { BasicComponent(
+                    title = stringResource(if (refreshing) Res.string.device_acceptance_fwc_checking else Res.string.device_parity_fwc_check),
+                    startAction = { Icon(COUIIcons.Refresh, null, Modifier.size(24.dp), tint = COUITheme.colorScheme.primary) },
+                    enabled = !refreshing && downloading == null, onClick = ::check,
+                ) }
+                if (owned) item { ArrowPreference(title = stringResource(Res.string.ota_local),
+                    startAction = { Icon(COUIIcons.Layers, null, Modifier.size(24.dp), tint = COUITheme.colorScheme.primary) },
+                    enabled = downloading == null, onClick = { onOpen("ota_push") }) }
             }
         }
         item("firmware_sources") {
@@ -236,14 +239,14 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
                 onTabSelected = { selected = sources.getOrNull(it - 1)?.url ?: stockFeedUrl },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp))
         }
-        if (packages.isEmpty()) item("firmware_empty") {
+        if (refreshing) item("checking") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) }
+        if (packages.isEmpty() && !refreshing) item("firmware_empty") {
             val text = when {
-                refreshing -> Res.string.device_acceptance_fwc_checking
                 model.isBlank() -> Res.string.device_acceptance_fwc_no_vehicle
                 source != null && feed == null || officialUnavailable -> Res.string.ota_feed_failed
                 else -> Res.string.ota_empty
             }
-            Text(stringResource(text), Modifier.padding(horizontal = 24.dp, vertical = 16.dp), color = COUITheme.colorScheme.labelSecondary)
+            EmptyState(title = stringResource(text), modifier = Modifier.fillMaxWidth().padding(16.dp))
         }
         packages.forEachIndexed { index, pkg ->
             item("firmware-$tab-$index") {
@@ -258,47 +261,46 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
                     FirmwareVersionStatus.History -> Res.string.ota_history
                     FirmwareVersionStatus.Available -> Res.string.ota_available
                 }
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                val active = downloadTab == tab && downloading == pkg
+                val size = pkg.sizeBytes?.let { stringResource(Res.string.ota_mib, firmwareMiB(it)) }
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(pkg.version.ifBlank { pkg.name }, Modifier.weight(1f), style = COUITheme.textStyles.headlineXS)
-                            Text(stringResource(status), color = if (status == Res.string.ota_new) COUITheme.colorScheme.primary else COUITheme.colorScheme.labelSecondary,
-                                style = COUITheme.textStyles.bodyS)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(pkg.version.ifBlank { pkg.name }, style = COUITheme.textStyles.headlineS, fontWeight = FontWeight.SemiBold)
+                                val versionLabel = if (status == Res.string.ota_available && active) null else stringResource(status)
+                                Text(listOfNotNull(versionLabel, label, size).joinToString(" · "),
+                                    color = if (status == Res.string.ota_new) COUITheme.colorScheme.primary else COUITheme.colorScheme.labelSecondary,
+                                    style = COUITheme.textStyles.bodyS)
+                            }
+                            if (active) {
+                                IconButton(onClick = { downloadJob?.cancel() }) {
+                                    Icon(COUIIcons.Close, stringResource(Res.string.ota_cancel_download), Modifier.size(22.dp))
+                                }
+                            } else {
+                                Button(onClick = { download(pkg, label) }, enabled = owned && !refreshing && downloading == null &&
+                                    files != null && client != null && center?.downloadInProgress == false && firmwareHost(pkg.url) != null,
+                                    colors = if (status == Res.string.ota_new) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+                                    minWidth = 0.dp, materialBackdrop = false) {
+                                    Text(stringResource(Res.string.ota_download))
+                                }
+                            }
                         }
-                        val size = pkg.sizeBytes?.let { stringResource(Res.string.ota_mib, firmwareMiB(it)) }
-                        Text(listOfNotNull(label, size, pkg.models.takeIf { it.isNotEmpty() }?.joinToString(" / ")).joinToString(" · "),
-                            color = COUITheme.colorScheme.labelSecondary, style = COUITheme.textStyles.bodyS)
+                        if (active) {
+                            val percent = pkg.sizeBytes?.takeIf { it > 0 }?.let { (progress.received * 100 / it).toInt().coerceIn(0, 100) }
+                            val received = stringResource(Res.string.ota_mib, firmwareMiB(progress.received))
+                            val speed = stringResource(Res.string.ota_speed, firmwareMiB(progress.bytesPerSecond))
+                            OtaProgress("$received · $speed", percent)
+                        }
+                        failure?.takeIf { it.first == pkg }?.let { Text(stringResource(it.second), color = COUITheme.colorScheme.error) }
+                        if (pkg.models.isNotEmpty()) Text(pkg.models.joinToString(" / "), color = COUITheme.colorScheme.labelSecondary, style = COUITheme.textStyles.bodyS)
                         if (pkg.notes.isNotBlank()) Text(pkg.notes, style = COUITheme.textStyles.bodyM)
                         if (pkg.testStatus.isNotBlank() && !(pkg.archive && pkg.testStatus == label)) {
                             Text(pkg.testStatus, color = COUITheme.colorScheme.labelSecondary, style = COUITheme.textStyles.bodyS)
                         }
-                        if (downloadTab == tab && downloading == pkg) {
-                            val percent = pkg.sizeBytes?.let { (progress.received * 100 / it).toInt().coerceIn(0, 100) }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                LinearProgressIndicator(Modifier.weight(1f), progress = percent?.div(100f))
-                                IconButton(onClick = { downloadJob?.cancel() }) {
-                                    Icon(COUIIcons.Close, stringResource(Res.string.ota_cancel_download), Modifier.size(22.dp))
-                                }
-                            }
-                            val received = stringResource(Res.string.ota_mib, firmwareMiB(progress.received))
-                            val speed = stringResource(Res.string.ota_speed, firmwareMiB(progress.bytesPerSecond))
-                            Text(listOfNotNull(received, size?.let { "/ $it" }, percent?.let { "$it%" }, speed).joinToString("  "),
-                                style = COUITheme.textStyles.bodyS)
-                        } else {
-                            failure?.takeIf { it.first == pkg }?.let { Text(stringResource(it.second), color = COUITheme.colorScheme.error) }
-                            Button(onClick = { download(pkg, label) }, enabled = owned && !refreshing && downloading == null &&
-                                files != null && client != null && center?.downloadInProgress == false && firmwareHost(pkg.url) != null,
-                                modifier = Modifier.align(Alignment.End), materialBackdrop = false) {
-                                Text(stringResource(Res.string.ota_download))
-                            }
-                        }
                     }
                 }
             }
-        }
-        if (owned) item("firmware_local") {
-            RowsCard { item { ArrowPreference(title = stringResource(Res.string.ota_local),
-                enabled = downloading == null, onClick = { onOpen("ota_push") }) } }
         }
     }
 }
@@ -420,7 +422,11 @@ internal fun AndroidDeviceOtaPushPage(
     val wifiVersion = meter.text("wifiVersion")
     val wifiNeedsCheck = meter["wifiNeedsCheck"] == JsonPrimitive(true) && wifiVersion.isBlank()
     val hasWifi = wifiAddress.isNotBlank() || wifiNeedsCheck
-    val readingWifi = meter.text("phase") == "wifi_check"
+    val phase = meter.text("phase")
+    val readingWifi = phase == "wifi_check"
+    val transferring = busy && phase.isNotBlank() && !readingWifi && phase != "verify"
+    val listState = rememberLazyListState()
+    LaunchedEffect(transferring) { if (transferring) listState.scrollToItem(0) }
     val ready = meter["packageReady"] == JsonPrimitive(true)
     val canPush = owned && host.foreground && linked && !busy && !connecting && !wifiNeedsCheck && ready
     val center = LocalFirmwareCenter.current
@@ -446,7 +452,7 @@ internal fun AndroidDeviceOtaPushPage(
     var review by remember { mutableStateOf<AndroidDeviceMeterReview?>(null) }
     var leave by remember { mutableStateOf(false) }
     LaunchedEffect(meter.text("revision"), host.foreground) { if (review?.command?.params?.get("revision") != meter.text("revision") || !host.foreground) review = null }
-    fun back() { if (busy && !readingWifi && meter.text("phase") != "verify") leave = true else onBack() }
+    fun back() { if (busy && !readingWifi && phase != "verify") leave = true else onBack() }
     val registerBack = LocalFirmwareBackHandler.current
     val latestBack by rememberUpdatedState { back() }
     DisposableEffect(registerBack) {
@@ -461,163 +467,183 @@ internal fun AndroidDeviceOtaPushPage(
             "revision" to meter.text("revision"), "flash" to "true")), summary)
     }
     CouiPage(title = stringResource(Res.string.ota_flash_title),
-        onBack = ::back, modifier = modifier, snackbarHostState = feedback.snackbar,
+        onBack = ::back, modifier = modifier, listState = listState, snackbarHostState = feedback.snackbar,
         overlays = {
             AndroidDeviceMeterReviewDialog(review, feedback) { review = null }
             CouiOverlayDialog(show = leave, title = stringResource(Res.string.device_wiring_leave), summary = stringResource(Res.string.device_wiring_leave_body), onDismissRequest = { leave = false }) {
-                DialogButtonBar(negative = DialogButtonBarAction(stringResource(Res.string.device_parity_cap_keep)) { leave = false },
-                    positive = DialogButtonBarAction(stringResource(Res.string.device_parity_cap_confirm), recommended = true) { leave = false; onBack() })
+                DialogButtonBar(negative = DialogButtonBarAction(stringResource(Res.string.ota_stay), recommended = true) { leave = false },
+                    positive = DialogButtonBarAction(stringResource(Res.string.ota_leave)) { leave = false; onBack() })
             }
-        }, actions = {
         }) {
+        if (transferring || !busy && (meter.text("result").isNotBlank() || meter.text("error").isNotBlank())) item("progress") {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (transferring) {
+                        val percent = if (phase == "data") (meter["progress"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 100) else null
+                        OtaProgress(stringResource(when (phase) {
+                            "port_wait" -> Res.string.device_acceptance_cmota_phase_port_wait
+                            "data" -> if (percent == 100) Res.string.device_acceptance_cmota_phase_wait else Res.string.device_acceptance_cmota_phase_data
+                            "drain", "trigger" -> Res.string.device_wiring_flash_drain
+                            "wait" -> Res.string.device_wiring_flash_wait
+                            else -> Res.string.device_acceptance_cmota_phase_connect
+                        }), percent)
+                        Text(stringResource(Res.string.ota_keep_power), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
+                    } else {
+                        Text(when {
+                            meter.text("result") == "flash_not_sent" -> stringResource(Res.string.device_wiring_flash_not_sent)
+                            meter.text("result") == "flash_unconfirmed" -> stringResource(Res.string.device_wiring_flash_unconfirmed)
+                            meter.text("result") == "outcome_unknown" -> stringResource(Res.string.device_wiring_transfer_unknown)
+                            meter.text("error").isNotBlank() -> stringResource(deviceNotice(meter.text("error")))
+                            meter.text("result") == "flash_no_reply" -> stringResource(Res.string.device_wiring_flash_no_reply)
+                            meter.text("result") == "flash_disconnected" -> stringResource(Res.string.device_wiring_flash_disconnected)
+                            meter.text("result") == "flash_reply" -> stringResource(Res.string.device_wiring_flash_reply)
+                            meter.text("result") == "transferred" -> stringResource(Res.string.device_wiring_transfer_complete)
+                            else -> stringResource(Res.string.device_wiring_transfer_unknown)
+                        }, style = COUITheme.textStyles.bodyM,
+                            color = if (meter.text("error").isNotBlank()) COUITheme.colorScheme.error else COUITheme.colorScheme.labelPrimary)
+                    }
+                }
+            }
+        }
         item("package") {
             val transfer = showingDownload
             val name = transfer?.pkg?.version?.ifBlank { transfer.file.name } ?: meter.text("packageName")
             val bytes = transfer?.file?.bytes ?: meter.text("packageBytes").toLongOrNull()
             val size = bytes?.let { stringResource(Res.string.ota_mib, firmwareMiB(it)) }
+            val verification = when {
+                phase == "verify" -> Res.string.device_acceptance_cmota_phase_verify
+                meter["localOnly"] == JsonPrimitive(true) -> Res.string.device_parity_cmota_ae3_hint
+                ready && transfer != null && transfer.pkg.sha256.isNotBlank() -> Res.string.ota_hash_verified
+                ready && transfer != null -> Res.string.ota_size_verified
+                ready -> Res.string.device_wiring_package_ready
+                transfer != null || meter.containsKey("packageReady") -> Res.string.device_wiring_package_failed
+                else -> null
+            }
+            val detail = listOfNotNull(transfer?.source, size, verification?.let { stringResource(it) }).joinToString(" · ")
             RowsCard {
-                item { BasicComponent(title = name.ifBlank { stringResource(Res.string.device_parity_cmota_pack) },
-                    summary = listOfNotNull(transfer?.source, size).joinToString(" · ").ifBlank { null }) }
-                if (transfer != null || meter.containsKey("packageReady")) item { BasicComponent(summary = stringResource(when {
-                    meter["localOnly"] == JsonPrimitive(true) -> Res.string.device_parity_cmota_ae3_hint
-                    ready && transfer != null && transfer.pkg.sha256.isNotBlank() -> Res.string.ota_hash_verified
-                    ready && transfer != null -> Res.string.ota_size_verified
-                    ready -> Res.string.device_wiring_package_ready
-                    busy -> Res.string.device_acceptance_cmota_phase_verify
-                    else -> Res.string.device_wiring_package_failed
-                })) }
-                if (transfer == null || !downloadReady) item { BasicComponent(
-                    title = stringResource(Res.string.device_parity_cmota_pick), enabled = owned && !busy,
-                    onClick = { downloaded = null; feedback.host(DeviceHostAction.MeterPickPackage, emptyMap()) },
+                item { BasicComponent(
+                    title = name.ifBlank { stringResource(Res.string.device_parity_cmota_pack) },
+                    summary = detail.ifBlank { null },
+                    startAction = { Icon(COUIIcons.Layers, null, Modifier.size(24.dp), tint = COUITheme.colorScheme.primary) },
+                    endActions = {
+                        if (!transferring && (transfer == null || !downloadReady)) Button(
+                            onClick = { downloaded = null; feedback.host(DeviceHostAction.MeterPickPackage, emptyMap()) },
+                            enabled = owned && !busy, minWidth = 0.dp, materialBackdrop = false,
+                        ) { Text(stringResource(Res.string.device_parity_cmota_pick)) }
+                    },
                 ) }
+                if (phase == "verify") item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) }
+                if (meter.text("targetVersion").isNotBlank()) item { BasicComponent(
+                    title = stringResource(Res.string.device_wiring_target), summary = meter.text("targetVersion")) }
             }
         }
         item("connection") {
             val scanning = meter["scanning"] == JsonPrimitive(true)
             val peers = (meter["peers"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-            PreferenceCategory(title = stringResource(Res.string.device_parity_cmota_link))
-            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-                CardListGroup {
-                    item { BasicComponent(title = stringResource(Res.string.ota_connection_status),
-                        summary = stringResource(if (linked) Res.string.device_acceptance_cmota_link_ok else Res.string.device_parity_cmota_link_none)) }
-                    if (hasWifi) {
-                        item { BasicComponent(title = stringResource(Res.string.device_wiring_wifi_current),
-                            summary = meter.text("wifiName").ifBlank { stringResource(Res.string.device_wiring_wifi_hidden) }) }
-                    }
-                    if (hasWifi && wifiAddress.isBlank()) {
-                        item { BasicComponent(summary = stringResource(if (meter["wifiOnline"] == JsonPrimitive(true))
-                            Res.string.device_wiring_wifi_online else Res.string.device_wiring_wifi_unavailable)) }
-                    }
-                    if (wifiAddress.isNotBlank()) {
-                        item { BasicComponent(title = stringResource(if (wifiNeedsCheck) Res.string.device_wiring_wifi_candidate else Res.string.device_wiring_wifi_target),
-                            summary = stringResource(Res.string.device_wiring_wifi_addresses, meter.text("wifiPhone"), wifiAddress)) }
-                        if (wifiVersion.isNotBlank()) item { BasicComponent(title = stringResource(Res.string.device_wiring_software), summary = wifiVersion) }
-                        item { BasicComponent(summary = stringResource(when {
-                            meter.text("error") == "DEVICE_WIFI_VERSION_FAILED" -> Res.string.device_wiring_wifi_failed
-                            meter.text("error") == "DEVICE_WIFI_OPTIONAL_VERSION_FAILED" -> Res.string.device_wiring_wifi_optional_failed
-                            meter["wifiNeedsCheck"] == JsonPrimitive(false) -> Res.string.device_wiring_wifi_known
-                            else -> Res.string.device_wiring_wifi_hint
-                        })) }
-                        item { Button(onClick = {
-                            feedback.host(DeviceHostAction.MeterDetect, mapOf("wifiOta" to "true", "revision" to meter.text("revision")))
-                        }, enabled = owned && !busy && !connecting && host.foreground,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
-                            Text(stringResource(if (readingWifi) Res.string.device_wiring_wifi_reading else Res.string.device_wiring_wifi_read))
-                        } }
-                    }
-                    item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { feedback.host(DeviceHostAction.MeterScan, emptyMap()) }, enabled = owned && !busy && !connecting,
-                            modifier = Modifier.weight(1f), minWidth = 0.dp, materialBackdrop = false,
-                            colors = if (hasWifi) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary()) {
-                            Text(stringResource(when {
-                                scanning -> Res.string.device_wiring_stop_scan
-                                hasWifi -> Res.string.device_wiring_wifi_direct
-                                else -> Res.string.ota_connect
-                            }))
-                        }
-                        Button(onClick = { feedback.host(DeviceHostAction.MeterStop, emptyMap()) }, enabled = !busy && (connecting || scanning || (linked && !hasWifi)),
-                            modifier = Modifier.weight(1f), minWidth = 0.dp, materialBackdrop = false) { Text(stringResource(Res.string.device_parity_cmota_stop_connect)) }
-                    } }
-                    peers.forEach { peer -> item {
-                        val connectedThis = peer["connected"] == JsonPrimitive(true)
-                        val connectingThis = peer["connecting"] == JsonPrimitive(true)
-                        BasicComponent(title = peer.text("name").ifBlank { peer.text("id") },
-                            summary = peer.text("id") + " · " + stringResource(when {
-                                connectedThis -> Res.string.device_acceptance_cmota_peer_connected
-                                connectingThis -> Res.string.device_acceptance_cmota_peer_connecting
-                                peer["preferred"] == JsonPrimitive(true) -> Res.string.device_acceptance_cmota_peer_car
-                                else -> Res.string.device_acceptance_cmota_peer_avail
-                            }), endActions = {
-                                Button(onClick = {
-                                    if (connectedThis || connectingThis) feedback.host(DeviceHostAction.MeterStop, emptyMap())
-                                    else feedback.host(DeviceHostAction.MeterConnect, mapOf("id" to peer.text("id")))
-                                }, enabled = owned && !busy, minWidth = 0.dp, materialBackdrop = false,
-                                    colors = if (connectedThis || connectingThis) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary()) {
-                                    Text(stringResource(when {
-                                        connectedThis -> Res.string.device_acceptance_disconnect
-                                        connectingThis -> Res.string.device_parity_cmota_stop_connect
-                                        peer["selected"] == JsonPrimitive(true) -> Res.string.device_acceptance_cmota_peer_connect
-                                        else -> Res.string.device_acceptance_cmota_peer_pick
-                                    }))
-                                }
-                            })
-                    } }
-                    if ((!hasWifi && !linked) || peers.isNotEmpty() || connecting || scanning) item { BasicComponent(summary = if (peers.isNotEmpty()) stringResource(Res.string.device_acceptance_cmota_peer_found, peers.size) else stringResource(when {
-                        connecting -> Res.string.device_acceptance_cmota_peer_connecting
-                        scanning -> Res.string.device_acceptance_cmota_peer_scanning
-                        else -> Res.string.device_parity_cmota_peer_none
+            RowsCard {
+                item { BasicComponent(
+                    title = stringResource(if (hasWifi) Res.string.device_wiring_wifi_current else Res.string.ota_connection_status),
+                    summary = when {
+                        hasWifi -> meter.text("wifiName").ifBlank { stringResource(Res.string.device_wiring_wifi_hidden) }
+                        linked -> meter.text("peerName").ifBlank { null }
+                        else -> null
+                    },
+                    startAction = { Icon(COUIIcons.SearchDevice, null, Modifier.size(24.dp), tint = COUITheme.colorScheme.primary) },
+                    endActions = {
+                        Text(stringResource(if (linked) Res.string.device_acceptance_cmota_link_ok else Res.string.device_parity_cmota_link_none),
+                            style = COUITheme.textStyles.bodyS,
+                            color = if (linked) COUITheme.colorScheme.primary else COUITheme.colorScheme.labelSecondary)
+                    },
+                ) }
+                if (transferring) return@RowsCard
+                if (linked && !hasWifi && meter.text("groupOwner").isNotBlank()) item {
+                    BasicComponent(title = stringResource(Res.string.device_parity_cmota_owner_addr),
+                        summary = meter.text("groupOwner") + " · " + stringResource(Res.string.device_acceptance_cmota_role_client))
+                }
+                if (hasWifi && wifiAddress.isBlank()) {
+                    item { BasicComponent(summary = stringResource(if (meter["wifiOnline"] == JsonPrimitive(true))
+                        Res.string.device_wiring_wifi_online else Res.string.device_wiring_wifi_unavailable)) }
+                }
+                if (wifiAddress.isNotBlank()) {
+                    item { BasicComponent(title = stringResource(if (wifiNeedsCheck) Res.string.device_wiring_wifi_candidate else Res.string.device_wiring_wifi_target),
+                        summary = stringResource(Res.string.device_wiring_wifi_addresses, meter.text("wifiPhone"), wifiAddress)) }
+                    item { BasicComponent(summary = stringResource(when {
+                        meter.text("error") == "DEVICE_WIFI_VERSION_FAILED" -> Res.string.device_wiring_wifi_failed
+                        meter.text("error") == "DEVICE_WIFI_OPTIONAL_VERSION_FAILED" -> Res.string.device_wiring_wifi_optional_failed
+                        wifiVersion.isNotBlank() -> Res.string.device_wiring_wifi_verified
+                        meter["wifiNeedsCheck"] == JsonPrimitive(false) -> Res.string.device_wiring_wifi_known
+                        else -> Res.string.device_wiring_wifi_hint
                     })) }
+                    item { Button(onClick = {
+                        feedback.host(DeviceHostAction.MeterDetect, mapOf("wifiOta" to "true", "revision" to meter.text("revision")))
+                    }, enabled = owned && !busy && !connecting && host.foreground,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), materialBackdrop = false,
+                        colors = if (wifiNeedsCheck) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors()) {
+                        Text(stringResource(if (readingWifi) Res.string.device_wiring_wifi_reading else Res.string.device_wiring_wifi_read))
+                    } }
+                    if (readingWifi) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
                 }
-            }
-            if (hasWifi) return@item
-            PreferenceCategory(title = stringResource(Res.string.device_parity_cmota_carinfo))
-            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-                CardListGroup {
-                    item { BasicComponent(title = stringResource(Res.string.device_parity_cmota_device), summary = if (linked) meter.text("peerName").ifBlank { "—" } else "—") }
-                    item { BasicComponent(title = stringResource(Res.string.device_parity_cmota_owner_addr), summary = if (linked) meter.text("groupOwner").ifBlank { "—" } else "—") }
-                    item { BasicComponent(title = stringResource(Res.string.device_parity_cmota_role), summary = if (linked) stringResource(Res.string.device_acceptance_cmota_role_client) else "—") }
-                    item { BasicComponent(summary = stringResource(if (linked) Res.string.device_acceptance_cmota_link_ok else Res.string.device_parity_cmota_link_none)) }
-                }
-            }
-        }
-        if (owned && (ae3 || model == "AE5I") && meter["wifiNeedsCheck"] != JsonPrimitive(true)) item("meter_controls") { AndroidDeviceMeterControls(onReview = { review = it }, feedback = feedback, audioOnly = ae3) }
-        item("warn") {
-            PreferenceCategory(title = stringResource(Res.string.device_parity_cmota_warn_title))
-            RowsCard { item { BasicComponent(summary = stringResource(Res.string.device_parity_cmota_warn_lines)) } }
-        }
-        item("flash") {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    val percent = (meter["progress"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 100) ?: 0
-                    Text(when {
-                        busy -> when (meter.text("phase")) {
-                            "wifi_check" -> stringResource(Res.string.device_wiring_wifi_reading)
-                            "verify" -> stringResource(Res.string.device_acceptance_cmota_phase_verify)
-                            "port_wait" -> stringResource(Res.string.device_acceptance_cmota_phase_port_wait)
-                            "data" -> stringResource(Res.string.device_acceptance_cmota_phase_data, "$percent%")
-                            "drain", "trigger" -> stringResource(Res.string.device_wiring_flash_drain)
-                            "wait" -> stringResource(Res.string.device_wiring_flash_wait)
-                            else -> stringResource(Res.string.device_acceptance_cmota_phase_connect)
-                        }
-                        meter.text("result") == "flash_not_sent" -> stringResource(Res.string.device_wiring_flash_not_sent)
-                        meter.text("result") == "flash_unconfirmed" -> stringResource(Res.string.device_wiring_flash_unconfirmed)
-                        meter.text("result") == "outcome_unknown" -> stringResource(Res.string.device_wiring_transfer_unknown)
-                        meter.text("error").isNotBlank() -> stringResource(deviceNotice(meter.text("error")))
-                        meter.text("result") == "flash_no_reply" -> stringResource(Res.string.device_wiring_flash_no_reply)
-                        meter.text("result") == "flash_disconnected" -> stringResource(Res.string.device_wiring_flash_disconnected)
-                        meter.text("result") == "flash_reply" -> stringResource(Res.string.device_wiring_flash_reply)
-                        meter.text("result") == "transferred" -> stringResource(Res.string.device_wiring_transfer_complete)
-                        else -> stringResource(Res.string.device_parity_cmota_ready)
-                    })
-                    if (busy) Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CircularProgressIndicator(size = 24.dp)
-                        if (meter.text("phase") == "data") Text("$percent%", style = COUITheme.textStyles.bodyS)
+                item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { feedback.host(DeviceHostAction.MeterScan, emptyMap()) }, enabled = owned && !busy && !connecting,
+                        modifier = Modifier.weight(1f), minWidth = 0.dp, materialBackdrop = false,
+                        colors = if (hasWifi || linked) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary()) {
+                        Text(stringResource(when {
+                            scanning -> Res.string.device_wiring_stop_scan
+                            hasWifi -> Res.string.device_wiring_wifi_direct
+                            linked -> Res.string.device_parity_cmota_scan
+                            else -> Res.string.ota_connect
+                        }))
                     }
-                    if (meter.text("installedVersion").isNotBlank()) BasicComponent(title = stringResource(Res.string.device_wiring_software), summary = meter.text("installedVersion"))
-                    if (meter.text("targetVersion").isNotBlank()) BasicComponent(title = stringResource(Res.string.device_wiring_target), summary = meter.text("targetVersion"))
-                    Button(onClick = { offer(DeviceHostAction.MeterFlash) }, enabled = canPush, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    if (connecting || scanning || (linked && !hasWifi)) {
+                        Button(onClick = { feedback.host(DeviceHostAction.MeterStop, emptyMap()) }, enabled = !busy,
+                            modifier = Modifier.weight(1f), minWidth = 0.dp, materialBackdrop = false) {
+                            Text(stringResource(if (linked && !connecting) Res.string.device_acceptance_disconnect else Res.string.device_parity_cmota_stop_connect))
+                        }
+                    }
+                } }
+                peers.forEach { peer -> item {
+                    val connectedThis = peer["connected"] == JsonPrimitive(true)
+                    val connectingThis = peer["connecting"] == JsonPrimitive(true)
+                    BasicComponent(title = peer.text("name").ifBlank { peer.text("id") },
+                        summary = (if (peer.text("name").isBlank()) "" else peer.text("id") + " · ") + stringResource(when {
+                            connectedThis -> Res.string.device_acceptance_cmota_peer_connected
+                            connectingThis -> Res.string.device_acceptance_cmota_peer_connecting
+                            peer["preferred"] == JsonPrimitive(true) -> Res.string.device_acceptance_cmota_peer_car
+                            else -> Res.string.device_acceptance_cmota_peer_avail
+                        }), endActions = {
+                            Button(onClick = {
+                                if (connectedThis || connectingThis) feedback.host(DeviceHostAction.MeterStop, emptyMap())
+                                else feedback.host(DeviceHostAction.MeterConnect, mapOf("id" to peer.text("id")))
+                            }, enabled = owned && !busy, minWidth = 0.dp, materialBackdrop = false,
+                                colors = if (connectedThis || connectingThis) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary()) {
+                                Text(stringResource(when {
+                                    connectedThis -> Res.string.device_acceptance_disconnect
+                                    connectingThis -> Res.string.device_parity_cmota_stop_connect
+                                    peer["selected"] == JsonPrimitive(true) -> Res.string.device_acceptance_cmota_peer_connect
+                                    else -> Res.string.device_acceptance_cmota_peer_pick
+                                }))
+                            }
+                        })
+                } }
+                if ((!hasWifi && !linked) || peers.isNotEmpty() || connecting || scanning) item { BasicComponent(summary = if (peers.isNotEmpty()) stringResource(Res.string.device_acceptance_cmota_peer_found, peers.size) else stringResource(when {
+                    connecting -> Res.string.device_acceptance_cmota_peer_connecting
+                    scanning -> Res.string.device_acceptance_cmota_peer_scanning
+                    else -> Res.string.device_parity_cmota_peer_none
+                })) }
+            }
+        }
+        if (!transferring) item("flash") {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(COUIIcons.Info, null, Modifier.size(20.dp), tint = COUITheme.colorScheme.error)
+                        Text(stringResource(Res.string.device_parity_cmota_warn_title), style = COUITheme.textStyles.headlineXS,
+                            color = COUITheme.colorScheme.error)
+                    }
+                    Text(stringResource(Res.string.device_parity_cmota_warn_lines), style = COUITheme.textStyles.bodyM)
+                    Button(onClick = { offer(DeviceHostAction.MeterFlash) }, enabled = canPush, modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) { Text(stringResource(Res.string.ota_flash_start)) }
-                    Button(onClick = { offer(DeviceHostAction.MeterPhoneOta) }, enabled = canPush, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    Button(onClick = { offer(DeviceHostAction.MeterPhoneOta) }, enabled = canPush, modifier = Modifier.fillMaxWidth(),
                         materialBackdrop = false) { Text(stringResource(Res.string.device_parity_cmota_phone_ota)) }
                 }
             }
@@ -625,7 +651,9 @@ internal fun AndroidDeviceOtaPushPage(
         item("log") {
             RowsCard {
                 item { BasicComponent(title = stringResource(Res.string.device_parity_cmota_log),
-                    summary = stringResource(if (logsExpanded) Res.string.ota_log_collapse else Res.string.ota_log_expand),
+                    startAction = { Icon(COUIIcons.Tasks, null, Modifier.size(24.dp), tint = COUITheme.colorScheme.primary) },
+                    endActions = { Text(stringResource(if (logsExpanded) Res.string.ota_log_collapse else Res.string.ota_log_expand),
+                        style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary) },
                     onClick = { logsExpanded = !logsExpanded }) }
                 if (logsExpanded) {
                     item { BasicComponent(title = stringResource(Res.string.device_parity_cmota_copy),
@@ -642,5 +670,21 @@ internal fun AndroidDeviceOtaPushPage(
                 }
             }
         }
+        if (!transferring && owned && (ae3 || model == "AE5I") && meter["wifiNeedsCheck"] != JsonPrimitive(true)) item("meter_controls") {
+            AndroidDeviceMeterControls(onReview = { review = it }, feedback = feedback, audioOnly = ae3)
+        }
+    }
+}
+
+@Composable
+private fun OtaProgress(label: String, percent: Int?) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, Modifier.weight(1f), style = COUITheme.textStyles.bodyM)
+            // COUI 进度条已提供读屏进度，数字仅用于视觉展示。
+            if (percent != null) Text("$percent%", Modifier.clearAndSetSemantics { },
+                style = COUITheme.textStyles.headlineS, color = COUITheme.colorScheme.primary)
+        }
+        LinearProgressIndicator(Modifier.fillMaxWidth(), progress = percent?.div(100f), height = 8.dp)
     }
 }

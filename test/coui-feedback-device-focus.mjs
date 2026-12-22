@@ -9,8 +9,9 @@ const avatar = access.slice(access.indexOf('private fun DeviceShareAvatar'), acc
 assert.doesNotMatch(avatar, /LaunchedEffect\(handle, url, focused, client\) \{\s*image = null/);
 assert.match(avatar, /var image by remember\(handle, url\)/);
 assert.ok(avatar.includes('LaunchedEffect(handle, url, focused, client)'));
-assert.match(ota, /if \(busy\) Row[\s\S]*CircularProgressIndicator\(size = 24\.dp\)/);
-assert.doesNotMatch(ota, /LinearProgressIndicator/);
+assert.doesNotMatch(ota, /CircularProgressIndicator|LoadingButton/);
+assert.match(ota, /LinearProgressIndicator\(Modifier\.fillMaxWidth\(\), progress = percent\?\.div\(100f\)/);
+assert.equal(ota.match(/\$percent%/g)?.length, 1, 'show the percentage only once in the shared progress row');
 assert.doesNotMatch(update, /CircularProgressIndicator/);
 assert.doesNotMatch(home, /CircularProgressIndicator/);
 assert.match(update, /InstallLoadProgress\(/);
@@ -19,4 +20,4 @@ assert.match(update, /state = InstallLoadState\.Loading, progress = progress \?:
 assert.match(home, /state = InstallLoadState\.Loading, progress = progress \?: 0f/);
 assert.doesNotMatch(update, /LinearProgressIndicator/);
 assert.doesNotMatch(home, /LinearProgressIndicator/);
-console.log('PASS device focus retains avatar; app updater pages use COUI install load progress');
+console.log('PASS avatar focus, horizontal OTA progress and app updater progress');

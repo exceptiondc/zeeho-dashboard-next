@@ -881,14 +881,15 @@ private class AndroidDeviceHostSession(
         val start = if (phoneOta) "phone OTA begin" else "offline push begin"
         trace("start", "$start; runId=${journal.runId}; flash=$flash; route=$mode")
         fun activeRoute() = guarded(serial) && revision == meterRevision
-        var milestone = -1L
+        var lastPercent = -1
         fun progress(sent: Long, total: Long) {
-            val step = sent * 4 / total.coerceAtLeast(1)
-            if (step > milestone) {
-                milestone = step
+            val percent = (sent * 100 / total.coerceAtLeast(1)).toInt()
+            if (percent == lastPercent) return
+            if (lastPercent < 0 || percent / 25 > lastPercent / 25) {
                 trace("progress", "sent=$sent; total=$total")
             }
-            main.post { if (activeRoute()) meter("progress" to JsonPrimitive((sent * 100 / total.coerceAtLeast(1)).toInt())) }
+            lastPercent = percent
+            main.post { if (activeRoute()) meter("progress" to JsonPrimitive(percent)) }
         }
         fun checkVersion(installed: String) {
             if (checkedVersion != null && installed != checkedVersion) throw AppFailure("DEVICE_WIFI_VERSION_FAILED")
@@ -901,6 +902,7 @@ private class AndroidDeviceHostSession(
             val target = wifi?.route ?: withContext(Dispatchers.IO) { meterRoute(app, owner, networkInterface) }
             fun valid() {
                 if (wifi != null) return requireMeterWifi(wifi, serial, revision)
+                requireCurrent(true)
                 if (!activeRoute() || owner != groupOwner || networkInterface != groupInterface || meterRoute(app, owner, networkInterface) != target) throw AppFailure("STALE_RESULT")
             }
             runInterruptible(Dispatchers.IO) {
@@ -924,7 +926,8 @@ private class AndroidDeviceHostSession(
                             checkVersion(installed)
                             offlinePhase = "data"
                             trace("data", "phone OTA handshake complete")
-                            main.post { if (activeRoute()) meter("installedVersion" to JsonPrimitive(installed), "targetVersion" to JsonPrimitive(version)) }
+                            main.post { if (activeRoute()) meter("phase" to JsonPrimitive("data"),
+                                "installedVersion" to JsonPrimitive(installed), "targetVersion" to JsonPrimitive(version)) }
                             try { wire.push(pack, MeterPackPusher.REMOTE_NAME, version, digest, model()) { sent, total ->
                                 valid(); progress(sent, total)
                             } } finally { transferStarted = wire.started }
