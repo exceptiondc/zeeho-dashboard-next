@@ -143,7 +143,6 @@
     <string name="device_acceptance_fwc_checking">Checking…</string>
     <string name="device_acceptance_fwc_available">Official update available. Review the packages below.</string>
     <string name="device_acceptance_fwc_current">No official update detected.</string>
-    <string name="device_acceptance_fwc_unknown">The service returned no definite result. Try again later.</string>
     <string name="device_acceptance_fwc_failed">Could not check for updates. Try again later.</string>
     <string name="device_acceptance_fwc_advanced">OTA push settings</string>
     <string name="device_acceptance_fwc_cloud_info">Cloud firmware information</string>

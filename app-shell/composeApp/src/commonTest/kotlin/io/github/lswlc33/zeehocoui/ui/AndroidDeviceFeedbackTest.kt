@@ -243,13 +243,13 @@ class AndroidDeviceFeedbackTest {
         put("fileInfo", buildJsonObject { put("fileName", "synthetic-instrument.pkg"); put("fileSize", 128) })
     })
 
-    @Test fun firmwareTerminalsNotifyForEveryExplicitCheckAfterBusyIsReleased() = runTest {
+    @Test fun firmwareResultsAreReportedOnlyAfterExplicitChecks() = runTest {
         for ((answer, expected) in listOf(
             JsonPrimitive(true) to "DEVICE_FIRMWARE_AVAILABLE",
             JsonPrimitive(false) to "DEVICE_FIRMWARE_CURRENT",
             JsonNull to "DEVICE_FIRMWARE_UNKNOWN",
         )) {
-            val notices = mutableListOf<String>()
+            val results = mutableListOf<String>()
             val calls = mutableListOf<String>()
             lateinit var check: DeviceFirmwareCheck
             check = DeviceFirmwareCheck({ true }, { endpoint, params ->
@@ -262,9 +262,10 @@ class AndroidDeviceFeedbackTest {
                         AppReply(ok = true, data = answer)
                     }
                 }
-            }, { code -> assertFalse(check.busy); notices += code })
+            }, { code -> assertFalse(check.busy); results += code })
+            assertTrue(calls.isEmpty()); assertTrue(results.isEmpty())
             repeat(2) { check.check() }
-            assertEquals(listOf(expected, expected), notices)
+            assertEquals(listOf(expected, expected), results)
             assertEquals(2, calls.count { it == "ota_check_version" })
             assertEquals("synthetic-installed", (check.metadata?.info?.get("softwareVersion") as? JsonPrimitive)?.content)
             assertEquals("synthetic-instrument.pkg", check.metadata?.instrumentPackages?.single()?.name)
@@ -274,15 +275,15 @@ class AndroidDeviceFeedbackTest {
 
     @Test fun missingFirmwareVersionIsUnknownAndMetadataFailuresAreNeverCurrent() = runTest {
         for (infoFails in listOf(false, true)) {
-            val notices = mutableListOf<String>()
+            val results = mutableListOf<String>()
             val calls = mutableListOf<String>()
             val check = DeviceFirmwareCheck({ true }, { endpoint, _ ->
                 calls += endpoint
                 if (endpoint == "ota_info" && !infoFails) AppReply(ok = true, data = JsonObject(emptyMap()))
                 else throw AppFailure("DEVICE_REQUEST_FAILED")
-            }, notices::add)
+            }, results::add)
             check.check()
-            assertEquals(listOf(if (infoFails) "DEVICE_FIRMWARE_FAILED" else "DEVICE_FIRMWARE_UNKNOWN"), notices)
+            assertEquals(listOf(if (infoFails) "DEVICE_FIRMWARE_FAILED" else "DEVICE_FIRMWARE_UNKNOWN"), results)
             assertFalse("ota_check_version" in calls)
             assertEquals(infoFails, check.metadata?.infoFailed)
             assertEquals(true, check.metadata?.contentFailed)
@@ -290,18 +291,18 @@ class AndroidDeviceFeedbackTest {
         }
     }
 
-    @Test fun failedVersionChecksKeepOneExistingErrorNoticeAndPartialMetadata() = runTest {
+    @Test fun failedVersionChecksKeepPartialMetadata() = runTest {
         for (failure in listOf(AppFailure("DEVICE_REQUEST_FAILED"), IllegalStateException("synthetic failure"))) {
-            val notices = mutableListOf<String>()
+            val results = mutableListOf<String>()
             val check = DeviceFirmwareCheck({ true }, { endpoint, _ ->
                 when (endpoint) {
                     "ota_info" -> firmwareInfo()
                     "ota_content" -> throw AppFailure("DEVICE_REQUEST_FAILED")
                     else -> throw failure
                 }
-            }, notices::add)
+            }, results::add)
             check.check()
-            assertEquals(listOf("DEVICE_REQUEST_FAILED"), notices)
+            assertEquals(listOf("DEVICE_REQUEST_FAILED"), results)
             assertEquals(true, check.metadata?.contentFailed)
             assertNotNull(check.metadata?.info)
             assertFalse(check.busy)
@@ -310,7 +311,7 @@ class AndroidDeviceFeedbackTest {
 
     @Test fun firmwareCheckRejectsConcurrentClicksButAllowsTheSameResultOnRetry() = runTest {
         val release = CompletableDeferred<Unit>(); val entered = CompletableDeferred<Unit>()
-        val notices = mutableListOf<String>()
+        val results = mutableListOf<String>()
         var checks = 0
         val check = DeviceFirmwareCheck({ true }, { endpoint, _ ->
             when (endpoint) {
@@ -318,22 +319,22 @@ class AndroidDeviceFeedbackTest {
                 "ota_content" -> AppReply(ok = true, data = JsonArray(emptyList()))
                 else -> { checks++; entered.complete(Unit); release.await(); AppReply(ok = true, data = JsonPrimitive(false)) }
             }
-        }, notices::add)
+        }, results::add)
         val first = launch { check.check() }
         entered.await(); assertTrue(check.busy)
         check.check()
-        assertEquals(1, checks); assertTrue(notices.isEmpty())
+        assertEquals(1, checks); assertTrue(results.isEmpty())
         release.complete(Unit); first.join()
         assertFalse(check.busy)
         check.check()
         assertEquals(2, checks)
-        assertEquals(listOf("DEVICE_FIRMWARE_CURRENT", "DEVICE_FIRMWARE_CURRENT"), notices)
+        assertEquals(listOf("DEVICE_FIRMWARE_CURRENT", "DEVICE_FIRMWARE_CURRENT"), results)
     }
 
     @Test fun lateFirmwareResponsesAndExceptionsCannotNotifyRetiredIdentityOrCancelledPage() = runTest {
         for (cancel in listOf(false, true)) for (fail in listOf(false, true)) {
             val release = CompletableDeferred<Unit>(); val entered = CompletableDeferred<Unit>()
-            val notices = mutableListOf<String>()
+            val results = mutableListOf<String>()
             var active = true
             val check = DeviceFirmwareCheck({ active }, { endpoint, _ ->
                 when (endpoint) {
@@ -345,21 +346,21 @@ class AndroidDeviceFeedbackTest {
                         AppReply(ok = true, data = JsonPrimitive(true))
                     }
                 }
-            }, notices::add)
+            }, results::add)
             val job = launch { check.check() }
             entered.await()
             if (cancel) job.cancel() else active = false
             release.complete(Unit); job.join()
-            assertTrue(notices.isEmpty()); assertFalse(check.busy)
+            assertTrue(results.isEmpty()); assertFalse(check.busy)
         }
     }
 
     @Test fun staleFirmwareMetadataAndCancellationNeverBecomeFailureNotices() = runTest {
         for (failure in listOf(AppFailure("STALE_RESULT"), CancellationException("synthetic cancellation"))) {
-            val notices = mutableListOf<String>()
-            val check = DeviceFirmwareCheck({ true }, { _, _ -> throw failure }, notices::add)
+            val results = mutableListOf<String>()
+            val check = DeviceFirmwareCheck({ true }, { _, _ -> throw failure }, results::add)
             try { check.check() } catch (_: CancellationException) { }
-            assertTrue(notices.isEmpty()); assertNull(check.metadata); assertFalse(check.busy)
+            assertTrue(results.isEmpty()); assertNull(check.metadata); assertFalse(check.busy)
         }
     }
 }

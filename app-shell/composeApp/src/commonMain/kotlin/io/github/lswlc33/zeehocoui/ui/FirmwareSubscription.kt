@@ -201,6 +201,7 @@ internal class FirmwareCenter(private val files: PlatformFileExchange?, val acti
     var sources by mutableStateOf(storedFirmwareSources(files?.firmwareSources.orEmpty()))
         private set
     val feeds = mutableStateMapOf<Pair<String, String>, FirmwareFeed?>()
+    var lastOfficial by mutableStateOf<Pair<AppFeatureIdentity, DeviceFirmwareMetadata>?>(null)
     var downloadInProgress by mutableStateOf(false)
 
     fun saveSources(next: List<FirmwareSource>) {

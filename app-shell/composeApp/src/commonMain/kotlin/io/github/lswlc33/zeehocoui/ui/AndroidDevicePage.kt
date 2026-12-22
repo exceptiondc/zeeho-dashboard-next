@@ -83,10 +83,6 @@ internal fun deviceNotice(code: String) = when (code) {
     "STALE_RESULT", "STALE" -> Res.string.device_wiring_stale
     "PAIR_REQUEST_STARTED" -> Res.string.device_wiring_pair_started
     "DEVICE_AUDIO_QUEUED" -> Res.string.device_wiring_audio_queued
-    "DEVICE_FIRMWARE_AVAILABLE" -> Res.string.device_acceptance_fwc_available
-    "DEVICE_FIRMWARE_CURRENT" -> Res.string.device_acceptance_fwc_current
-    "DEVICE_FIRMWARE_UNKNOWN" -> Res.string.device_acceptance_fwc_unknown
-    "DEVICE_FIRMWARE_FAILED" -> Res.string.device_acceptance_fwc_failed
     "CONTROLLER_SENT" -> Res.string.device_wiring_controller_sent
     else -> Res.string.device_wiring_failed
 }

@@ -42,7 +42,7 @@ internal data class DeviceFirmwareMetadata(
 internal class DeviceFirmwareCheck(
     private val active: () -> Boolean,
     private val read: suspend (String, Map<String, String>) -> AppReply,
-    private val notice: (String) -> Unit,
+    private val onResult: (String) -> Unit,
 ) {
     var busy by mutableStateOf(false)
         private set
@@ -90,9 +90,8 @@ internal class DeviceFirmwareCheck(
             val failureCode = (failure as? AppFailure)?.code ?: "DEVICE_REQUEST_FAILED"
             if (failureCode !in setOf("STALE", "STALE_RESULT")) code = failureCode
         } finally { busy = false }
-        // 短反馈不等待 Snackbar 消失；取消或身份过期的结果不得通知到后续页面。
         currentCoroutineContext().ensureActive()
-        if (active()) code?.let(notice)
+        if (active()) code?.let(onResult)
     }
 }
 
@@ -105,14 +104,14 @@ private fun firmwareMiB(bytes: Long): String {
 
 @Composable
 internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> Unit, modifier: Modifier = Modifier, state: AppState? = null) {
-    val feedback = rememberDevicePageFeedback()
     val handle = LocalAndroidDeviceCloud.current
     val model = androidDeviceMeterModel(state)
     val owned = androidDeviceOwnedMeter(state)
-    val firmwareCheck = remember(handle, feedback) {
+    var result by remember(handle, model) { mutableStateOf<String?>(null) }
+    val firmwareCheck = remember(handle, model) {
         DeviceFirmwareCheck({ handle?.active() == true }, { endpoint, params ->
             checkNotNull(handle).read(endpoint, params)
-        }, feedback.notice)
+        }, { result = it })
     }
     val files = LocalFirmwareFiles.current
     val center = LocalFirmwareCenter.current
@@ -125,7 +124,6 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
     val source = sources.firstOrNull { it.url == selected }
     val tab = source?.url ?: stockFeedUrl
     var refreshing by remember { mutableStateOf(false) }
-    var checking by remember { mutableStateOf<Job?>(null) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     var downloading by remember { mutableStateOf<AndroidDeviceFirmwarePackage?>(null) }
     var downloadTab by remember { mutableStateOf("") }
@@ -134,12 +132,16 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
     val progress by progressFlow.collectAsState()
 
     fun check() {
-        if (refreshing) return
+        if (refreshing || downloading != null) return
         refreshing = true
-        checking = scope.launch {
+        result = null
+        scope.launch {
             try {
                 coroutineScope {
-                    if (handle != null) launch { firmwareCheck.check() }
+                    if (handle != null) launch {
+                        firmwareCheck.check()
+                        if (handle.active()) firmwareCheck.metadata?.let { center?.lastOfficial = handle.identity to it }
+                    }
                     if (client != null && center != null) for (url in listOf(stockFeedUrl) + sources.map { it.url }) launch {
                         val feed = try { client.readFirmwareFeed(url, model) }
                         catch (_: TimeoutCancellationException) { null }
@@ -150,10 +152,6 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
                 }
             } finally { refreshing = false }
         }
-    }
-    LaunchedEffect(client, handle, model, sources.map { it.url }) {
-        checking?.cancelAndJoin()
-        check()
     }
 
     fun download(pkg: AndroidDeviceFirmwarePackage, label: String) {
@@ -206,17 +204,18 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
         }
     }
 
-    val metadata = firmwareCheck.metadata
+    val metadata = firmwareCheck.metadata ?: center?.lastOfficial?.takeIf { it.first == handle?.identity }?.second
     val installed = metadata?.info?.text("softwareVersion", "currentVersion").orEmpty()
     val stock = center?.feeds?.get(model to stockFeedUrl)
     val feed = center?.feeds?.get(model to tab)
     val official = mergeOfficialFirmware(metadata?.instrumentPackages.orEmpty() + metadata?.officialPackages.orEmpty(), stock?.packages.orEmpty(), model)
     val packages = if (source == null) official else feed?.packages.orEmpty()
-    val officialUnavailable = center?.feeds?.containsKey(model to stockFeedUrl) == true && stock == null &&
-        (metadata == null || (metadata.infoFailed && metadata.contentFailed))
+    val checked = center?.feeds?.containsKey(model to tab) == true || (source == null && metadata != null)
+    val unavailable = if (source != null) feed == null
+        else stock == null && (metadata == null || (metadata.infoFailed && metadata.contentFailed))
 
     CouiPage(title = stringResource(Res.string.device_parity_firmware_title), onBack = { downloadJob?.cancel(); onBack() }, modifier = modifier,
-        wide = isWideWindow(), snackbarHostState = feedback.snackbar, actions = {
+        wide = isWideWindow(), actions = {
             IconButton(onClick = { onOpen("ota_settings") }, enabled = downloading == null) {
                 Icon(CouiMaterialSymbols.Settings, stringResource(Res.string.ota_sources), Modifier.size(22.dp))
             }
@@ -239,7 +238,10 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
         if (packages.isEmpty() && !refreshing) item("firmware_empty") {
             val text = when {
                 model.isBlank() -> Res.string.device_acceptance_fwc_no_vehicle
-                source != null && feed == null || officialUnavailable -> Res.string.ota_feed_failed
+                !checked -> Res.string.device_parity_firmware_unchecked
+                unavailable -> Res.string.ota_feed_failed
+                source == null && result == "DEVICE_FIRMWARE_CURRENT" -> Res.string.device_acceptance_fwc_current
+                source == null && result == "DEVICE_FIRMWARE_AVAILABLE" -> Res.string.device_acceptance_fwc_no_official_packages
                 else -> Res.string.ota_empty
             }
             EmptyState(title = stringResource(text), modifier = Modifier.fillMaxWidth().padding(16.dp))

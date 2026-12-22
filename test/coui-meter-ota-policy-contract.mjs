@@ -13,6 +13,9 @@ assert.match(page, /MeterPhoneOta|MeterPack|flash|verify/);
 assert.match(page, /onOpen\(\"ota_push\"\)/);
 const center = page.slice(page.indexOf('internal fun AndroidDeviceFirmwarePage('), page.indexOf('internal fun AndroidDeviceFirmwareSourcesPage('));
 assert.equal(center.match(/FloatingEditToolbarItem\(/g)?.length, 2);
+assert.doesNotMatch(center, /LaunchedEffect\(|rememberDevicePageFeedback|\.notice\(|[sS]nackbar|\.showMessage\(/);
+assert.match(center, /!checked -> Res\.string\.device_parity_firmware_unchecked/);
+assert.match(center, /lastOfficial\?\.takeIf \{ it\.first == handle\?\.identity \}/);
 assert.match(center, /floatingToolbar = \{\s*FloatingEditToolbar\(visible = true, materialEffect = true\)/);
 assert.match(center, /FloatingEditToolbarItem\(onClick = ::check[\s\S]*if \(owned\) FloatingEditToolbarItem\(onClick = \{ onOpen\("ota_push"\)/);
 assert.match(center, /firmware_toolbar_inset/);
@@ -41,6 +44,7 @@ for (const lang of ['values','values-zh']) {
   const labels = readFileSync(res,'utf8');
   assert.match(labels, /name="ota_edit">[^<]+<\/string>/);
   assert.doesNotMatch(labels, /刷新订阅|Refresh subscription|name="ota_refresh"/);
+  assert.doesNotMatch(labels, /device_acceptance_fwc_unknown|接口未返回明确结果/);
   assert.doesNotMatch(labels, /SW\.1\.01\.15|SW15/i);
   assert.match(labels, /name="device_acceptance_cmota_phase_data">[^%<]+<\/string>/);
 }

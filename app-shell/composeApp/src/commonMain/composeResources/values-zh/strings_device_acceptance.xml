@@ -143,7 +143,6 @@
     <string name="device_acceptance_fwc_checking">正在检查…</string>
     <string name="device_acceptance_fwc_available">检测到官方更新，请核对下方固件。</string>
     <string name="device_acceptance_fwc_current">暂未检测到官方更新。</string>
-    <string name="device_acceptance_fwc_unknown">接口未返回明确结果，请稍后重试。</string>
     <string name="device_acceptance_fwc_failed">检查未成功，请稍后重试。</string>
     <string name="device_acceptance_fwc_advanced">OTA 推送设置</string>
     <string name="device_acceptance_fwc_cloud_info">云端固件信息</string>
