@@ -883,10 +883,11 @@ private class AndroidDeviceHostSession(
         return DeviceHostResult(acknowledged = true)
     }
 
-    private suspend fun pushBluetooth(source: File, id: String?) {
+    private suspend fun pushBluetooth(source: File, confirmation: Map<String, String>) {
         requireBluetoothOta()
         bluetooth(false)?.let { throw AppFailure(it) }
-        val device = pairedMeters[id] ?: throw AppFailure("STALE_RESULT")
+        if (confirmation["flash"] != "true") throw AppFailure("STALE_RESULT")
+        val device = pairedMeters[confirmation["id"]] ?: throw AppFailure("STALE_RESULT")
         val serial = generation.get()
         val task = currentCoroutineContext().job
         fun valid() {
@@ -919,6 +920,15 @@ private class AndroidDeviceHostSession(
                                 main.removeCallbacks(timeout)
                                 main.postDelayed(timeout, milliseconds.toLong())
                             }
+                            override fun beforeInstall() {
+                                requireBluetoothOta()
+                                if (confirmation["packageId"] != packageId || pairedMeters[confirmation["id"]] != device ||
+                                    !socket.isConnected || device.bondState != BluetoothDevice.BOND_BONDED) throw AppFailure("STALE_RESULT")
+                                valid()
+                                // A lost connection after this point cannot tell us whether the command arrived.
+                                meter("phase" to JsonPrimitive("spp_install"), "result" to JsonPrimitive("spp_unknown"))
+                                log("WSOTA1: INSTALL")
+                            }
                             override fun progress(percent: Int) {
                                 if (percent == last) return
                                 last = percent
@@ -940,12 +950,13 @@ private class AndroidDeviceHostSession(
             }
             valid()
             requireBluetoothOta()
-            log("WSOTA1: RECEIVED")
-            meter("result" to JsonPrimitive("spp_received"), "sppHash" to JsonPrimitive(hash), "progress" to JsonPrimitive(100))
+            log("WSOTA1: INSTALLING")
+            meter("result" to JsonPrimitive("spp_installing"), "sppHash" to JsonPrimitive(hash), "progress" to JsonPrimitive(100))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             log("WSOTA1: failed")
+            if (state.value.meter.text("result") == "spp_unknown") throw AppFailure("DEVICE_SPP_UNKNOWN")
             if (failure is AppFailure) throw failure
             throw AppFailure("DEVICE_SPP_FAILED")
         } finally {
@@ -956,7 +967,7 @@ private class AndroidDeviceHostSession(
     private suspend fun pushPackage(command: DeviceHostCommand) {
         val source = packageFile ?: throw AppFailure("DEVICE_INVALID_DATA")
         if (command.params["packageId"] != packageId || state.value.meter["packageReady"] != JsonPrimitive(true)) throw AppFailure("STALE_RESULT")
-        if (command.action == DeviceHostAction.MeterBluetoothPush) return pushBluetooth(source, command.params["id"])
+        if (command.action == DeviceHostAction.MeterBluetoothPush) return pushBluetooth(source, command.params)
         val flash = command.params["flash"] == "true"
         // 固定传完刷写：刷写标志必须为真，仅推包的旧命令视为过期。
         if (command.action == DeviceHostAction.MeterFlash && !flash) throw AppFailure("STALE_RESULT")

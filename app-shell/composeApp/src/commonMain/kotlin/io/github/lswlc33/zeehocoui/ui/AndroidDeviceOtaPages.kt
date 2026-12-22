@@ -484,7 +484,7 @@ internal fun AndroidDeviceOtaPushPage(
         if (action == DeviceHostAction.MeterBluetoothPush) {
             if (!canPush || !bluetooth || peer == null) return
             review = AndroidDeviceMeterReview(Res.string.ota_spp_send, DeviceHostCommand(action, mapOf(
-                "packageId" to meter.text("packageId"), "revision" to meter.text("revision"), "id" to selected,
+                "packageId" to meter.text("packageId"), "revision" to meter.text("revision"), "id" to selected, "flash" to "true",
             )), Res.string.ota_spp_confirm, peer.text("name"))
             return
         }
@@ -498,7 +498,8 @@ internal fun AndroidDeviceOtaPushPage(
         onBack = ::back, modifier = modifier, listState = listState, snackbarHostState = feedback.snackbar,
         overlays = {
             AndroidDeviceMeterReviewDialog(review, feedback) { review = null }
-            CouiOverlayDialog(show = leave, title = stringResource(Res.string.device_wiring_leave), summary = stringResource(Res.string.device_wiring_leave_body), onDismissRequest = { leave = false }) {
+            CouiOverlayDialog(show = leave, title = stringResource(Res.string.device_wiring_leave), summary = stringResource(
+                if (phase == "spp_install") Res.string.ota_spp_unknown else Res.string.device_wiring_leave_body), onDismissRequest = { leave = false }) {
                 DialogButtonBar(negative = DialogButtonBarAction(stringResource(Res.string.ota_stay), recommended = true) { leave = false },
                     positive = DialogButtonBarAction(stringResource(Res.string.ota_leave)) { leave = false; onBack() })
             }
@@ -509,6 +510,7 @@ internal fun AndroidDeviceOtaPushPage(
                     if (transferring) {
                         val percent = if (phase == "data") (meter["progress"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 100) else null
                         OtaProgress(stringResource(when (phase) {
+                            "spp_install" -> Res.string.ota_spp_install
                             "spp_verify" -> Res.string.device_acceptance_cmota_phase_verify
                             "port_wait" -> Res.string.device_acceptance_cmota_phase_port_wait
                             "data" -> if (percent == 100) Res.string.device_acceptance_cmota_phase_wait else Res.string.device_acceptance_cmota_phase_data
@@ -519,8 +521,9 @@ internal fun AndroidDeviceOtaPushPage(
                         Text(stringResource(Res.string.ota_keep_power), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
                     } else {
                         Text(when {
-                            meter.text("result") == "spp_received" && meter.text("error").isBlank() ->
-                                stringResource(Res.string.ota_spp_received, meter.text("sppHash"))
+                            meter.text("result") == "spp_unknown" -> stringResource(Res.string.ota_spp_unknown)
+                            meter.text("result") == "spp_installing" && meter.text("error").isBlank() ->
+                                stringResource(Res.string.ota_spp_installing, meter.text("sppHash"))
                             meter.text("result") == "flash_not_sent" -> stringResource(Res.string.device_wiring_flash_not_sent)
                             meter.text("result") == "flash_unconfirmed" -> stringResource(Res.string.device_wiring_flash_unconfirmed)
                             meter.text("result") == "outcome_unknown" -> stringResource(Res.string.device_wiring_transfer_unknown)

@@ -60,10 +60,17 @@ assert.match(page, /MeterBluetoothPush[\s\S]*?"id" to selected[\s\S]*?ota_spp_co
 assert.match(host, /wsKey !in modes.split/);
 assert.match(host, /bluetooth\(false\)[\s\S]*?adapter.bondedDevices/);
 assert.match(host, /device.bondState != BluetoothDevice.BOND_BONDED[\s\S]*?createRfcommSocketToServiceRecord\(MeterBluetoothOtaWire.SPP\)/);
-assert.match(host, /MeterBluetoothOtaWire.push[\s\S]*?valid\(\)[\s\S]*?requireBluetoothOta\(\)[\s\S]*?"spp_received"/);
+assert.match(host, /MeterBluetoothOtaWire.push[\s\S]*?valid\(\)[\s\S]*?requireBluetoothOta\(\)[\s\S]*?"spp_installing"/);
+assert.match(page, /MeterBluetoothPush[\s\S]*?"flash" to "true"[\s\S]*?ota_spp_confirm/);
+assert.match(host, /confirmation\["flash"\] != "true"[\s\S]*?beforeInstall\(\)[\s\S]*?requireBluetoothOta\(\)[\s\S]*?confirmation\["packageId"\] != packageId[\s\S]*?valid\(\)[\s\S]*?"spp_unknown"/);
+assert.match(host, /"spp_unknown"\) throw AppFailure\("DEVICE_SPP_UNKNOWN"\)/);
+assert.match(page, /"spp_unknown" -> stringResource\(Res.string.ota_spp_unknown\)/);
 assert.match(host, /MeterBluetoothPush\) return pushBluetooth[\s\S]*?val wifi = meterWifi/);
 for (const lang of ['values', 'values-zh']) {
   const labels = readFileSync(new URL('../app-shell/composeApp/src/commonMain/composeResources/'+lang+'/strings_device_wiring.xml', import.meta.url),'utf8');
+  assert.match(labels, /name="ota_spp_warn"[^>]*>[^<]*WS\.2\.89/);
+  assert.match(labels, /name="ota_spp_confirm">[^<]*(?:自动|automatically)/);
+  assert.doesNotMatch(labels, /name="ota_spp_\w+"[^>]*>[^<]*(?:SET|按 BACK|WS\.2\.88)/);
   for (const [, key] of (page + root + controls).matchAll(/Res\.string\.(ota_(?:spp_\w+|wifi|bluetooth))/g))
     assert.ok(labels.includes('name="' + key + '"'), key);
 }

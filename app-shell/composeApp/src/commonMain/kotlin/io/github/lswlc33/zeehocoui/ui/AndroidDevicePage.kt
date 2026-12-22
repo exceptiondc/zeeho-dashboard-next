@@ -77,6 +77,7 @@ internal fun deviceNotice(code: String) = when (code) {
     "DEVICE_WIFI_OPTIONAL_VERSION_FAILED" -> Res.string.device_wiring_wifi_optional_failed
     "DEVICE_SPP_UNAVAILABLE" -> Res.string.ota_spp_unavailable
     "DEVICE_SPP_PACKAGE" -> Res.string.ota_spp_package
+    "DEVICE_SPP_UNKNOWN" -> Res.string.ota_spp_unknown
     "DEVICE_SPP_FAILED" -> Res.string.ota_spp_failed
     "DEVICE_PACKAGE_INVALID" -> Res.string.device_wiring_package_failed
     "DEVICE_FILE_TOO_LARGE" -> Res.string.device_wiring_file_large

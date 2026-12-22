@@ -13,7 +13,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.UUID;
 
-/** WSOTA1 over a secure, paired RFCOMM stream. Only the instrument can authorize installation. */
+/** WSOTA1 over a secure, paired RFCOMM stream. The reviewed transfer authorizes one digest-bound INSTALL. */
 final class MeterBluetoothOtaWire {
     static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb");
     private static final int BLOCK = 262144;
@@ -22,6 +22,7 @@ final class MeterBluetoothOtaWire {
         void checkCurrent();
         void deadline(int milliseconds);
         void progress(int percent);
+        void beforeInstall();
     }
 
     // Wi-Fi accepts several layouts. WSOTA1 additionally requires the fixed AE5i SW15 slot.
@@ -66,7 +67,7 @@ final class MeterBluetoothOtaWire {
         String[] ready = line(in).split(" ", -1);
         long size = MeterPackVerify.AE5I_PACK_SIZE;
         if (ready.length != 5 || !ready[0].equals("WSOTA1") || !ready[1].equals("READY")
-                || !ready[2].equals("AE5I") || !MeterDisplayWire.atLeast(ready[3], 2, 88)
+                || !ready[2].equals("AE5I") || !MeterDisplayWire.atLeast(ready[3], 2, 89)
                 || !ready[4].equals(Long.toString(size))) throw new IOException("WSOTA1 not ready");
 
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -94,6 +95,12 @@ final class MeterBluetoothOtaWire {
         StringBuilder hash = new StringBuilder();
         for (byte b : digest.digest()) hash.append(String.format(Locale.ROOT, "%02x", b & 255));
         if (!line(in).equals("WSOTA1 RECEIVED " + hash)) throw new IOException("WSOTA1 unverified receipt");
+        callback.deadline(60000);
+        callback.checkCurrent();
+        callback.beforeInstall();
+        out.write(("WSOTA1 INSTALL " + hash + "\n").getBytes(StandardCharsets.US_ASCII));
+        out.flush();
+        if (!line(in).equals("WSOTA1 INSTALLING " + hash)) throw new IOException("WSOTA1 missing install acknowledgement");
         callback.checkCurrent();
         return hash.toString();
     }

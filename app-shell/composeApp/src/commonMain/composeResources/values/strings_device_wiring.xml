@@ -118,9 +118,11 @@
     <string name="ota_spp_empty">No paired Classic Bluetooth devices found. Pair the instrument in system settings, then tap here to refresh.</string>
     <string name="ota_spp_unavailable">This device does not support Bluetooth serial transfer (SPP). Use Wi-Fi.</string>
     <string name="ota_spp_package">Bluetooth requires a complete AE5i SW15 GEMINI firmware file. Check the selected package.</string>
-    <string name="ota_spp_failed">Could not verify receipt. Check the instrument before trying again. If the hash is missing or different, press BACK on the instrument.</string>
-    <string name="ota_spp_warn" formatted="false">Requires an AE5i instrument running WS.2.88 or later. No need to open OTA Update. Park in P with at least 20% charge. Keep this page open and the instrument powered on. Check the SHA-256 against a trusted source before pressing SET on the instrument. Installation cannot be undone.</string>
-    <string name="ota_spp_send">Send via Bluetooth</string>
-    <string name="ota_spp_confirm">Send the selected package to %1$s? Confirm that this is your instrument. You must press SET on the instrument to install.</string>
-    <string name="ota_spp_received">Instrument received the file. Check the SHA-256 against the instrument and a trusted source. Press SET within 120 seconds to install or BACK to cancel. Verify the version after restart.\nSHA-256\n%1$s</string>
+    <string name="ota_spp_failed">Transfer or receipt verification failed. No installation request was sent. Check the connection, instrument status and firmware.</string>
+    <string name="ota_spp_warn" formatted="false">Requires an AE5i instrument running WS.2.89 or later. No need to open OTA Update. Park in P with at least 20% charge. Verify the firmware source and target. Installation starts automatically after transfer and verification. Keep this page open and the instrument powered on.</string>
+    <string name="ota_spp_send">Flash via Bluetooth</string>
+    <string name="ota_spp_confirm">Send the selected firmware to %1$s and automatically start installation after verification? No further confirmation on the instrument is required. Installation cannot be undone. Keep the instrument powered on.</string>
+    <string name="ota_spp_install">Waiting for the instrument to accept the installation request</string>
+    <string name="ota_spp_installing">The instrument accepted the installation request. Keep it powered on and check the version after restart.\nSHA-256\n%1$s</string>
+    <string name="ota_spp_unknown">Installation may have started. The outcome is unknown. Keep the instrument powered on and check its status and version after restart. Do not send again until verified.</string>
 </resources>
