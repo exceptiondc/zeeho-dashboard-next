@@ -149,6 +149,7 @@ public final class MonitorService extends Service {
             // 仅履行系统时限、马上撤下的占位通知不算历史事件；失败仍须可诊断。
             if (!temporary) foregroundResult(notification, true, "");
             event("promoted", "ok", "foreground_started");
+            ExternalDeviceKeepAliveService.sync(this);
             return true;
         } catch (Exception e) {
             // 后台启动限制、类型/权限与配额异常都可能在提升时才抛，不能让主线程崩溃。
@@ -173,6 +174,7 @@ public final class MonitorService extends Service {
             event("failed", "err", "foreground_remove_failed");
             Log.w(TAG, "stop monitor foreground failed", e);
         }
+        ExternalDeviceKeepAliveService.sync(this);
         try {
             Notify.cancelService(this);
         } catch (Exception e) {

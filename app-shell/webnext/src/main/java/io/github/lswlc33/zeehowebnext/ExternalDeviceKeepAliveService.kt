@@ -39,6 +39,12 @@ class ExternalDeviceKeepAliveService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // 后台同步已经挂着常驻通知时，保护板保活并进那一条，不再单独占一条通知。
+        if (MonitorService.isForeground()) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 
@@ -57,7 +63,25 @@ class ExternalDeviceKeepAliveService : Service() {
         private const val NOTIFY_ID = 0x0EBD
         private const val ACTION_STOP = "io.github.lswlc33.zeehowebnext.EXTERNAL_BMS_STOP"
 
+        @Volatile private var wanted = false
+
+        @JvmStatic
+        fun setWanted(context: Context, value: Boolean) {
+            wanted = value
+            sync(context)
+        }
+
+        /** 后台同步已前台保活时不再另起一条通知；同步停下后再单独保活保护板。 */
+        @JvmStatic
+        fun sync(context: Context) {
+            if (wanted && !MonitorService.isForeground()) start(context) else stop(context)
+        }
+
         fun start(context: Context) {
+            if (MonitorService.isForeground()) {
+                stop(context)
+                return
+            }
             val intent = Intent(context, ExternalDeviceKeepAliveService::class.java)
             runCatching {
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)

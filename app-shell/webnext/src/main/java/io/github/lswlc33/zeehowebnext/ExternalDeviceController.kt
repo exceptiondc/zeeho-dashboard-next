@@ -252,7 +252,7 @@ class ExternalDeviceController internal constructor(
     }
     fun close() {
         if (closed) return
-        closed = true; keepAlive = false; ExternalDeviceKeepAliveService.stop(app); stopScanner(); closeGatt(); scope.cancel()
+        closed = true; keepAlive = false; ExternalDeviceKeepAliveService.setWanted(app, false); stopScanner(); closeGatt(); scope.cancel()
         records.clear(); secret = null
         mutableState.value = ExternalDevicesState(vehicleAvailable = false)
         runCatching { app.unregisterReceiver(receiver) }
@@ -590,7 +590,7 @@ class ExternalDeviceController internal constructor(
     private fun syncKeepAlive() {
         val wanted = shouldKeepAlive()
         keepAlive = wanted
-        if (wanted) ExternalDeviceKeepAliveService.start(app) else ExternalDeviceKeepAliveService.stop(app)
+        ExternalDeviceKeepAliveService.setWanted(app, wanted)
         if (wanted && canReconnect() && canScan() && gatt == null) {
             state.value.remembered?.let { beginConnection(it, retrying = true) }
         }
