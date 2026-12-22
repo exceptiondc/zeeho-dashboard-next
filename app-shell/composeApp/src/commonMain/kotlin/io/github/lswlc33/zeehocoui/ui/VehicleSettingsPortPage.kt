@@ -12,6 +12,7 @@ import io.github.lswlc33.zeehocoui.platform.*
 import io.github.lswlc33.zeehocoui.ui.rememberCouiPullRefresh
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.ui.CouiPage
+import io.github.lswlc33.zeehocoui.ui.MediaHomeSurfaceCard
 import io.github.lswlc33.zeehocoui.ui.CouiOverlayDialog
 import io.github.lswlc33.zeehocoui.ui.home.HomeDashboardPreviewNotice
 import io.github.lswlc33.zeehocoui.resources.*
@@ -330,7 +331,7 @@ fun VehicleSettingsPage(
                 CouiPage(title = string(VehicleSettingsText.cv_title), modifier = modifier, onBack = onBack,
                     bottomBar = bottomBar, overlays = sharedOverlays,
                     actions = {
-                        if (firstRun) IconButton(onClick = { onOpen("accounts") }) {
+                        if (firstRun) IconButton(onClick = { onOpen("accounts") }, material = true) {
                             Icon(COUIIcons.Settings, stringResource(Res.string.secondary_home_topbar_settings))
                         }
                     }) {
@@ -414,7 +415,7 @@ fun VehicleSettingsPage(
             CouiPage(title = string(VehicleSettingsText.cv_title), modifier = modifier, onBack = onBack, bottomBar = bottomBar,
                 snackbarHostState = snackbar, refreshing = pullRefreshing, onRefresh = pullRefresh,
                 actions = {
-                    IconButton(onClick = { showUnavailable = !showUnavailable }, enabled = hasVehicle) {
+                    IconButton(onClick = { showUnavailable = !showUnavailable }, enabled = hasVehicle, material = true) {
                         Icon(if (showUnavailable) COUIIcons.Hide else COUIIcons.Show,
                             string(if (showUnavailable) VehicleSettingsText.csd_hide_unavailable else VehicleSettingsText.csd_show_unavailable))
                     }
@@ -493,11 +494,11 @@ private fun VehicleSettingsLoadingSkeleton() {
         label = "vs_skeleton_alpha",
     )
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         repeat(6) {
-            Card(Modifier.fillMaxWidth(), cornerRadius = 18.dp, insideMargin = PaddingValues(0.dp)) {
+            MediaHomeSurfaceCard(Modifier.fillMaxWidth(), cornerRadius = 18.dp, insideMargin = PaddingValues(0.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,

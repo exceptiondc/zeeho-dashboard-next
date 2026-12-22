@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.ui.CouiPage
+import io.github.lswlc33.zeehocoui.ui.MediaHomeSurfaceCard
 import io.github.lswlc33.zeehocoui.ui.CouiInfoTooltip
 import io.github.lswlc33.zeehocoui.ui.CouiOverlayDialog
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
@@ -82,7 +83,7 @@ fun VehicleSettingsPage(
                     if (!names.add(group.name)) names.remove(group.name)
                     expandedCsv = names.joinToString(",")
                 }
-                Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 13.dp),
+                MediaHomeSurfaceCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
                     cornerRadius = 18.dp, insideMargin = PaddingValues(0.dp)) {
                     Column {
                         val title = text(group.title, emptyList())
@@ -101,7 +102,7 @@ fun VehicleSettingsPage(
             }
         }
         model.independent.forEach { row -> item(row.definition.id) {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp)) {
+            MediaHomeSurfaceCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
                 CardListGroup { item { rowContent(row) } }
             }
         } }

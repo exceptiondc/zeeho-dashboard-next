@@ -154,7 +154,7 @@ internal fun DashboardPage(
                         val onProfileIconClick = rememberProfileTopBarIconClick()
                         val profileTrailing: @Composable RowScope.() -> Unit = {
                             if (page == 2) {
-                                IconButton(onClick = onProfileIconClick) {
+                                IconButton(onClick = onProfileIconClick, material = true) {
                                     Icon(ProfileTopBarIcon, contentDescription = null)
                                 }
                             }
@@ -165,7 +165,7 @@ internal fun DashboardPage(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    IconButton(onClick = { bar.settings = true }) {
+                                    IconButton(onClick = { bar.settings = true }, material = true) {
                                         Icon(COUIIcons.Settings, stringResource(Res.string.secondary_home_topbar_settings))
                                     }
                                     profileTrailing()

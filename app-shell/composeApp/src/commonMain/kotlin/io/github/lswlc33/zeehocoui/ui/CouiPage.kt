@@ -341,13 +341,13 @@ fun CouiPageTopBar(
     val artworkBackgroundActive = LocalMediaRootWallpaper.current
     // Artwork pages keep the top bar transparent even before a blur backdrop is ready.
     val barColor = if (backdrop != null || artworkBackgroundActive) Color.Transparent else colors.backgroundWithCard
-    val glow: (@Composable BoxScope.() -> Unit)? = if (backdrop != null && !artworkBackgroundActive) {
+    val glow: (@Composable BoxScope.() -> Unit)? = if (backdrop != null) {
         {
             TopAppBarGlow(
                 backdrop = backdrop,
                 scrollOffsetPx = scrollBehavior.glowScrollOffsetPx(),
                 isDark = colors.isDark,
-                baseColor = if (artworkBackgroundActive) Color.Transparent else colors.backgroundWithCard,
+                baseColor = colors.backgroundWithCard,
                 enabled = true,
             )
         }
@@ -356,7 +356,7 @@ fun CouiPageTopBar(
     }
     val navigationIcon: @Composable () -> Unit = {
         if (onBack != null) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, material = true) {
                 Icon(
                     imageVector = COUIIcons.Back,
                     contentDescription = null,
