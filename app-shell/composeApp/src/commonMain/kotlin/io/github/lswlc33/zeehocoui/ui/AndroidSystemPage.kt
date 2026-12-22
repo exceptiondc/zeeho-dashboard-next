@@ -94,6 +94,7 @@ internal class AndroidSystemSession(
         }
         readGeneration++
         scope.launch {
+            var message: StringResource? = null
             try {
                 currentCoroutineContext().ensureActive()
                 val result = port.perform(action, identity, args)
@@ -104,14 +105,15 @@ internal class AndroidSystemSession(
                     if (!action.startsWith("settings.")) {
                         if (operationKey == null) load() else load(readArgs, operationKey)
                         val partial = (result["failed"] as? JsonArray)?.isNotEmpty() == true
-                        snackbar.showSnackbar(getString(if (partial) Res.string.sys_partial_clear else Res.string.sys_done))
+                        message = if (partial) Res.string.sys_partial_clear else Res.string.sys_done
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { if (current()) snackbar.showSnackbar(getString(Res.string.sys_failed)) }
+            catch (_: Exception) { if (current()) message = Res.string.sys_failed }
             finally {
                 if (operationKey == null) commandBusy = false else operationBusy.remove(operationKey)
             }
+            message?.let { if (current()) snackbar.showSnackbar(getString(it)) }
         }
     }
     fun run(action: String, args: JsonObject, after: (JsonObject) -> Unit) {
@@ -135,7 +137,7 @@ internal fun rememberAndroidSystemSession(section: String, state: AppState, snac
     LaunchedEffect(session, section) {
         if (section == "capture" || section == "background") while (true) {
             delay(if (section == "capture") 1_000 else 3_000)
-            if (!session.busy) runCatching { session.load() }.onFailure { if (it is CancellationException) throw it }
+            if (!session.busy) runCatching { session.load(operationKey = "poll") }.onFailure { if (it is CancellationException) throw it }
         }
     }
     return session

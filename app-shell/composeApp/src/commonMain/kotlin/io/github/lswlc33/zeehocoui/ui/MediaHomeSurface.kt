@@ -12,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -21,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -53,12 +56,13 @@ fun MediaHomeWallpaperHost(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val active = appearance.enabled && image != null
+    val parentArtworkActive = LocalMediaArtworkSurface.current
+    val active = appearance.enabled && image != null && !parentArtworkActive
     val backdrop = if (active) rememberPageBackdrop() else null
     CompositionLocalProvider(
-        LocalMediaRootWallpaper provides active,
-        LocalMediaHomeSurface provides if (active) appearance else MediaHomeAppearance(),
-        LocalMediaWallpaperBackdrop provides backdrop,
+        LocalMediaRootWallpaper provides (active || parentArtworkActive),
+        LocalMediaHomeSurface provides if (active) appearance else LocalMediaHomeSurface.current,
+        LocalMediaWallpaperBackdrop provides if (parentArtworkActive) LocalMediaWallpaperBackdrop.current else backdrop,
     ) {
         Box(modifier.fillMaxSize()) {
             if (active) Box(Modifier.matchParentSize()
@@ -75,6 +79,7 @@ fun MediaHomeWallpaperHost(
 internal fun CurrentMediaArtworkBackgroundHost(
     enabled: Boolean,
     artwork: ImageBitmap?,
+    playing: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -96,6 +101,17 @@ internal fun CurrentMediaArtworkBackgroundHost(
         displayedArtwork = null
     }
     val active = displayedArtwork != null
+    var rotation by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(active, playing) {
+        if (!active || !playing) return@LaunchedEffect
+        var previous = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (previous != 0L) rotation = (rotation + (now - previous) / 1_000_000_000f * 3f) % 360f
+                previous = now
+            }
+        }
+    }
     val rootWallpaper = if (active) true else parentRootWallpaper
     val surface = if (active) MediaHomeAppearance(enabled = true, alpha = MEDIA_ARTWORK_SURFACE_ALPHA) else parentSurface
     val backdrop = if (active) null else parentBackdrop
@@ -112,7 +128,11 @@ internal fun CurrentMediaArtworkBackgroundHost(
                         Image(
                             bitmap = image,
                             contentDescription = null,
-                            modifier = Modifier.matchParentSize().blur(42.dp),
+                            modifier = Modifier.matchParentSize().graphicsLayer {
+                                rotationZ = rotation
+                                scaleX = 1.15f
+                                scaleY = 1.15f
+                            }.blur(42.dp),
                             contentScale = ContentScale.Crop,
                         )
                     }

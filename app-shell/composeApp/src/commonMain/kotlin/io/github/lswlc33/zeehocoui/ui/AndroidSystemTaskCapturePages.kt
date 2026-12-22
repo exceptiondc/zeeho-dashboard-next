@@ -287,7 +287,11 @@ internal fun AndroidSystemCapturePage(state: AppState, onBack: () -> Unit, modif
     var pasted by remember { mutableStateOf("") }
     var diagnostics by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
-    val ready = !session.busy && !importing
+    val openBusy = session.isBusy("capture.open")
+    val vpnBusy = session.isBusy("capture.vpn")
+    val importBusy = session.isBusy("capture.import")
+    val auxiliaryBusy = session.isBusy("capture.clear") || session.isBusy("capture.copy") || session.isBusy("settings.vpn")
+    val ready = !session.busy && !importing && !openBusy && !vpnBusy && !importBusy && !auxiliaryBusy
     val captured = session.data.systemText("token").isNotBlank()
     CouiPage(title = stringResource(Res.string.asp_ccap_title), modifier = modifier, onBack = onBack, snackbarHostState = feedback.snackbar,
         overlays = {
@@ -295,11 +299,11 @@ internal fun AndroidSystemCapturePage(state: AppState, onBack: () -> Unit, modif
                 summary = session.data.systemText("diagnostics").ifBlank { stringResource(Res.string.asp_ccap_diag_empty) },
                 onDismissRequest = { diagnostics = false }, customContent = {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.End) {
-                        Button(onClick = { session.run("capture.clear") }, enabled = ready) { Text(stringResource(Res.string.asp_ccap_diag_clear)) }
+                        Button(onClick = { session.run("capture.clear", operationKey = "capture.clear") }, enabled = ready) { Text(stringResource(Res.string.asp_ccap_diag_clear)) }
                     }
                 }) {
                 DialogButtonBar(negative = DialogButtonBarAction(stringResource(Res.string.asp_cs_cancel)) { diagnostics = false },
-                    positive = DialogButtonBarAction(stringResource(Res.string.asp_ccap_diag_copy)) { session.run("capture.copy") })
+                    positive = DialogButtonBarAction(stringResource(Res.string.asp_ccap_diag_copy)) { session.run("capture.copy", operationKey = "capture.copy") })
             }
         }) {
         item("intro") { Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
@@ -307,12 +311,12 @@ internal fun AndroidSystemCapturePage(state: AppState, onBack: () -> Unit, modif
         } }
         if (native) {
             item("step1") { AndroidCaptureStep(1, stringResource(Res.string.asp_ccap_step1_title)) {
-                LoadingButton(text = stringResource(Res.string.asp_ccap_open_app), isLoading = false, enabled = ready, onClick = { session.run("capture.open") }, modifier = Modifier.fillMaxWidth())
+                LoadingButton(text = stringResource(Res.string.asp_ccap_open_app), isLoading = false, enabled = ready, onClick = { session.run("capture.open", operationKey = "capture.open") }, modifier = Modifier.fillMaxWidth())
             } }
             item("step2") { AndroidCaptureStep(2, stringResource(Res.string.asp_ccap_step2_title), stringResource(Res.string.asp_ccap_step2_hint),
                 if (session.data.systemFlag("running")) stringResource(Res.string.sys_active) else session.data.systemText("state").ifBlank { stringResource(Res.string.sys_ready) }) {
-                LoadingButton(text = stringResource(if (session.data.systemFlag("running")) Res.string.sys_capture_stop else Res.string.asp_ccap_btn_start_vpn), isLoading = session.busy,
-                    enabled = ready, colors = ButtonDefaults.textButtonColorsPrimary(), onClick = { session.run(if (session.data.systemFlag("running")) "capture.stop" else "capture.start") }, modifier = Modifier.fillMaxWidth())
+                LoadingButton(text = stringResource(if (session.data.systemFlag("running")) Res.string.sys_capture_stop else Res.string.asp_ccap_btn_start_vpn), isLoading = vpnBusy,
+                    enabled = ready, colors = ButtonDefaults.textButtonColorsPrimary(), onClick = { session.run(if (session.data.systemFlag("running")) "capture.stop" else "capture.start", operationKey = "capture.vpn") }, modifier = Modifier.fillMaxWidth())
                 if (session.data.systemText("error").isNotBlank()) Text(session.data.systemText("error"), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
             } }
         }
@@ -323,9 +327,9 @@ internal fun AndroidSystemCapturePage(state: AppState, onBack: () -> Unit, modif
                 style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary, modifier = Modifier.padding(top = 8.dp))
         } }
         item("step4") { AndroidCaptureStep(4, stringResource(Res.string.asp_ccap_step4_title), stringResource(Res.string.asp_ccap_step4_hint)) {
-            LoadingButton(text = stringResource(Res.string.asp_ccap_confirm), isLoading = importing || session.busy, enabled = ready && (pasted.isNotBlank() || captured),
+            LoadingButton(text = stringResource(Res.string.asp_ccap_confirm), isLoading = importing || importBusy, enabled = ready && (pasted.isNotBlank() || captured),
                 colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
-                    if (native) session.run("capture.import", systemArgs("text" to JsonPrimitive(pasted)))
+                    if (native) session.run("capture.import", systemArgs("text" to JsonPrimitive(pasted)), operationKey = "capture.import")
                     else scope.launch {
                         importing = true
                         try { session.protect { session.port.repository?.addToken(pasted) ?: error("SYSTEM_REPOSITORY_UNAVAILABLE"); pasted = ""; feedback.snackbar.showSnackbar(getString(Res.string.sys_done)) } }
@@ -336,7 +340,7 @@ internal fun AndroidSystemCapturePage(state: AppState, onBack: () -> Unit, modif
         if (native) {
             item("how") { AndroidSystemCard {
                 item { BasicComponent(title = stringResource(Res.string.asp_ccap_how_title), summary = stringResource(Res.string.asp_ccap_how_body)) }
-                item { BasicComponent(title = stringResource(Res.string.asp_ccap_vpn_settings), summary = stringResource(Res.string.asp_ccap_vpn_settings_hint), onClick = { session.run("settings.vpn") }) }
+                item { BasicComponent(title = stringResource(Res.string.asp_ccap_vpn_settings), summary = stringResource(Res.string.asp_ccap_vpn_settings_hint), onClick = { session.run("settings.vpn", operationKey = "settings.vpn") }) }
             } }
             item("diag") { AndroidSystemCard { item { BasicComponent(title = stringResource(Res.string.asp_ccap_diag_view), summary = stringResource(Res.string.asp_ccap_diag_hint), onClick = { diagnostics = true }) } } }
         }
