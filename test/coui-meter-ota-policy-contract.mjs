@@ -11,6 +11,15 @@ assert.match(page, /firmwareVersionStatus\(pkg\.version, installed\)/);
 assert.match(page, /wifiVersion\.isNotBlank\(\) -> Res\.string\.device_wiring_wifi_verified/);
 assert.match(page, /MeterPhoneOta|MeterPack|flash|verify/);
 assert.match(page, /onOpen\(\"ota_push\"\)/);
+const center = page.slice(page.indexOf('internal fun AndroidDeviceFirmwarePage('), page.indexOf('internal fun AndroidDeviceFirmwareSourcesPage('));
+assert.equal(center.match(/FloatingEditToolbarItem\(/g)?.length, 2);
+assert.match(center, /floatingToolbar = \{\s*FloatingEditToolbar\(visible = true, materialEffect = true\)/);
+assert.match(center, /FloatingEditToolbarItem\(onClick = ::check[\s\S]*if \(owned\) FloatingEditToolbarItem\(onClick = \{ onOpen\("ota_push"\)/);
+assert.match(center, /firmware_toolbar_inset/);
+assert.doesNotMatch(page, /ota_refresh|item\("firmware_check"\)/);
+assert.match(page, /ota_edit\), enabled = canEdit, onClick = \{ edit\(source\) \}/);
+assert.match(page, /draftUrl = source\?\.url[\s\S]*draftName = source\?\.name[\s\S]*saveSource\(editingUrl, draftUrl, draftName\)/);
+assert.match(page, /if \(saved.enabled && .*saved.url != editingUrl.*\) refresh\(saved.url\)/);
 const android = new URL('../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/', import.meta.url);
 const host = readFileSync(new URL('AndroidDeviceHostPort.kt', android),'utf8');
 const wire = readFileSync(new URL('MeterOtaWire.java', android),'utf8');
@@ -30,6 +39,8 @@ assert.doesNotMatch(page, /if \(!ae3\)|if \(model == "AE5I"\) Button/);
 for (const lang of ['values','values-zh']) {
   const res = new URL('../app-shell/composeApp/src/commonMain/composeResources/'+lang+'/strings_device_acceptance.xml', import.meta.url);
   const labels = readFileSync(res,'utf8');
+  assert.match(labels, /name="ota_edit">[^<]+<\/string>/);
+  assert.doesNotMatch(labels, /刷新订阅|Refresh subscription|name="ota_refresh"/);
   assert.doesNotMatch(labels, /SW\.1\.01\.15|SW15/i);
   assert.match(labels, /name="device_acceptance_cmota_phase_data">[^%<]+<\/string>/);
 }

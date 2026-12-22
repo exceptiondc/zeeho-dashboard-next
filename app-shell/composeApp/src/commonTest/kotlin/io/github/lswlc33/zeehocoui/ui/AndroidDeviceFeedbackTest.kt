@@ -104,15 +104,47 @@ class AndroidDeviceFeedbackTest {
         assertTrue(storedFirmwareSources("[]").isEmpty())
     }
 
+    private class SourceFiles : PlatformFileExchange {
+        override var firmwareSources = ""
+        override suspend fun importJson(): String? = null
+        override suspend fun exportJson(suggestedName: String, json: String) = false
+    }
+
+    @Test fun editSubscriptionPreservesOrderAndStateAtCapacityAndDropsOldFeeds() {
+        val files = SourceFiles()
+        val center = FirmwareCenter(files) { "ota_settings" }
+        val original = List(8) { FirmwareSource("https://example.org/$it", "Feed $it", enabled = it != 2) }
+        center.saveSources(original)
+        val old = original[2]
+        val next = "https://example.org/new"
+        val feed = FirmwareFeed(old.name, emptyList())
+        for (model in listOf("AE3", "AE5I")) center.recordFeed(model, old.url, feed)
+        center.recordFeed("AE3", stockFeedUrl, feed)
+        assertNull(center.saveSource(null, next, "Ninth"))
+        for (url in listOf(stockFeedUrl, original.first().url, "http://example.org/no", "bad")) {
+            assertNull(center.saveSource(old.url, url, "Invalid"))
+        }
+        assertEquals(original, storedFirmwareSources(files.firmwareSources))
+        assertEquals(old, center.saveSource(old.url, old.url, old.name))
+        assertEquals(feed, center.feeds["AE3" to old.url])
+        val updated = FirmwareSource(next, "Custom", enabled = false, useFeedName = false)
+        assertEquals(updated, center.saveSource(old.url, " $next ", " Custom "))
+        center.recordFeed("AE3", old.url, feed)
+        assertEquals(setOf("AE3" to stockFeedUrl), center.feeds.keys.toSet())
+        assertEquals(original.map { if (it == old) updated else it }, FirmwareCenter(files) { "ota" }.sources)
+        assertNull(center.saveSource(old.url, old.url, "Gone"))
+        assertTrue(checkNotNull(center.saveSource(next, next, "")).useFeedName)
+        center.recordFeed("AE5I", next, feed)
+        assertEquals(old.name, storedFirmwareSources(files.firmwareSources)[2].name)
+    }
+
     @Test fun customTabNameSurvivesPersistenceAndFeedRefresh() {
         val url = "https://example.org/ws.json"
-        val files = object : io.github.lswlc33.zeehocoui.platform.PlatformFileExchange {
-            override var firmwareSources = ""
-            override suspend fun importJson(): String? = null
-            override suspend fun exportJson(suggestedName: String, json: String) = false
-        }
+        val files = SourceFiles()
         val center = FirmwareCenter(files) { "ota_settings" }
-        center.saveSources(listOf(FirmwareSource(url, "My WS", useFeedName = false)))
+        center.saveSources(emptyList())
+        assertEquals("example.org", center.saveSource(null, url, "")?.name)
+        assertEquals("My WS", center.saveSource(url, url, "My WS")?.name)
         center.recordFeed("AE5I", url, null)
         assertEquals("My WS", storedFirmwareSources(files.firmwareSources).single().name)
         val restored = FirmwareCenter(files) { "ota" }

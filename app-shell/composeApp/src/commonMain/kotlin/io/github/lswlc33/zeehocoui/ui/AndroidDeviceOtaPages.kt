@@ -216,23 +216,19 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
         (metadata == null || (metadata.infoFailed && metadata.contentFailed))
 
     CouiPage(title = stringResource(Res.string.device_parity_firmware_title), onBack = { downloadJob?.cancel(); onBack() }, modifier = modifier,
-        snackbarHostState = feedback.snackbar, actions = {
+        wide = isWideWindow(), snackbarHostState = feedback.snackbar, actions = {
             IconButton(onClick = { onOpen("ota_settings") }, enabled = downloading == null) {
                 Icon(CouiMaterialSymbols.Settings, stringResource(Res.string.ota_sources), Modifier.size(22.dp))
             }
-        }) {
-        item("firmware_check") {
-            RowsCard {
-                item { BasicComponent(
-                    title = stringResource(if (refreshing) Res.string.device_acceptance_fwc_checking else Res.string.device_parity_fwc_check),
-                    startAction = { Icon(COUIIcons.Refresh, null, Modifier.size(24.dp), tint = COUITheme.colorScheme.primary) },
-                    enabled = !refreshing && downloading == null, onClick = ::check,
-                ) }
-                if (owned) item { ArrowPreference(title = stringResource(Res.string.ota_local),
-                    startAction = { Icon(COUIIcons.Layers, null, Modifier.size(24.dp), tint = COUITheme.colorScheme.primary) },
-                    enabled = downloading == null, onClick = { onOpen("ota_push") }) }
+        }, floatingToolbar = {
+            FloatingEditToolbar(visible = true, materialEffect = true) {
+                FloatingEditToolbarItem(onClick = ::check, icon = COUIIcons.Refresh,
+                    label = stringResource(if (refreshing) Res.string.device_acceptance_fwc_checking else Res.string.device_parity_fwc_check),
+                    enabled = !refreshing && downloading == null)
+                if (owned) FloatingEditToolbarItem(onClick = { onOpen("ota_push") }, icon = COUIIcons.Layers,
+                    label = stringResource(Res.string.ota_local), enabled = downloading == null)
             }
-        }
+        }) {
         item("firmware_sources") {
             TabRowWithContour(tabs = listOf(stringResource(Res.string.ota_official)) + sources.map { it.name },
                 selectedTabIndex = sources.indexOfFirst { it.url == tab } + 1,
@@ -302,6 +298,7 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
                 }
             }
         }
+        item("firmware_toolbar_inset") { Spacer(Modifier.height(84.dp)) }
     }
 }
 
@@ -314,17 +311,20 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
     DisposableEffect(client) { onDispose { client?.close() } }
     val model = androidDeviceMeterModel(state)
     val scope = rememberCoroutineScope()
-    var showAdd by remember { mutableStateOf(false) }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingUrl by remember { mutableStateOf<String?>(null) }
     var draftUrl by remember { mutableStateOf("") }
     var draftName by remember { mutableStateOf("") }
     var refreshingUrl by remember { mutableStateOf<String?>(null) }
-    var addFailed by remember { mutableStateOf(false) }
+    var invalidSource by remember { mutableStateOf(false) }
     val sources = center?.sources.orEmpty()
-    fun closeAdd() {
-        showAdd = false
-        draftUrl = ""
-        draftName = ""
-        addFailed = false
+    val canEdit = filesAvailable && center != null && refreshingUrl == null
+    fun edit(source: FirmwareSource?) {
+        editingUrl = source?.url
+        draftUrl = source?.url.orEmpty()
+        draftName = source?.name.orEmpty()
+        invalidSource = false
+        showEditor = true
     }
     fun refresh(url: String) {
         if (refreshingUrl != null || client == null || center == null) return
@@ -340,38 +340,36 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
         }
     }
     fun saveSource() {
-        val catalog = center ?: return
-        val url = draftUrl.trim()
-        val host = firmwareHost(url)
-        if (host == null || url == stockFeedUrl || catalog.sources.any { it.url == url }) {
-            addFailed = true
+        val saved = center?.saveSource(editingUrl, draftUrl, draftName)
+        if (saved == null) {
+            invalidSource = true
             return
         }
-        val name = draftName.trim()
-        catalog.saveSources(catalog.sources + FirmwareSource(url, name.ifBlank { host }, useFeedName = name.isBlank()))
-        closeAdd()
-        refresh(url)
+        showEditor = false
+        if (saved.enabled && (saved.url != editingUrl || draftName.isBlank())) refresh(saved.url)
     }
     CouiPage(title = stringResource(Res.string.ota_sources), onBack = onBack, modifier = modifier,
         actions = {
-            IconButton(onClick = { showAdd = true }, enabled = filesAvailable && center != null && sources.size < 8) {
+            IconButton(onClick = { edit(null) }, enabled = canEdit && sources.size < 8) {
                 Icon(COUIIcons.Add, stringResource(Res.string.ota_add), Modifier.size(24.dp))
             }
         }, overlays = {
-            CouiOverlayDialog(show = showAdd, title = stringResource(Res.string.ota_add), onDismissRequest = ::closeAdd) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InputView(value = draftUrl, onValueChange = { if (it.length <= 4096) { draftUrl = it; addFailed = false } },
+            CouiOverlayDialog(show = showEditor, title = stringResource(if (editingUrl == null) Res.string.ota_add else Res.string.ota_edit),
+                onDismissRequest = { showEditor = false }, customContent = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InputView(value = draftUrl, onValueChange = { if (it.length <= 4096) { draftUrl = it; invalidSource = false } },
                         title = stringResource(Res.string.ota_source), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                     InputView(value = draftName, onValueChange = {
                         if (it.length <= 60 && it.none(Char::isISOControl)) draftName = it
                     }, title = stringResource(Res.string.ota_tab_name), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-                    if (addFailed) Text(stringResource(Res.string.ota_add_failed), Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = COUITheme.colorScheme.error, style = COUITheme.textStyles.bodyS)
-                    DialogButtonBar(
-                        negative = DialogButtonBarAction(stringResource(Res.string.ios_cancel), onClick = ::closeAdd),
-                        positive = DialogButtonBarAction(stringResource(Res.string.ota_save_source),
-                            enabled = draftUrl.isNotBlank(), recommended = true, onClick = ::saveSource),
-                    )
+                    if (invalidSource) Text(stringResource(Res.string.ota_add_failed), Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = COUITheme.colorScheme.error, style = COUITheme.textStyles.bodyS)
                 }
+            }) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction(stringResource(Res.string.ios_cancel), onClick = { showEditor = false }),
+                    positive = DialogButtonBarAction(stringResource(Res.string.ota_save_source),
+                        enabled = canEdit && draftUrl.isNotBlank(), recommended = true, onClick = ::saveSource),
+                )
             }
         }) {
         item("built-in") {
@@ -395,10 +393,9 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
                 RowsCard {
                     item { SwitchPreference(title = source.name, summary = status, checked = source.enabled,
                         onCheckedChange = { enabled -> center?.saveSources(sources.map { if (it.url == source.url) it.copy(enabled = enabled) else it }) }) }
-                    item { BasicComponent(title = stringResource(Res.string.ota_refresh), enabled = refreshingUrl == null && client != null,
-                        onClick = { refresh(source.url) }) }
+                    item { BasicComponent(title = stringResource(Res.string.ota_edit), enabled = canEdit, onClick = { edit(source) }) }
                     item { BasicComponent(title = stringResource(Res.string.ota_remove), enabled = refreshingUrl != source.url,
-                        onClick = { center?.saveSources(sources - source); center?.feeds?.remove(model to source.url) }) }
+                        onClick = { center?.saveSources(sources - source) }) }
                 }
             }
         }

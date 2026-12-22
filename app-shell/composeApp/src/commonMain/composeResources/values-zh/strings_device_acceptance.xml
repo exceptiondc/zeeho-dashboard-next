@@ -208,13 +208,13 @@
     <string name="ota_speed">%1$s MiB/s</string>
     <string name="ota_cancel_download">取消</string>
     <string name="ota_local">本地固件刷写</string>
-    <string name="ota_feed_failed">无法读取固件列表，请检查网络或刷新订阅</string>
+    <string name="ota_feed_failed">无法读取固件列表，请检查网络后点击“检查更新”</string>
     <string name="ota_add_failed">请输入尚未添加的 HTTPS 订阅地址。</string>
     <string name="ota_builtin">内置来源</string>
     <string name="ota_builtin_notice">官方 OTA + 原厂固件存档</string>
     <string name="ota_subscriptions">我的订阅</string>
     <string name="ota_no_sources">还没有添加订阅</string>
-    <string name="ota_refresh">刷新订阅</string>
+    <string name="ota_edit">编辑订阅</string>
     <string name="ota_source_count">%1$d 个固件 · 已刷新</string>
     <string name="ota_flash_title">固件刷写</string>
     <string name="ota_keep_power">请保持本页打开，勿断开仪表电源。</string>

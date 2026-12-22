@@ -208,13 +208,13 @@
     <string name="ota_speed">%1$s MiB/s</string>
     <string name="ota_cancel_download">Cancel</string>
     <string name="ota_local">Flash a local file</string>
-    <string name="ota_feed_failed">Couldn’t load firmware. Check the connection or refresh the subscription.</string>
+    <string name="ota_feed_failed">Couldn’t load firmware. Check your connection and tap Check for updates.</string>
     <string name="ota_add_failed">Enter an HTTPS subscription URL that has not already been added.</string>
     <string name="ota_builtin">Built-in source</string>
     <string name="ota_builtin_notice">Official OTA + factory firmware archive</string>
     <string name="ota_subscriptions">My subscriptions</string>
     <string name="ota_no_sources">No subscriptions added</string>
-    <string name="ota_refresh">Refresh subscription</string>
+    <string name="ota_edit">Edit subscription</string>
     <string name="ota_source_count">%1$d packages · Refreshed</string>
     <string name="ota_flash_title">Flash firmware</string>
     <string name="ota_keep_power">Keep this page open and the meter powered on.</string>

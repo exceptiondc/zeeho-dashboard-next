@@ -206,9 +206,26 @@ internal class FirmwareCenter(private val files: PlatformFileExchange?, val acti
     fun saveSources(next: List<FirmwareSource>) {
         checkNotNull(files).firmwareSources = Json.encodeToString(next)
         sources = next
+        feeds.keys.filter { (_, url) -> url != stockFeedUrl && next.none { it.url == url } }.forEach { feeds.remove(it) }
+    }
+
+    fun saveSource(previousUrl: String?, address: String, title: String): FirmwareSource? {
+        val url = address.trim()
+        val host = firmwareHost(url) ?: return null
+        val name = title.trim()
+        if (url == stockFeedUrl || sources.any { it.url == url && url != previousUrl } ||
+            name.length > 60 || name.any(Char::isISOControl)) return null
+        val previous = sources.firstOrNull { it.url == previousUrl }
+        if (previous == null && (previousUrl != null || sources.size >= 8)) return null
+        val autoName = name.isBlank() || previous?.useFeedName == true && name == previous.name
+        val label = if (autoName) previous?.takeIf { it.url == url && it.useFeedName }?.name ?: host else name
+        val source = FirmwareSource(url, label, enabled = previous?.enabled ?: true, useFeedName = autoName)
+        saveSources(if (previous == null) sources + source else sources.map { if (it == previous) source else it })
+        return source
     }
 
     fun recordFeed(model: String, url: String, feed: FirmwareFeed?) {
+        if (url != stockFeedUrl && sources.none { it.url == url }) return
         feeds[model to url] = feed
         if (feed != null && sources.any { it.url == url && it.useFeedName && it.name != feed.name }) {
             saveSources(sources.map { if (it.url == url && it.useFeedName) it.copy(name = feed.name) else it })
