@@ -48,6 +48,8 @@
 
 内置原厂存档按当前车辆的 `vehicleType` 精确匹配，忽略空格和大小写。AE3 系列的 T507 存档为 `SW.1.03.91`，AE4 Max MY25 为 `SW.1.00.65`，AE5 系列为 `SW.1.01.15`。没有匹配存档的车型仍可查询官方接口和选择本地文件。清单标记 `localOnly: true` 的包只供下载和校验，与官方结果合并后也保留此限制。
 
+内置[原厂清单](https://cdn.jsdelivr.net/gh/wintsa123/zeeho-firmware@gh-pages/docs/subscriptions/stock.json)和 [WS 清单](https://cdn.jsdelivr.net/gh/wintsa123/zeeho-firmware@gh-pages/docs/subscriptions/ws.json)由 jsDelivr 分发，固件文件仍走 Cloudflare。旧版 Pages 清单地址在读取和保存时自动转换，保留标签、停用和退订状态。更新清单后请刷新 jsDelivr 缓存，核对版本和 SHA-256。
+
 齿轮进入订阅源管理。初次使用时默认启用 WS 固件订阅，删除后可通过原 URL 手动加回。点击「编辑订阅」可以修改原来的 HTTPS 地址和标签名称，保留位置和启用状态。保存后立即写入本机，启用的订阅更换地址时重新加载清单。名称留空时自动使用清单名称，首次加载前显示域名。加载失败时可返回固件更新页点「检查更新」重试。清单地址使用 HTTPS，最多保存 8 个源。清单上限 256 KiB、100 条，包上限 512 MiB。请求不携带账号或车辆标识，固件的重定向逐跳验证 HTTPS。清单示例使用合成值。
 
 ~~~json

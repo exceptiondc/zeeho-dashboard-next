@@ -16,8 +16,13 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 internal const val firmwareLimit = 512L * 1024 * 1024
-internal const val stockFeedUrl = "https://zeeho-firmware.pages.dev/subscriptions/stock.json"
-internal const val wsFeedUrl = "https://zeeho-firmware.pages.dev/subscriptions/ws.json"
+internal const val stockFeedUrl = "https://cdn.jsdelivr.net/gh/wintsa123/zeeho-firmware@gh-pages/docs/subscriptions/stock.json"
+internal const val wsFeedUrl = "https://cdn.jsdelivr.net/gh/wintsa123/zeeho-firmware@gh-pages/docs/subscriptions/ws.json"
+private fun currentFeedUrl(url: String) = when (url) {
+    "https://zeeho-firmware.pages.dev/subscriptions/stock.json" -> stockFeedUrl
+    "https://zeeho-firmware.pages.dev/subscriptions/ws.json" -> wsFeedUrl
+    else -> url
+}
 private val shaPattern = Regex("[a-f0-9]{64}")
 internal val firmwareNamePattern = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,95}")
 
@@ -31,6 +36,7 @@ internal fun storedFirmwareSources(value: String): List<FirmwareSource> =
     if (value.isEmpty()) listOf(FirmwareSource(wsFeedUrl, "WS 固件"))
     else (runCatching { Json.decodeFromString<List<FirmwareSource>>(value) }.getOrNull()
         ?: value.lines().mapNotNull { url -> firmwareHost(url)?.let { FirmwareSource(url, it) } })
+        .map { it.copy(url = currentFeedUrl(it.url)) }
         .filter { it.url != stockFeedUrl && firmwareHost(it.url) != null }.distinctBy { it.url }.take(8)
 
 internal fun firmwareHost(raw: String): String? {
@@ -211,7 +217,7 @@ internal class FirmwareCenter(private val files: PlatformFileExchange?, val acti
     }
 
     fun saveSource(previousUrl: String?, address: String, title: String): FirmwareSource? {
-        val url = address.trim()
+        val url = currentFeedUrl(address.trim())
         val host = firmwareHost(url) ?: return null
         val name = title.trim()
         if (url == stockFeedUrl || sources.any { it.url == url && url != previousUrl } ||
