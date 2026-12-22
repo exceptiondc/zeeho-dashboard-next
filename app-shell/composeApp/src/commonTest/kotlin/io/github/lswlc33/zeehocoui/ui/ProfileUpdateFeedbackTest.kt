@@ -224,6 +224,35 @@ class ProfileUpdateFeedbackTest {
         assertFalse(runner.busy)
     }
 
+    @Test fun cancelCanInterruptDownloadStartAfterProgressAppearsImmediately() = runTest {
+        val pendingStart = CompletableDeferred<Boolean>()
+        val releaseAvailable = ProfileUpdateModel(
+            currentVersion = "0.17.0 (57)", phase = ProfileUpdatePhase.AVAILABLE, availableVersion = "0.18.0",
+            releaseNotes = "Notes", canDownload = true,
+        )
+        val port = UpdatePort().apply {
+            inAppDownloadSupported = true
+            check = { releaseAvailable }
+            startDownload = { pendingStart.await() }
+        }
+        val runner = ProfileUpdateRunner(backgroundScope, port) { true }
+        runner.check()
+        runCurrent()
+        runner.download()
+        assertEquals(ProfileUpdatePhase.DOWNLOADING, runner.model.phase)
+        runCurrent()
+        assertTrue(runner.busy)
+
+        runner.cancelDownload()
+        assertEquals(1, port.cancelled)
+        assertEquals(ProfileUpdatePhase.AVAILABLE, runner.model.phase)
+        pendingStart.complete(true)
+        runCurrent()
+        assertEquals(ProfileUpdatePhase.AVAILABLE, runner.model.phase)
+        assertFalse(runner.busy)
+        runner.cancel()
+    }
+
     @Test fun releaseBuildSupportsInAppDownloadAndCancel() = runTest {
         val releaseAvailable = ProfileUpdateModel(
             currentVersion = "0.17.0 (57)",
