@@ -122,7 +122,7 @@ internal class AndroidSystemSession(
     suspend fun protect(action: suspend () -> Unit) {
         try { action() }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { if (current()) snackbar.showSnackbar(getString(Res.string.sys_failed)) }
+        catch (_: Exception) { if (current()) scope.launch { snackbar.showSnackbar(getString(Res.string.sys_failed)) } }
     }
 }
 
