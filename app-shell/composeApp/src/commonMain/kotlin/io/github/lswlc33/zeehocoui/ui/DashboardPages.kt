@@ -194,7 +194,9 @@ internal fun DashboardPage(
                                 onOpenDiagnostics = { onOpen(AppRoute.IosDiagnostics) })
                         }
                     }
-                    FloatingNavigationBarScrim(Modifier.align(Alignment.BottomCenter))
+                    if (!LocalMediaRootWallpaper.current) {
+                        FloatingNavigationBarScrim(Modifier.align(Alignment.BottomCenter))
+                    }
                 }
             }
         }
