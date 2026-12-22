@@ -35,7 +35,7 @@
     <string name="bsh_duration">充电时长</string>
     <string name="bsh_limited">部分历史缺失或已抽样，结果仅作参考。</string>
     <string name="bsh_ocv">电池 OCV 估算</string>
-    <string name="bsh_ocv_sub">电量 ↔ 总电压 · 近 31 天采样</string>
+    <string name="bsh_ocv_sub">电量 ↔ 总电压 · 近 365 天采样</string>
     <string name="bsh_ocv_wait">还没有足够的电压样本</string>
     <string name="bsh_ocv_high">静置样本较充分</string>
     <string name="bsh_ocv_medium">有静置参考，仍需继续积累</string>

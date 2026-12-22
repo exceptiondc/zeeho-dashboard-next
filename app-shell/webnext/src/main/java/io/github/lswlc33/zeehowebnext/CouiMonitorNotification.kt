@@ -32,7 +32,9 @@ internal object CouiMonitorNotification {
         val soc = shown.soc.takeIf { it in 0..100 }?.let { context.getString(R.string.monitor_status_soc, it) } ?: unknown
         val voltage = status.voltage.takeIf { it.isFinite() && it > 0 }
             ?.let { context.getString(R.string.monitor_status_voltage, homeFormat(it, 1)) } ?: unknown
-        val time = maxOf(status.updatedAt, status.batteryAt).takeIf { it > 0 && it <= now }
+        // 已配对保护板时，通知时间跟最后一次保护板读数走，不用车辆云端同步时间。
+        val bmsAt = ExternalBatterySoc.lastAtForVin(context, status.vin)
+        val time = (if (bmsAt > 0L) bmsAt else maxOf(status.updatedAt, status.batteryAt)).takeIf { it > 0 && it <= now }
             ?.let { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it)) }
             ?: unknown
         return Content(title, context.getString(R.string.monitor_status_values, soc, voltage, range, time))

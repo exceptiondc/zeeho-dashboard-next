@@ -68,7 +68,9 @@ internal object CouiRangeStore {
     fun statusDisplay(context: Context, status: NativeStore.Status, ledger: ChargeLedger, prefs: RangePrefs, now: Long) = display
 }
 internal object ExternalBatterySoc {
+    var lastAt = 0L
     fun overlayStatus(context: Context, status: NativeStore.Status) = status
+    fun lastAtForVin(context: Context, vin: String?) = lastAt
 }
 internal fun readChargeLedger(context: Context, session: NativeStore.Session): ChargeLedger {
     CouiRangeStore.ledgerReads++
@@ -132,6 +134,10 @@ fun main() {
         equal(content(v = status.copy(updatedAt = 0, batteryAt = status.updatedAt)).text,
             "72% · 79.4V · " + resources.getValue(R.string.cb_depleted) + " · 10:15",
             language + " battery timestamp remains available")
+        ExternalBatterySoc.lastAt = 1577873760000L
+        equal(content().text, "72% · 79.4V · " + resources.getValue(R.string.cb_depleted) + " · 10:16",
+            language + " paired bms timestamp replaces vehicle sync time")
+        ExternalBatterySoc.lastAt = 0L
     }
     println("PASS monitor notification format: " + checks + " production Kotlin checks across zh/en")
 }

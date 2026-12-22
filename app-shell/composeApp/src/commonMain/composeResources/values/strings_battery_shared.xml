@@ -35,7 +35,7 @@
     <string name="bsh_duration">Charging duration</string>
     <string name="bsh_limited">History is incomplete or downsampled. Results are for reference only.</string>
     <string name="bsh_ocv">Battery OCV estimate</string>
-    <string name="bsh_ocv_sub">Charge ↔ pack voltage · past 31 days</string>
+    <string name="bsh_ocv_sub">Charge ↔ pack voltage · past 365 days</string>
     <string name="bsh_ocv_wait">Not enough voltage samples yet</string>
     <string name="bsh_ocv_high">Resting samples are sufficient</string>
     <string name="bsh_ocv_medium">Some resting samples available; continue collecting</string>

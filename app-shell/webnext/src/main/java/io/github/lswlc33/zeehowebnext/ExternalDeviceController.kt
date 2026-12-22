@@ -535,6 +535,7 @@ class ExternalDeviceController internal constructor(
                 store.saveLastSoc(soc, wall)
                 runCatching { WidgetProviders.updateAll(app) }
             }
+            if (hasLive) runCatching { MonitorService.refreshServiceReadingNow() }
             if (merged.hasSample()) store.saveLastReading(merged, if (hasLive) wall else state.value.lastDataAtMs.takeIf { it > 0 } ?: wall)
             if (hasLive) ExternalBatteryHistory.record(app, vehicleVin, merged, wall)
             mutableState.value = state.value.copy(reading = merged,

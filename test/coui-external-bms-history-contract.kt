@@ -15,6 +15,8 @@ fun main() {
     expect(ExternalBatteryHistoryPolicy.shouldRecord(first.copy(deltaVoltage = 0.012), first.copy(timeMs = 10_000, deltaVoltage = 0.018)), "delta change recorded immediately")
     expect(ExternalBatteryHistoryPolicy.point(first.copy(temperature = 28.5, deltaVoltage = 0.015)).optDouble("temp") == 28.5, "history keeps temperature")
     expect(ExternalBatteryHistoryPolicy.point(first.copy(temperature = 28.5, deltaVoltage = 0.015)).optDouble("dv") == 15.0, "history stores delta in millivolts")
+    expect(ExternalBatteryHistoryPolicy.RETENTION_MS == 365L * 24 * 60 * 60_000, "history retained for 365 days")
+    expect(ExternalBatteryHistoryPolicy.MAX_SAMPLES >= 365 * 24 * 120, "sample cap covers a year of 30s records")
     val now = 100_000L
     val trimmed = ExternalBatteryHistoryPolicy.trim(listOf(
         first.copy(timeMs = now - ExternalBatteryHistoryPolicy.RETENTION_MS - 1),

@@ -20,9 +20,10 @@ internal data class ExternalBatterySample(
 
 /** 保护板历史的纯规则：采样间隔、时间窗和报表字段，不碰磁盘。 */
 internal object ExternalBatteryHistoryPolicy {
-    const val RETENTION_MS = 30L * 24 * 60 * 60_000
+    const val RETENTION_MS = 365L * 24 * 60 * 60_000
     const val MIN_GAP_MS = 30_000L
-    const val MAX_SAMPLES = 8_000
+    /** 按最短 30 秒一条估算一年上限，并给电量/温度变化补记留余量。 */
+    const val MAX_SAMPLES = 1_200_000
     const val SOC_STEP = 1
     const val AH_STEP = 0.05
     const val TEMP_STEP = 1.0

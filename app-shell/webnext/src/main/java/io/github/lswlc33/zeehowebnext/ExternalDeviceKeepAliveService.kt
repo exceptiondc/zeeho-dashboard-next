@@ -103,6 +103,14 @@ object ExternalBatterySoc {
         return ExternalDeviceStore(context.applicationContext, slot).lastSoc() ?: -1
     }
 
+    /** 最近一次成功读到保护板数据的时间；没有记录时返回 0。 */
+    @JvmStatic
+    fun lastAtForVin(context: Context, vin: String?): Long {
+        val slot = externalVehicleSlot(vin) ?: return 0L
+        val store = ExternalDeviceStore(context.applicationContext, slot)
+        return maxOf(store.lastSocAtMs(), store.lastReadingAtMs())
+    }
+
     /** 已配对保护板时，通知和提醒改用最近一次保护板电量，避免车辆一直报 0%。 */
     @JvmStatic
     internal fun overlayStatus(context: Context, status: NativeStore.Status): NativeStore.Status {

@@ -140,7 +140,7 @@ internal fun HomePage(
     var chargeSheet by remember(state.historyIdentity()) { mutableStateOf(false) }
     var chargeRecords by remember(state.historyIdentity()) { mutableStateOf(false) }
     var staleDataSheet by remember(state.historyIdentity()) { mutableStateOf(false) }
-    var primaryMetric by remember(readOnlyPreview) { mutableStateOf(if (readOnlyPreview) "range" else "voltage") }
+    var primaryMetric by remember(readOnlyPreview) { mutableStateOf("range") }
     val previewStartedAt = remember(readOnlyPreview) { Clock.System.now().toEpochMilliseconds() }
     val displayUpdatedAt = if (readOnlyPreview) previewStartedAt else state.updatedAt.takeIf { it > 0 }
     val updatedClock = displayUpdatedAt?.let { formatHomeLocalDateTime(it, "HH:mm") }
