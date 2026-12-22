@@ -105,6 +105,7 @@ internal class ProfileUpdateRunner(
         val captured = ++generation
         val before = model
         actionFailure = null
+        model = before.copy(phase = ProfileUpdatePhase.DOWNLOADING, downloadProgress = null, error = "")
         request = scope.launch(start = CoroutineStart.LAZY) {
             var started = false
             var failureMessage = ""
@@ -129,6 +130,7 @@ internal class ProfileUpdateRunner(
                 )
                 watchDownload(captured)
             } else {
+                model = before
                 actionFailure = ProfileUpdateFeedback.DownloadFailed(failureMessage)
                 if (failureMessage.isNotBlank()) model = before.copy(error = failureMessage)
             }
@@ -169,8 +171,11 @@ internal class ProfileUpdateRunner(
 
     fun cancelDownload() {
         if (!port.inAppDownloadSupported) return
+        generation++
         downloadMonitor?.cancel()
         downloadMonitor = null
+        request?.cancel()
+        request = null
         port.cancelUpdateDownload()
         if (model.phase == ProfileUpdatePhase.DOWNLOADING) {
             model = model.copy(
