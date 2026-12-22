@@ -85,6 +85,7 @@ internal data class ChargeLedger(val sessions: List<ChargeSession> = emptyList()
  */
 internal fun readChargeLedger(context: android.content.Context, captured: NativeStore.Session = NativeStore.snapshot(context)): ChargeLedger {
     if (!captured.vehicleReady()) return ChargeLedger()
+    ExternalBatteryHistory.chargeLedger(context, captured.vin)?.let { return it }
     val raw = runCatching { ChargeLog.historySnapshot(context, captured) }.getOrNull() ?: return ChargeLedger()
     val root = runCatching { JSONObject(raw) }.getOrNull() ?: return ChargeLedger()
     if (root.has("ok") && !root.optBoolean("ok", true)) return ChargeLedger()

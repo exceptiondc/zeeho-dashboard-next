@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import io.github.lswlc33.zeehocoui.platform.*
+import io.github.lswlc33.zeehocoui.data.AppFeatureIdentity
 import io.github.lswlc33.zeehocoui.ui.rememberCouiPullRefresh
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.ui.CouiPage
@@ -153,7 +154,13 @@ fun VehicleSettingsPage(
     val writing = writingKeys.isNotEmpty() || localSaving || platformSaving || native.saving
     val liveSnapshot = snapshot.copy(battery = state.battery ?: snapshot.battery,
         tireSettingsLoaded = native.tires?.identity == identity, meterBatteryConfirmed = native.meterBattery != null)
-    val batterySummary = vehicleSettingsBatterySummary(liveSnapshot.battery)
+    val devicePort = LocalDeviceHostPort.current
+    val featureIdentity = AppFeatureIdentity(identity.accountId, identity.ownerId, identity.vin, identity.accountEpoch, identity.vehicleEpoch)
+        .takeIf { it.vin.isNotBlank() }
+    val external = remember(devicePort, featureIdentity) { featureIdentity?.let { devicePort?.homeExternal(it) } }?.collectAsState()
+    val bmsReady = external?.value?.let { it.remembered != null || it.hasCachedTelemetry } == true
+    val lithiumOrBms = CouiVehicleSettingResolver.hasLithiumReadings(liveSnapshot) || bmsReady
+    val batterySummary = vehicleSettingsBatterySummary(liveSnapshot.battery, external?.value)
     // Keep layout and group counts stable once this vehicle's settings structure is cached;
     // background value refreshes and platform tire probes update values in place without layout jumps.
     val hasStableStructure = snapshot.capabilities.isNotEmpty() || snapshot.values != null
@@ -385,9 +392,9 @@ fun VehicleSettingsPage(
                         enabled = active && platform != null && "tire-band" !in platformSavingKeys && !native.tireLoading, onClick = ::openTires)
                     true
                 }
-                spec?.rowKey == "batteryInfo" && CouiVehicleSettingResolver.hasLithiumReadings(liveSnapshot) -> {
+                spec?.rowKey == "batteryInfo" && lithiumOrBms -> {
                     ArrowPreference(title = string(row.definition.title), summary = batterySummary,
-                        enabled = row.canOpen, onClick = { batteryOpen = true })
+                        enabled = row.canOpen || lithiumOrBms, onClick = { batteryOpen = true })
                     true
                 }
                 spec?.bodyKind == "ck_mode" -> {
@@ -453,10 +460,10 @@ fun VehicleSettingsPage(
                                 }
                             }
                         }, text = text)
-                    VehicleSettingsBatteryInfoSheet(batteryOpen && CouiVehicleSettingResolver.hasLithiumReadings(liveSnapshot), liveSnapshot.battery,
+                    VehicleSettingsBatteryInfoSheet(batteryOpen && lithiumOrBms, liveSnapshot.battery,
                         onDismiss = { batteryOpen = false }, onHistory = {
                             if (port.state.value.identity == identity) { batteryOpen = false; onOpen("battery_telemetry_history") }
-                        }, text = text)
+                        }, text = text, live = external?.value)
                     VehicleSettingEditor(show = editorOpen, spec = editor,
                         current = editor?.let { CouiVehicleSettingResolver.valueOf(it, latestSnapshot) }.orEmpty(), busy = loading || (editor?.rowKey?.let { it in writingKeys } == true),
                         onDismiss = { editorOpen = false; editorChoice = null },

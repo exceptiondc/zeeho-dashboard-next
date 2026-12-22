@@ -312,41 +312,78 @@ private class AntExternalProtocol : ExternalDeviceProtocol {
 }
 
 private class JbdExternalProtocol : ExternalDeviceProtocol {
-    private var cellsNext = false
     private val buffer = ExternalFrameBuffer(264,
         length = { b, at, n -> when {
             b.u8(at) != 0xDD -> -1
             n < 2 -> 0
-            b.u8(at + 1) !in setOf(3, 4) -> -1
+            b.u8(at + 1) !in setOf(3, 4, 5) -> -1
             n < 4 -> 0
             else -> b.u8(at + 3) + 7
         } }, valid = { b, at, n ->
             b.u8(at + n - 1) == 0x77 && ((0x10000 - (at + 2 until at + n - 3).sumOf { b.u8(it) }) and 0xFFFF) == b.be16(at + n - 3)
         })
-    override fun initialFrames(): List<ByteArray> { cellsNext = true; return listOf(query(3)) }
-    override fun nextPollFrames(): List<ByteArray> = listOf(query(if (cellsNext) 4 else 3)).also { cellsNext = !cellsNext }
-    override fun reset() { buffer.reset(); cellsNext = false }
+    private var pollStep = 0
+    override fun initialFrames(): List<ByteArray> { pollStep = 1; return listOf(query(3)) }
+    override fun nextPollFrames(): List<ByteArray> {
+        // 每轮先读基本信息，保证电量和剩余安时按刷新周期更新；单体和版本轮换读取。
+        val extra = if (pollStep % 2 == 0) 4 else 5
+        pollStep++
+        return listOf(query(3), query(extra))
+    }
+    override fun reset() { buffer.reset(); pollStep = 0 }
     override fun onNotification(bytes: ByteArray): List<ExternalReading> = buffer.feed(bytes).mapNotNull { frame ->
         if (frame.u8(2) != 0) return@mapNotNull null
         val data = frame.copyOfRange(4, frame.size - 3)
         when (frame.u8(1)) {
-            3 -> {
-                if (data.size < 23 || data.u8(21) !in 1..32 || data.u8(22) > 16 || data.size < 23 + 2 * data.u8(22)) return@mapNotNull null
-                val voltage = data.be16(0) / 100.0
-                val current = -data.be16(2).toShort().toDouble() * (if (data.u8(20) and 0x80 != 0) 0.1 else 0.01)
-                val temperatures = List(data.u8(22)) { data.be16(23 + it * 2) }.filter { it != 0 && it != 0xFFFF }.map { (it - 2731) / 10.0 }
-                ExternalReading(voltage = voltage, current = current, power = voltage * current, temperature = maxTemperature(temperatures), chargeState = state(current, 0.01))
-            }
-            4 -> {
-                if (data.size !in 2..64 || data.size % 2 != 0) return@mapNotNull null
-                val difference = delta(List(data.size / 2) { data.be16(it * 2) }.filter { it != 0 && it != 0xFFFF }.map { it / 1000.0 })
-                difference?.let { ExternalReading(deltaVoltage = it) }
-            }
+            3 -> parseJbdBasic(data)
+            4 -> parseJbdCells(data)
+            5 -> parseJbdVersion(data)
             else -> null
         }
     }
     private fun query(command: Int): ByteArray = byteArrayOf(0xDD.toByte(), 0xA5.toByte(), command.toByte(), 0,
         0xFF.toByte(), (0x100 - command).toByte(), 0x77)
+
+    /** 解析嘉佰达 0x03 基本信息：电压电流之外，同时取出电量、容量、MOS、保护和温度。 */
+    private fun parseJbdBasic(data: ByteArray): ExternalReading? {
+        if (data.size < 23 || data.u8(21) !in 1..32 || data.u8(22) > 16 || data.size < 23 + 2 * data.u8(22)) return null
+        val scale = if (data.u8(20) and 0x80 != 0) 0.1 else 0.01
+        val voltage = data.be16(0) / 100.0
+        val current = -data.be16(2).toShort().toDouble() * scale
+        val temperatures = List(data.u8(22)) { data.be16(23 + it * 2) }.filter { it != 0 && it != 0xFFFF }.map { (it - 2731) / 10.0 }
+        val version = data.u8(18)
+        return ExternalReading(
+            voltage = voltage, current = current, power = voltage * current,
+            temperature = maxTemperature(temperatures), chargeState = state(current, 0.01),
+            soc = data.u8(19).takeIf { it in 0..100 },
+            remainingCapacityAh = data.be16(4) * scale,
+            nominalCapacityAh = data.be16(6) * scale,
+            cycleCount = data.be16(8),
+            softwareVersion = "${version shr 4}.${version and 0x0F}",
+            mosChargeOn = data.u8(20) and 0x01 != 0,
+            mosDischargeOn = data.u8(20) and 0x02 != 0,
+            protectionMask = data.be16(16),
+            balanceMask = data.be16(12) or (data.be16(14) shl 16),
+            cellCount = data.u8(21),
+            temperatures = temperatures,
+        )
+    }
+
+    /** 解析嘉佰达 0x04 单体电压，并计算压差。 */
+    private fun parseJbdCells(data: ByteArray): ExternalReading? {
+        if (data.size !in 2..64 || data.size % 2 != 0) return null
+        val cells = List(data.size / 2) { data.be16(it * 2) }.map { raw ->
+            if (raw == 0 || raw == 0xFFFF) Double.NaN else raw / 1000.0
+        }
+        val valid = cells.filter { it.isFinite() }
+        return ExternalReading(deltaVoltage = delta(valid), cellVoltages = cells, cellCount = cells.size)
+    }
+
+    /** 解析嘉佰达 0x05 硬件版本。 */
+    private fun parseJbdVersion(data: ByteArray): ExternalReading? {
+        val text = data.takeWhile { it.toInt() in 32..126 }.toByteArray().toString(Charsets.US_ASCII).trim()
+        return text.takeIf { it.isNotEmpty() }?.let { ExternalReading(hardwareVersion = it) }
+    }
 }
 
 /** 彦阳只接有魔数佐证的 B 代；旧 A/C 不套用偏移，地址使用只读 FC03 广播发现。 */

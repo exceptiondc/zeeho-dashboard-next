@@ -23,10 +23,12 @@ test('home waits for the settled foreground page, completed initial load and a f
   assert.match(home, /active = pageActive && homeWindowFocused && !readOnlyPreview && !busy && !selectionTask.busy/);
   const gate = between(home, 'private fun rememberHomeExternal(', '/** Shared host wiring');
   assert.match(gate, /!initialTask.busy && state.externalHomeReady\(identity\)/);
-  assert.match(gate, /if \(!ready \|\| feed != null\) return@LaunchedEffect[\s\S]*withFrameNanos \{ \}\s*withFrameNanos \{ \}[\s\S]*!initialTask.busy && repository.featureIdentityCurrent\(identity\)[\s\S]*current.externalHomeReady\(identity\)[\s\S]*port.homeExternal\(identity\)/);
+  assert.match(gate, /remember\(port, identity, account, owner\) \{ mutableStateOf\(port.homeExternal\(identity\)\) \}/);
+  assert.match(gate, /if \(!ready\) return@LaunchedEffect[\s\S]*withFrameNanos \{ \}\s*withFrameNanos \{ \}[\s\S]*!initialTask.busy && repository.featureIdentityCurrent\(identity\)[\s\S]*current.externalHomeReady\(identity\)[\s\S]*port.homeExternal\(identity\)/);
   assert.doesNotMatch(gate, /\.open\(|ExternalScan|ExternalRetry|\.perform\(|delay\(/);
   const start = between(host, 'override fun homeExternal(', 'fun discover(');
-  assert.match(start, /!foreground \|\| now.busy \|\| now.vehicleListRefreshing/);
+  assert.match(start, /foreground && !now.busy && !now.vehicleListRefreshing/);
+  assert.match(start, /return link.state/);
   assert.doesNotMatch(start + link, /permissions\(|\.launch\(Intent|ExternalScan|\.startScan\(|\.retry\(/);
   assert.match(shared('platform/DeviceHostPort'), /homeExternal\(identity: AppFeatureIdentity\).*\? = null/);
 });
@@ -46,7 +48,7 @@ test('one identity-scoped controller outlives pages and retires on either identi
 
 test('only an explicit scan can omit address filtering, with callback and GATT guards', () => {
   const scan = between(controller, 'private fun startScanner()', 'private fun stopScanner()');
-  assert.match(scan, /scanCallback != null \|\| !foreground \|\| !wantsScanner\(\) \|\| !canScan\(\)/);
+  assert.match(scan, /scanCallback != null \|\| !radioActive\(\) \|\| !wantsScanner\(\) \|\| !canScan\(\)/);
   assert.match(scan, /if \(pageVisible && pageScanRequested\) null else state.value.remembered\?\.id \?: return/);
   assert.match(scan, /target\?\.let \{ listOf\(ScanFilter.Builder\(\).setDeviceAddress\(it\).build\(\)\) \}[\s\S]*?scanner.startScan\(filters,/);
   assert.match(scan, /scanCallback !== callback[\s\S]*?id != scanTarget \|\| id != state.value.remembered\?\.id[\s\S]*?val record = result.scanRecord/);
@@ -63,16 +65,21 @@ test('manual disconnect survives home re-entry, permission changes and resume un
   assert.match(disconnect, /manuallyDisconnected = true; reconnectAt = 0; pageScanRequested = false\s*stopScanner\(\); closeGatt\(\)/);
   assert.match(disconnect, /fun forget\(\)[\s\S]*?disconnect\(\)[\s\S]*?store.clear\(\)[\s\S]*?remembered = null/);
   assert.match(controller, /canReconnect\(\) = reconnectEnabled && scanWanted && !manuallyDisconnected && gatt == null &&\s*state.value.remembered\?\.family\?\.supportsConnection == true/);
-  assert.match(controller, /if \(!value\) \{\s*reconnectAt = 0; pageScanRequested = false\s*stopScanner\(\)\s*records.clear\(\); publishDevices\(\)\s*closeGatt\(\)/);
+  assert.match(controller, /if \(!value\) \{\s*pageScanRequested = false[\s\S]*if \(!shouldKeepAlive\(\)\) \{\s*reconnectAt = 0\s*stopScanner\(\)\s*records.clear\(\); publishDevices\(\)\s*closeGatt\(\)/);
   assert.equal(controller.match(/manuallyDisconnected = false; scanWanted = true/g)?.length, 2);
 });
 
 test('home places one live, read-only telemetry card after controls and opens device details', () => {
   const slot = between(home, 'afterControls = {', 'afterDuo = {');
   assert.equal(home.match(/item\(key = "external_device"\)/g)?.length, 1);
-  assert.match(slot, /!readOnlyPreview[\s\S]*snapshot.hasHomeTelemetry[\s\S]*AndroidDeviceExternalTelemetry[\s\S]*repository.featureIdentityCurrent\(parkingIdentity\)[\s\S]*onOpen\(AppRoute.ExternalDevices\)/);
+  assert.match(slot, /!readOnlyPreview[\s\S]*snapshot.hasHomeTelemetry \|\| snapshot.hasCachedTelemetry[\s\S]*AndroidDeviceExternalTelemetry[\s\S]*repository.featureIdentityCurrent\(parkingIdentity\)[\s\S]*onOpen\(AppRoute.ExternalDevices\)/);
+  assert.match(home, /soc = bmsSoc \?: display.soc.takeUnless \{ preferBmsSoc \}/);
+  assert.match(link, /seedCache\(\)/);
   const form = shared('ui/AndroidDeviceExternalForms');
   assert.match(form, /telemetryDevice.id == remembered\?\.id/);
   assert.match(form, /Modifier.clickable\(onClick = onClick\)/);
+  assert.match(form, /device_acceptance_cext_last_update/);
   assert.match(link, /val valid = value.telemetryDevice != null && foreground/);
+  assert.match(link, /val reading = value.reading/);
+  assert.match(controller, /saveLastReading/);
 });

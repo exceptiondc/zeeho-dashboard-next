@@ -18,11 +18,13 @@ internal data class CouiRangeCycle(
 internal data class CouiRangeReading(
     val soc: Double?, val charging: Boolean?, val totalKm: Double?,
     val homeAt: Long?, val socAt: Long?,
+    val remainingAh: Double? = null, val nominalAh: Double? = null,
 )
 internal data class CouiRangeEstimate(
     val fullKm: Double? = null, val remainingKm: Double? = null,
     val km: Double? = null, val used: Double? = null,
     val basis: String = "", val reason: String = "no-history",
+    val kmPerAh: Double? = null,
 )
 internal data class CouiRangeUsage(
     val days: Int? = null, val km: Double? = null, val used: Double? = null, val per10: Double? = null,
@@ -41,6 +43,7 @@ data class CouiDischargeTrip(
     val km: Double,
     val dSoc: Double,
     val mass: Double = 1.0,
+    val dAh: Double? = null,
 ) {
     val durationMs: Long get() = endAt - startAt
 }
@@ -48,10 +51,13 @@ data class CouiDischargeTrip(
 internal data class CouiRangeEfficiency(
     val kmPerDSoc: Double? = null,
     val reason: String = "insufficient",
+    val kmPerAh: Double? = null,
 )
 
 internal object CouiRangePolicy {
     const val MIN_DISCHARGE_DSOC = 2.0
+    const val MIN_DISCHARGE_AH = 0.20
+    const val RESERVE_FRACTION = 0.05
     private const val MAX_FULL_KM = 2000.0
     private const val RECENCY_HALF_LIFE_DAYS = 7.0
     private const val MAX_DSOC_BOOST = 1.20
@@ -62,12 +68,18 @@ internal object CouiRangePolicy {
         mode?.takeIf { it in modes } ?: "default", fullKm.finite()?.takeIf { it > 0 && it <= MAX_FULL_KM },
     )
     fun usable(soc: Double) = max(soc - 5, 0.0)
+    fun usableAh(remainingAh: Double, nominalAh: Double?): Double {
+        val reserve = nominalAh?.takeIf { it.isFinite() && it > 0.0 }?.times(RESERVE_FRACTION)
+            ?: remainingAh * RESERVE_FRACTION
+        return max(remainingAh - reserve, 0.0)
+    }
 
     /** Validate and aggregate discharge trips into km per SOC percentage point. */
     fun efficiency(trips: List<CouiDischargeTrip>, now: Long? = null): CouiRangeEfficiency {
         if (trips.isEmpty()) return CouiRangeEfficiency(reason = "no-history")
         val valid = trips.filter(::validTrip)
         if (valid.isEmpty()) return CouiRangeEfficiency(reason = "insufficient")
+        val useAh = valid.all { it.dAh != null && it.dAh > MIN_DISCHARGE_AH }
 
         // Recency is the primary weight. dSOC can improve confidence only by
         // at most 20%, so one large discharge cannot buy a dominant weight.
@@ -76,12 +88,17 @@ internal object CouiRangePolicy {
         fun weight(trip: CouiDischargeTrip): Double {
             val ageDays = ((referenceAt - trip.endAt).coerceAtLeast(0L)) / 86_400_000.0
             val timeWeight = exp(-ln(2.0) * ageDays / RECENCY_HALF_LIFE_DAYS)
-            val dSocBoost = 1.0 + ((trip.dSoc - MIN_DISCHARGE_DSOC) / 20.0)
-                .coerceIn(0.0, MAX_DSOC_BOOST - 1.0)
+            val drop = if (useAh) trip.dAh ?: 0.0 else trip.dSoc
+            val floor = if (useAh) MIN_DISCHARGE_AH else MIN_DISCHARGE_DSOC
+            val span = if (useAh) 2.0 else 20.0
+            val dSocBoost = 1.0 + ((drop - floor) / span).coerceIn(0.0, MAX_DSOC_BOOST - 1.0)
             val mass = trip.mass.coerceIn(0.25, 1.0)
             return timeWeight * dSocBoost * mass
         }
-        val values = valid.map { trip -> trip.km / trip.dSoc to weight(trip) }
+        val values = valid.map { trip ->
+            val drop = if (useAh) trip.dAh ?: return CouiRangeEfficiency(reason = "insufficient") else trip.dSoc
+            trip.km / drop to weight(trip)
+        }
         val center = weightedMedian(values)
         if (!center.isFinite() || center <= 0.0) return CouiRangeEfficiency(reason = "insufficient")
         // Winsorize around the robust center. This keeps a single bad sample
@@ -95,15 +112,21 @@ internal object CouiRangePolicy {
             total += value.coerceIn(lower, upper) * sampleWeight
         }
         val result = total / totalWeight
-        return if (result.isFinite() && result > 0.0) CouiRangeEfficiency(result, "")
-        else CouiRangeEfficiency(reason = "insufficient")
+        return if (result.isFinite() && result > 0.0) {
+            if (useAh) CouiRangeEfficiency(kmPerAh = result, reason = "")
+            else CouiRangeEfficiency(result, "")
+        } else CouiRangeEfficiency(reason = "insufficient")
     }
 
-    private fun validTrip(trip: CouiDischargeTrip): Boolean =
-        trip.startAt > 0 && trip.endAt > trip.startAt && trip.durationMs <= 7 * 86_400_000L &&
+    private fun validTrip(trip: CouiDischargeTrip): Boolean {
+        val base = trip.startAt > 0 && trip.endAt > trip.startAt && trip.durationMs <= 7 * 86_400_000L &&
             trip.km.isFinite() && trip.km > 0.0 && trip.km <= MAX_FULL_KM &&
-            trip.dSoc.isFinite() && trip.dSoc > MIN_DISCHARGE_DSOC && trip.dSoc <= 100.0 &&
             trip.mass.isFinite() && trip.mass > 0.0
+        if (!base) return false
+        val ah = trip.dAh
+        return if (ah != null) ah.isFinite() && ah > MIN_DISCHARGE_AH
+        else trip.dSoc.isFinite() && trip.dSoc > MIN_DISCHARGE_DSOC && trip.dSoc <= 100.0
+    }
 
     private fun weightedMedian(values: List<Pair<Double, Double>>): Double {
         val sorted = values.sortedBy { it.first }
@@ -120,12 +143,30 @@ internal object CouiRangePolicy {
     fun estimateDynamic(trips: List<CouiDischargeTrip>, reading: CouiRangeReading, now: Long): CouiRangeEstimate {
         val empty = CouiRangeEstimate(basis = "dynamic")
         val soc = reading.soc.finite()
-        if (soc == null || soc !in 0.0..100.0) return empty.copy(reason = "no-reading")
+        val remainingAh = reading.remainingAh?.takeIf { it.isFinite() && it >= 0.0 }
+        if ((soc == null || soc !in 0.0..100.0) && remainingAh == null) return empty.copy(reason = "no-reading")
         if (now <= 0) return empty.copy(reason = "no-reading")
         val recent = trips.filter { it.endAt in 1..now && it.startAt <= it.endAt }
         if (recent.isEmpty()) return empty.copy(reason = if (trips.isEmpty()) "no-history" else "insufficient")
         val rate = efficiency(recent, now)
+        val kmPerAh = rate.kmPerAh
+        if (kmPerAh != null && remainingAh != null) {
+            val full = reading.nominalAh?.takeIf { it.isFinite() && it > 0.0 }?.let { kmPerAh * it }
+                ?: soc?.takeIf { it in 1.0..100.0 }?.let { kmPerAh * remainingAh / (it / 100.0) }
+            if (full != null && (!full.isFinite() || full <= 0.0 || full > MAX_FULL_KM))
+                return empty.copy(reason = "invalid-distance")
+            return CouiRangeEstimate(
+                fullKm = full?.let(::rounded),
+                remainingKm = rounded(kmPerAh * usableAh(remainingAh, reading.nominalAh)),
+                km = null,
+                used = null,
+                basis = "dynamic",
+                reason = "",
+                kmPerAh = kmPerAh,
+            )
+        }
         val kmPerDSoc = rate.kmPerDSoc ?: return empty.copy(reason = rate.reason)
+        if (soc == null || soc !in 0.0..100.0) return empty.copy(reason = "no-reading")
         val full = kmPerDSoc * 100.0
         if (!full.isFinite() || full <= 0.0 || full > MAX_FULL_KM)
             return empty.copy(reason = "invalid-distance")

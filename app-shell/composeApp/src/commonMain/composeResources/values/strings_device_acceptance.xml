@@ -2,7 +2,23 @@
 <resources>
     <string name="device_acceptance_cext_title">Connect external device</string>
     <string name="device_acceptance_cext_telemetry_title">External battery data</string>
+    <string name="device_acceptance_cext_soc">SOC · %</string>
     <string name="device_acceptance_cext_voltage">Voltage · V</string>
+    <string name="device_acceptance_cext_remaining">Remaining · Ah</string>
+    <string name="device_acceptance_cext_nominal">Nominal · Ah</string>
+    <string name="device_acceptance_cext_cycles">Cycles</string>
+    <string name="device_acceptance_cext_cells">Cells</string>
+    <string name="device_acceptance_cext_mos">Charge/discharge MOS</string>
+    <string name="device_acceptance_cext_mos_on">On</string>
+    <string name="device_acceptance_cext_mos_off">Off</string>
+    <string name="device_acceptance_cext_protection">Protection</string>
+    <string name="device_acceptance_cext_software">Software</string>
+    <string name="device_acceptance_cext_hardware">Hardware</string>
+    <string name="device_acceptance_cext_cell_list">Cell voltages · V</string>
+    <string name="device_acceptance_cext_cell_fold">Cell voltages</string>
+    <string name="device_acceptance_cext_temp_list">Temperatures · °C</string>
+    <string name="device_acceptance_cext_last_soc">Last SOC: %1$s%%</string>
+    <string name="device_acceptance_cext_last_update">Last update: %1$s</string>
     <string name="device_acceptance_cext_current">Current · A</string>
     <string name="device_acceptance_cext_power">Power · W</string>
     <string name="device_acceptance_cext_delta">Cell delta · mV</string>

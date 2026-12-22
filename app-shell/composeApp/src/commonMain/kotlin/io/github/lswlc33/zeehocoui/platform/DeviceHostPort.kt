@@ -12,6 +12,20 @@ public interface DeviceHostPort {
     /** Called after real home data has rendered. The host owns this read-only feed across pages.
      * Only an already remembered device may reconnect silently. Unsupported hosts do nothing. */
     public fun homeExternal(identity: AppFeatureIdentity): StateFlow<DeviceExternalSnapshot>? = null
+
+    /** 保护板采样间隔，单位秒；未实现的宿主保持默认 20 秒。 */
+    public fun externalPollIntervalSec(): Int = DeviceExternalPollInterval.DEFAULT_SEC
+    public fun setExternalPollIntervalSec(seconds: Int): Boolean = false
+}
+
+/** 保护板蓝牙采样间隔边界；默认 20 秒，允许用户自行填写。 */
+public enum class DeviceExternalPollInterval(val seconds: Int) {
+    MIN(5), DEFAULT(20), MAX(300);
+    companion object {
+        const val DEFAULT_SEC = 20
+        fun valid(seconds: Int): Boolean = seconds in MIN.seconds..MAX.seconds
+        fun of(seconds: Int): Int = seconds.takeIf(::valid) ?: DEFAULT.seconds
+    }
 }
 
 public interface DeviceHostSession {
@@ -53,7 +67,21 @@ public data class DeviceExternalSnapshot(
     val telemetryDevice: DeviceExternalDevice? = null, val connection: String = "DISCONNECTED",
     val vehicleAvailable: Boolean = false, val bluetoothSupported: Boolean = false, val locationRequired: Boolean = false,
     val stale: Boolean = false, val lastDataAtMs: Long = 0, val lastDataLabel: String = "",
-)
+    val soc: Int? = null, val lastSoc: Int? = null, val lastSocAtMs: Long = 0,
+    val remainingCapacityAh: Double? = null, val nominalCapacityAh: Double? = null, val cycleCount: Int? = null,
+    val softwareVersion: String = "", val hardwareVersion: String = "",
+    val mosChargeOn: Boolean? = null, val mosDischargeOn: Boolean? = null,
+    val protectionMask: Int? = null, val protectionText: String = "",
+    val balanceMask: Int? = null, val cellCount: Int? = null,
+    val cellVoltages: List<Double> = emptyList(), val temperatures: List<Double> = emptyList(),
+    val pollIntervalSec: Int = DeviceExternalPollInterval.DEFAULT_SEC,
+) {
+    /** 爱车页优先使用的保护板电量：实时值优先，否则用最后一次成功读数。 */
+    val displaySoc: Int? get() = soc?.takeIf { it in 0..100 } ?: lastSoc?.takeIf { it in 0..100 }
+    /** 断开后仍可展示的缓存读数。 */
+    val hasCachedTelemetry: Boolean get() = displaySoc != null || lastDataAtMs > 0 || voltage != null ||
+        current != null || power != null || cellVoltages.isNotEmpty() || temperatures.isNotEmpty()
+}
 
 public data class DeviceHostSnapshot(
     val controller: JsonObject = JsonObject(emptyMap()), val controllerRevision: String = "",

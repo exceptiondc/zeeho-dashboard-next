@@ -304,8 +304,18 @@ final class Notify {
             NativeStore.scopeSp(c, key).edit().remove(MONITOR_ROUTE_EPOCH).apply();
     }
 
+    /** 已配对保护板时，通知电量改用最近一次保护板读数。 */
+    private static NativeStore.Status overlayBmsSoc(Context c, NativeStore.Status status) {
+        NativeStore.Status copy = status.copy();
+        int soc = ExternalBatterySoc.lastSocForVin(c, status.vin);
+        if (soc >= 0 && soc <= 100) copy.soc = soc;
+        return copy;
+    }
+
     private static void monitorVehicle(Context c, MonitorIdentity.VehicleTicket t, NativeStore.Status s,
                                        NativeStore.Status old, JSONObject accepted, AppLog.Scope scope) {
+        s = overlayBmsSoc(c, s);
+        old = overlayBmsSoc(c, old);
         long at = Math.max(s.updatedAt, s.batteryAt);
         if (accepted.has("charging") && !accepted.isNull("charging") && s.chargeKnown) {
             // Source handoff shares only the continuously authorised presentation phase.

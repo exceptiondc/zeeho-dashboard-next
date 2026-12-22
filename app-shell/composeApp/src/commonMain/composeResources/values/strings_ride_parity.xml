@@ -95,7 +95,8 @@
     <string name="ride_parity_track">Recorded track</string>
     <string name="ride_parity_track_offline">Recorded path preview only; map tiles and live positioning are unavailable. Gaps are not connected.</string>
     <string name="ride_parity_trip">Ride detail</string>
-    <string name="ride_parity_trip_energy">Measured SOC drop</string>
+    <string name="ride_parity_trip_energy">Trip energy used</string>
+    <string name="ride_parity_day_energy">Day energy used</string>
     <string name="ride_parity_trips">Trips</string>
     <string name="ride_parity_truncated">This session was truncated. The chart contains only retained measurements.</string>
     <string name="ride_parity_vehicle_position">Vehicle position</string>

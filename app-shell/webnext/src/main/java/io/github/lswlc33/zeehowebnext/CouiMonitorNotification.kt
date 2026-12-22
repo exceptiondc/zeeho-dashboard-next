@@ -22,13 +22,14 @@ internal object CouiMonitorNotification {
         val now = System.currentTimeMillis()
         val prefs = CouiRangeStore.read(context, session)
         val ledger = if (prefs.mode == "estimated") readChargeLedger(context, session) else ChargeLedger(emptyList())
-        val display = CouiRangeStore.statusDisplay(status, ledger, prefs, now)
+        val shown = ExternalBatterySoc.overlayStatus(context, status)
+        val display = CouiRangeStore.statusDisplay(context, shown, ledger, prefs, now)
         val range = when {
             display.empty -> context.getString(R.string.cb_depleted)
             display.low -> context.getString(R.string.cb_reserve)
             else -> display.value?.let { context.getString(R.string.monitor_status_range, homeFormat(it, 0)) } ?: unknown
         }
-        val soc = status.soc.takeIf { it in 0..100 }?.let { context.getString(R.string.monitor_status_soc, it) } ?: unknown
+        val soc = shown.soc.takeIf { it in 0..100 }?.let { context.getString(R.string.monitor_status_soc, it) } ?: unknown
         val voltage = status.voltage.takeIf { it.isFinite() && it > 0 }
             ?.let { context.getString(R.string.monitor_status_voltage, homeFormat(it, 1)) } ?: unknown
         val time = maxOf(status.updatedAt, status.batteryAt).takeIf { it > 0 && it <= now }

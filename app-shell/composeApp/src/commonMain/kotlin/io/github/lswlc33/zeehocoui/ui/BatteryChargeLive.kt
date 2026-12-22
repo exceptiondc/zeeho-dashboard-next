@@ -5,6 +5,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import io.github.lswlc33.zeehocoui.data.AppRepository
 import io.github.lswlc33.zeehocoui.data.AppState
 import io.github.lswlc33.zeehocoui.data.AppFeatureIdentity
+import io.github.lswlc33.zeehocoui.platform.LocalDeviceHostPort
 import io.github.lswlc33.zeehoshared.BatteryAnalysis
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.ui.home.HomeChargingModel
@@ -90,7 +91,17 @@ internal fun rememberBatteryChargeHomeModel(repository: AppRepository, state: Ap
     }
     val home = state.responses["vehicle_home"]?.takeIf { it.ok }?.obj()
     val battery = state.responses["battery_info"]?.takeIf { it.ok }?.obj()
-    val readings = batteryChargeReadings(home, battery, detail?.analysis?.scale ?: 1)
+    val devicePort = LocalDeviceHostPort.current
+    val external = remember(devicePort, identity) { identity?.let { devicePort?.homeExternal(it) } }?.collectAsState()
+    val live = external?.value
+    val readings = batteryChargeReadings(home, battery, detail?.analysis?.scale ?: 1).let { vehicle ->
+        if (live?.remembered == null && live?.hasCachedTelemetry != true) vehicle
+        else vehicle.copy(
+            powerW = live?.power?.let { kotlin.math.abs(it) } ?: vehicle.powerW,
+            currentA = live?.current?.let { kotlin.math.abs(it) } ?: vehicle.currentA,
+            temperatureC = live?.temperature ?: vehicle.temperatureC,
+        )
+    }
     val etaAt = batteryChargeEtaAt(detail?.chargeHistory, Clock.System.now().toEpochMilliseconds())
     return HomeChargingModel(
         title = etaAt?.let { stringResource(Res.string.battery_charge_eta_at, batteryChargeClock(it)) }

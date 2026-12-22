@@ -82,7 +82,8 @@ internal object CouiRangeStore {
     fun attachDerivedRangeMetrics(context: Context, session: NativeStore.Session, packet: JSONObject, old: NativeStore.Status) {
         val vin = session.vin
         if (vin.isBlank()) return
-        val soc = if (packet.has("soc") && !packet.isNull("soc")) packet.optDouble("soc", Double.NaN) else old.soc.takeIf { it in 0..100 }?.toDouble() ?: Double.NaN
+        val vehicleSoc = if (packet.has("soc") && !packet.isNull("soc")) packet.optDouble("soc", Double.NaN) else old.soc.takeIf { it in 0..100 }?.toDouble() ?: Double.NaN
+        val soc = ExternalBatteryHistory.lastSoc(context, vin)?.toDouble() ?: vehicleSoc
         val totalM = if (packet.has("totalMile") && !packet.isNull("totalMile")) packet.optInt("totalMile", -1) else old.totalMile
         val rangeM = if (packet.has("rangeMile") && !packet.isNull("rangeMile")) packet.optInt("rangeMile", -1) else old.rangeMile
         val charge = if (packet.has("charging") && !packet.isNull("charging")) packet.optInt("charging", -1) else if (old.chargeKnown) old.charge else -1
@@ -142,7 +143,8 @@ internal object CouiRangeStore {
         val prefs = if (session != null) read(context, session) else CouiRangePreferences()
         val homeJson = runCatching { if (status.homeRangeInputs.isNotBlank()) JSONObject(status.homeRangeInputs) else null }.getOrNull()
         val batteryJson = runCatching { if (status.batteryRangeInputs.isNotBlank()) JSONObject(status.batteryRangeInputs) else null }.getOrNull()
-        val soc = batteryJson?.let { number(it, "bmssoc", "soc", "batteryLevel") }
+        val soc = ExternalBatteryHistory.lastSoc(context, vin)?.toDouble()
+            ?: batteryJson?.let { number(it, "bmssoc", "soc", "batteryLevel") }
             ?: homeJson?.let { number(it, "bmssoc", "soc", "batteryLevel") }
             ?: status.soc.takeIf { it in 0..100 }?.toDouble()
         val charging = when (homeJson?.optString("chargeState")) {
@@ -178,7 +180,7 @@ internal object CouiRangeStore {
             .put("bmssoc", number(battery, "bmssoc", "soc", "batteryLevel") ?: JSONObject.NULL).toString())
     }
 
-    fun statusDisplay(status: NativeStore.Status, ledger: ChargeLedger, prefs: CouiRangePreferences,
+    fun statusDisplay(context: Context, status: NativeStore.Status, ledger: ChargeLedger, prefs: CouiRangePreferences,
         now: Long = System.currentTimeMillis()): CouiRangeDisplay {
         // Status already contains the canonical value projected by the native feed.
         // Keep the old parameters for source compatibility, but never recompute from per10/SOC.
@@ -186,7 +188,10 @@ internal object CouiRangeStore {
         fun inputSoc(raw: String): Double? = runCatching {
             JSONObject(raw).let { number(it, "bmssoc", "soc", "batteryLevel") }
         }.getOrNull()
-        val soc = inputSoc(status.batteryRangeInputs) ?: inputSoc(status.homeRangeInputs)
+        // 已配对保护板时，耗尽/保底判断改用嘉佰达电量，车辆上报的 0% 不能当成没电。
+        val soc = ExternalBatteryHistory.lastSoc(context, status.vin)?.toDouble()
+            ?: inputSoc(status.batteryRangeInputs) ?: inputSoc(status.homeRangeInputs)
+            ?: status.soc.takeIf { it in 0..100 }?.toDouble()
         return CouiRangeDisplay(
             value,
             low = prefs.mode != "default" && soc != null && soc > 0 && soc <= 5,
@@ -216,9 +221,39 @@ internal object CouiRangeStore {
     fun load(context: Context, state: CouiState, captured: NativeStore.Session, ledger: ChargeLedger,
         dischargeTrips: List<CouiDischargeTrip> = emptyList()): CouiRangeSnapshot {
         val nominal = CouiBatteryStore.nominal(context, captured.vin)
-        return snapshot(state, ledger, read(context, captured),
+        val loaded = withExternalSoc(context, captured.vin, snapshot(state, ledger, read(context, captured),
             if (nominal.optString("src") == "manual") number(nominal.opt("ah")) else null,
-            dischargeTrips = dischargeTrips)
+            dischargeTrips = dischargeTrips))
+        if (loaded.preferences.mode != "estimated" || loaded.reading.remainingAh == null) return loaded
+        val estimate = CouiRangePolicy.estimateDynamic(dischargeTrips, loaded.reading, System.currentTimeMillis())
+        val display = CouiRangePolicy.display(loaded.preferences, loaded.reading, null, estimate)
+        return loaded.copy(estimate = estimate, display = display)
+    }
+
+    /** 已配对保护板时，续航改用嘉佰达电量，不再沿用车辆上报的不准电量。 */
+    fun withExternalSoc(context: Context, vin: String, snapshot: CouiRangeSnapshot): CouiRangeSnapshot {
+        val sample = ExternalBatteryHistory.lastSample(context, vin)
+        val soc = sample?.soc?.toDouble() ?: ExternalBatteryHistory.lastSoc(context, vin)?.toDouble() ?: return snapshot
+        val remainingAh = sample?.remainingAh
+        val nominalAh = sample?.nominalAh
+        val reading = snapshot.reading.copy(soc = soc, remainingAh = remainingAh, nominalAh = nominalAh)
+        val estimate = if (snapshot.preferences.mode == "estimated") {
+            val kmPerAh = snapshot.estimate.kmPerAh
+            when {
+                kmPerAh != null && remainingAh != null -> snapshot.estimate.copy(
+                    remainingKm = kotlin.math.floor(kmPerAh * CouiRangePolicy.usableAh(remainingAh, nominalAh) * 10.0 + 0.5) / 10.0,
+                    reason = "",
+                )
+                snapshot.estimate.fullKm != null && snapshot.estimate.fullKm.isFinite() && snapshot.estimate.fullKm > 0 -> snapshot.estimate.copy(
+                    remainingKm = kotlin.math.floor(snapshot.estimate.fullKm * CouiRangePolicy.usable(soc) / 10.0 + 0.5) / 10.0,
+                    reason = "",
+                )
+                else -> snapshot.estimate
+            }
+        } else snapshot.estimate
+        val api = snapshot.display.value.takeIf { snapshot.preferences.mode == "default" }
+        val display = CouiRangePolicy.display(snapshot.preferences, reading, api, estimate)
+        return snapshot.copy(reading = reading, estimate = estimate, display = display)
     }
 
     fun attach(packet: JSONObject, data: CouiRangeSnapshot) {

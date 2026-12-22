@@ -180,7 +180,8 @@ fun CouiHistoryPage(
                 "battery_history" -> withContext(Dispatchers.IO) {
                     val session = NativeStore.snapshot(context)
                     if (!historySessionMatches(session, state)) throw IllegalStateException("stale")
-                    val report = JSONObject(BatteryHistory.report(context, session.vin, range))
+                    val report = ExternalBatteryHistory.overlayReport(context, session.vin, range,
+                        JSONObject(BatteryHistory.report(context, session.vin, range)))
                     if (!NativeStore.sameVehicle(context, session)) throw IllegalStateException("stale")
                     HistoryLoad(battery = report)
                 }
@@ -749,7 +750,8 @@ private suspend fun rideDayTripEnergy(
     val from = bounds.values.minOfOrNull { it.first } ?: return@withContext emptyMap()
     val to = bounds.values.maxOfOrNull { it.last } ?: return@withContext emptyMap()
     if (to - from > 31 * 24 * 60 * 60_000L) return@withContext emptyMap()
-    val report = JSONObject(BatteryHistory.spanReport(context, session.vin, from, to))
+    val report = ExternalBatteryHistory.spanReport(context, session.vin, from, to)
+        ?: JSONObject(BatteryHistory.spanReport(context, session.vin, from, to))
     if (!report.optBoolean("ok", false) || report.optBoolean("truncated", false)) return@withContext emptyMap()
     val rows = report.optJSONArray("points") ?: return@withContext emptyMap()
     if (rows.length() > 10_000) return@withContext emptyMap()

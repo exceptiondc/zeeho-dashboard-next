@@ -206,7 +206,7 @@ fun CouiExternalDevicesPage(
             }
         },
     ) {
-        if (state.telemetryDevice != null) item(key = "external_telemetry") {
+        if (state.telemetryDevice != null || state.lastSoc != null || state.reading.hasSample() || state.lastDataAtMs > 0) item(key = "external_telemetry") {
             ExternalTelemetrySurface(state, Modifier.fillMaxWidth().padding(horizontal = ExternalDevicesUiDefaults.Margin)
                 .padding(bottom = ExternalDevicesUiDefaults.Margin))
         }
@@ -302,7 +302,7 @@ fun CouiExternalTelemetryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (state.telemetryDevice != null) ExternalTelemetrySurface(state, modifier, onClick)
+    if (state.telemetryDevice != null || state.lastSoc != null || state.reading.hasSample() || state.lastDataAtMs > 0) ExternalTelemetrySurface(state, modifier, onClick)
 }
 
 @Composable
@@ -313,7 +313,9 @@ private fun ExternalTelemetrySurface(
 ) {
     val unknown = stringResource(R.string.cext_unknown_value)
     val reading = state.reading
+    val displaySoc = reading.soc ?: state.lastSoc
     val values = listOf(
+        R.string.cext_soc to (displaySoc?.let { "$it%" } ?: unknown),
         R.string.cext_voltage to externalNumber(reading.voltage, 2, unknown),
         R.string.cext_current to externalNumber(reading.current, 2, unknown),
         R.string.cext_power to externalNumber(reading.power, 0, unknown),
@@ -325,6 +327,13 @@ private fun ExternalTelemetrySurface(
             ExternalChargeState.IDLE -> stringResource(R.string.cext_idle)
             null -> unknown
         },
+        R.string.cext_remaining to externalNumber(reading.remainingCapacityAh, 2, unknown),
+        R.string.cext_nominal to externalNumber(reading.nominalCapacityAh, 2, unknown),
+        R.string.cext_cycles to (reading.cycleCount?.toString() ?: unknown),
+        R.string.cext_cells to (reading.cellCount?.toString() ?: unknown),
+        R.string.cext_protection to (externalProtectionLabels(reading.protectionMask).joinToString("、").ifBlank { unknown }),
+        R.string.cext_software to (reading.softwareVersion ?: unknown),
+        R.string.cext_hardware to (reading.hardwareVersion ?: unknown),
     )
     HomeSurfaceCard(
         modifier = modifier,
@@ -333,7 +342,7 @@ private fun ExternalTelemetrySurface(
         onClick = onClick,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-            Text(state.telemetryDevice?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.cext_unnamed_device),
+            Text((state.telemetryDevice ?: state.remembered)?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.cext_unnamed_device),
                 modifier = Modifier.weight(1f), style = COUITheme.textStyles.bodyM,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(stringResource(externalConnectionLabel(state.connection)), modifier = Modifier.weight(1f),
@@ -356,11 +365,21 @@ private fun ExternalTelemetrySurface(
                 }
             }
         }
+        reading.cellVoltages?.takeIf { it.isNotEmpty() }?.let { cells ->
+            Text(stringResource(R.string.cext_cell_list), style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)
+            Text(cells.mapIndexed { index, value -> "${index + 1}:" + externalNumber(value.takeIf { it.isFinite() }, 3, unknown) }.joinToString("  "),
+                style = COUITheme.textStyles.bodyS)
+        }
+        reading.temperatures?.takeIf { it.isNotEmpty() }?.let { temps ->
+            Text(stringResource(R.string.cext_temp_list) + " " + temps.joinToString(" / ") { externalNumber(it, 1, unknown) },
+                modifier = Modifier.padding(top = 4.dp), style = COUITheme.textStyles.bodyS)
+        }
         val description = when {
-            state.lastDataAtMs <= 0 -> stringResource(R.string.cext_no_data)
-            state.stale -> stringResource(R.string.cext_stale)
-            else -> stringResource(R.string.cext_last_data,
+            state.lastDataAtMs > 0 -> stringResource(R.string.cext_last_update,
                 DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(state.lastDataAtMs)))
+            reading.soc == null && state.lastSoc != null -> stringResource(R.string.cext_last_soc, state.lastSoc.toString())
+            state.stale -> stringResource(R.string.cext_stale)
+            else -> stringResource(R.string.cext_no_data)
         }
         Text(description, style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)
         Text(stringResource(R.string.cext_sign_note), modifier = Modifier.padding(top = 4.dp),

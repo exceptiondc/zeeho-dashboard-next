@@ -28,6 +28,8 @@ final class Alerts {
     }
 
     static void checkStatus(Context c, NativeStore.Status s, NativeStore.Status old, boolean foreground, boolean onlineUpdated) {
+        s = overlayBmsSoc(c, s);
+        old = overlayBmsSoc(c, old);
         if (s.soc >= 25 || (s.chargeKnown && (s.charge == 1 || s.charge == 2))) {
             NativeStore.setLowNotified(c, false);
         }
@@ -47,6 +49,8 @@ final class Alerts {
     /** Monitor input is a clock-filtered, already accepted sample. This path never fetches. */
     static void checkStatus(Context c, MonitorIdentity.VehicleTicket t, NativeStore.Status s,
                             NativeStore.Status old, JSONObject accepted) {
+        s = overlayBmsSoc(c, s);
+        old = overlayBmsSoc(c, old);
         long at = Math.max(s.updatedAt, s.batteryAt);
         boolean charging = s.chargeKnown && (s.charge == 1 || s.charge == 2);
         if (charging || s.soc >= 25) PendingEvents.forget(c, t, PendingEvents.LOW);
@@ -58,6 +62,14 @@ final class Alerts {
         }
         monitorTire(c, t, accepted, "Front", PendingEvents.TIRE_FRONT, accepted.optLong("tireAtFront", 0));
         monitorTire(c, t, accepted, "Rear", PendingEvents.TIRE_REAR, accepted.optLong("tireAtRear", 0));
+    }
+
+    /** 已配对保护板时，低电量判断改用最近一次保护板电量。 */
+    private static NativeStore.Status overlayBmsSoc(Context c, NativeStore.Status status) {
+        NativeStore.Status copy = status.copy();
+        int soc = ExternalBatterySoc.lastSocForVin(c, status.vin);
+        if (soc >= 0 && soc <= 100) copy.soc = soc;
+        return copy;
     }
 
     private static void monitorTire(Context c, MonitorIdentity.VehicleTicket t, JSONObject accepted,

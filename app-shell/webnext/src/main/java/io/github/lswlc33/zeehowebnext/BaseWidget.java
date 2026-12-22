@@ -123,6 +123,10 @@ abstract class BaseWidget extends AppWidgetProvider {
         // 现在：指定的车没有快照就是没有，下面按「无数据」如实画（电量显示 —）。
         if (s == null && myVin.equals(NativeStore.vin(c))) s = NativeStore.status(c);
         if (s == null) s = new NativeStore.Status();
+        else s = s.copy();
+        // 已配对保护板时，小组件电量改用最近一次读到的保护板 SOC。
+        int bmsSoc = ExternalBatterySoc.lastSocForVin(c, myVin);
+        if (bmsSoc >= 0 && bmsSoc <= 100) s.soc = bmsSoc;
         WidgetTheme.Size size = WidgetTheme.sizeOf(c, m, id, nominal);
         // -1 沿用调用者捕获的系统深浅；2/3 只扩充外观，布尔深浅链仍供布局与点击复用。
         Config config = configFor(c, id);

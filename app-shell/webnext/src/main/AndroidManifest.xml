@@ -193,6 +193,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|location" />
 
+        <!-- 记住保护板后保持蓝牙连接，靠近车辆时自动重连并刷新最后电量。 -->
+        <service
+            android:name=".ExternalDeviceKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <!-- 车机投屏：mediaProjection 类型的前台服务。
              exported=false —— 只由本应用 startForegroundService 拉起，不让外部拉起；
              录屏授权（MediaProjection token）通过 Intent 带进来，见 CastService.EXTRA_RESULT_DATA。 -->

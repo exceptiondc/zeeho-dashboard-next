@@ -332,12 +332,16 @@ fun CouiVehicleSettingsPage(
     fun settingSnapshot() = VehicleSettingsSnapshot(values, battery, capabilities, chargeOptions,
         inductiveGeneration, speedReadValid, tireSettingsLoaded = tireSettings?.identity == localIdentity,
         meterBatteryConfirmed = meterBattery != null && batteryLease.isActive)
-    val lithiumReadings = CouiVehicleSettingResolver.hasLithiumReadings(settingSnapshot())
+    val bmsSample = ExternalBatteryHistory.lastSample(context, vin)
+    val bmsRemembered = ExternalBatteryHistory.remembered(context, vin)
+    val lithiumReadings = CouiVehicleSettingResolver.hasLithiumReadings(settingSnapshot()) || bmsRemembered
     val batterySummary = stringResource(R.string.cbt_live_summary,
-        couiBatteryNativeNumber(battery, "voltage")?.let { couiHistoryNumber(it, 1) } ?: "—",
-        couiBatteryNativeTempC(battery)?.let { couiHistoryNumber(it, 1) } ?: "—")
-    val batteryVoltage = couiBatteryNativeNumber(battery, "voltage")?.let { couiHistoryNumber(it, 1) }
-    val batteryTemp = couiBatteryNativeTempC(battery)?.let { couiHistoryNumber(it, 1) }
+        (bmsSample?.voltage ?: couiBatteryNativeNumber(battery, "voltage"))?.let { couiHistoryNumber(it, 1) } ?: "—",
+        (bmsSample?.temperature ?: couiBatteryNativeTempC(battery))?.let { couiHistoryNumber(it, 1) } ?: "—")
+    val batteryVoltage = (bmsSample?.voltage ?: couiBatteryNativeNumber(battery, "voltage"))?.let { couiHistoryNumber(it, 1) }
+    val batteryTemp = (bmsSample?.temperature ?: couiBatteryNativeTempC(battery))?.let { couiHistoryNumber(it, 1) }
+    val batterySoc = (bmsSample?.soc ?: ExternalBatteryHistory.lastSoc(context, vin))?.toString()
+    val batteryCurrent = bmsSample?.current?.let { couiHistoryNumber(it, 2) }
     val activeWritingKeys = listOf(
         writingKey.takeIf { writing && it.isNotBlank() },
         "local-seat-visibility".takeIf { seatSaving },
@@ -412,7 +416,7 @@ fun CouiVehicleSettingsPage(
         onEdit = { spec -> editor = spec.android(); editorChoice = null; editorOpen = true }, onOpen = onOpen,
         groupHeader = { group, title, count, expanded, toggle -> GroupHeaderRow(title, count, expanded, groupIcon(group.android()), toggle) },
         platformRow = { sharedRow ->
-            if (sharedRow.canOpen && (sharedRow.setting == null || sharedRow.setting?.spec?.let { it.rowKey == "batteryInfo" && lithiumReadings || it.bodyKind in setOf("tire_band", "ck_mode") } == true)) {
+            if ((sharedRow.canOpen || sharedRow.setting?.spec?.rowKey == "batteryInfo" && lithiumReadings) && (sharedRow.setting == null || sharedRow.setting?.spec?.let { it.rowKey == "batteryInfo" && lithiumReadings || it.bodyKind in setOf("tire_band", "ck_mode") } == true)) {
                 val row = sharedRow.android()
                                     val definition = row.definition
                                     val resolved = row.setting
@@ -464,7 +468,7 @@ fun CouiVehicleSettingsPage(
                                         }
                                     if (spec.rowKey == "batteryInfo" && lithiumReadings) {
                                         ArrowPreference(title = stringResource(spec.title), summary = batterySummary,
-                                            enabled = resolved.canOpen, onClick = { batteryInfoSheet = true })
+                                            enabled = resolved.canOpen || lithiumReadings, onClick = { batteryInfoSheet = true })
                                     } else if (spec.bodyKind == "tire_band") {
                                         // 逐轮配置来自云端传感器接口，不读取旧本地偏好。
                                         ArrowPreference(
@@ -672,7 +676,11 @@ fun CouiVehicleSettingsPage(
                     CardListGroup {
                         item {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                SettingBatteryStat(stringResource(R.string.cb_soc), batterySoc, "%", Modifier.weight(1f))
                                 SettingBatteryStat(stringResource(R.string.cb_voltage), batteryVoltage, "V", Modifier.weight(1f))
+                            }
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                SettingBatteryStat(stringResource(R.string.cb_current), batteryCurrent, "A", Modifier.weight(1f))
                                 SettingBatteryStat(stringResource(R.string.cb_temperature), batteryTemp, "℃", Modifier.weight(1f))
                             }
                         }

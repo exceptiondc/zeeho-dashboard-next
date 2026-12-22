@@ -2,7 +2,21 @@
 <resources>
     <string name="cext_title">Connect external device</string>
     <string name="cext_telemetry_title">External battery data</string>
+    <string name="cext_soc">SOC · %</string>
     <string name="cext_voltage">Voltage · V</string>
+    <string name="cext_remaining">Remaining · Ah</string>
+    <string name="cext_nominal">Nominal · Ah</string>
+    <string name="cext_cycles">Cycles</string>
+    <string name="cext_cells">Cells</string>
+    <string name="cext_protection">Protection</string>
+    <string name="cext_software">Software</string>
+    <string name="cext_hardware">Hardware</string>
+    <string name="cext_cell_list">Cell voltages · V</string>
+    <string name="cext_temp_list">Temperatures · °C</string>
+    <string name="cext_last_soc">Last SOC: %1$s%%</string>
+    <string name="cext_last_update">Last update: %1$s</string>
+    <string name="cext_keepalive_title">Battery auto-connect</string>
+    <string name="cext_keepalive_text">Reconnects to the battery BMS when you approach the vehicle</string>
     <string name="cext_current">Current · A</string>
     <string name="cext_power">Power · W</string>
     <string name="cext_delta">Cell delta · mV</string>

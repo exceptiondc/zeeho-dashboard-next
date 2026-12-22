@@ -10,6 +10,7 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.battery.*
+import io.github.lswlc33.zeehocoui.platform.LocalDeviceHostPort
 import io.github.lswlc33.zeehoshared.BatteryAnalysis
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -61,10 +62,11 @@ internal fun HistoryPage(repository: AppRepository, state: AppState, onBack: () 
         try {
             val reply = repository.callFeature(capture, "battery_info")
             if (!current()) return@LaunchedEffect
-            failed = !reply.ok
             val result = host?.read(HistoryReadRequest(identity, range, includeAnalysis = true, force = revision > 0))
-            if (current() && result?.identity == identity) local = result
-            else if (host != null && current()) failed = true
+            if (current() && result?.identity == identity) {
+                local = result
+                failed = result.error
+            } else if (current()) failed = host != null || !reply.ok
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { if (current()) failed = true }
         finally { if (current()) loading = false }
@@ -86,7 +88,9 @@ internal fun HistoryPage(repository: AppRepository, state: AppState, onBack: () 
             override fun formatTime(timeMs: Long): String = formatBatteryObservationTime(timeMs)
         }
     }
-    BatteryHistoryPage(port, onBack, overlays = {
+    val devicePort = LocalDeviceHostPort.current
+    val external = remember(devicePort, identity) { identity?.let { devicePort?.homeExternal(it) } }?.collectAsState()
+    BatteryHistoryPage(port, onBack, live = external?.value, overlays = {
         AndroidRideBatterySettings(settings, snapshot, identity, repository, host,
             onDismiss = { settings = false }, onSaved = { revision++ })
     })

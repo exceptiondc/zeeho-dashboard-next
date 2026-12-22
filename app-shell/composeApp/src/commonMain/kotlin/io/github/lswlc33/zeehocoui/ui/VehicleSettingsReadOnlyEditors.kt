@@ -29,10 +29,11 @@ internal fun vehicleSettingsSeatLabel(mode: CouiVehicleSettingPolicy.SeatVisibil
 }
 
 @Composable
-internal fun vehicleSettingsBatterySummary(battery: JsonObject?): String {
+internal fun vehicleSettingsBatterySummary(battery: JsonObject?, live: DeviceExternalSnapshot? = null): String {
     fun number(value: Double?): String = value?.let { ((it * 10).roundToInt() / 10.0).toString() } ?: "—"
     return stringResource(Res.string.vsp_live_summary,
-        number(couiBatteryNativeNumber(battery, "voltage")), number(couiBatteryNativeTempC(battery)))
+        number(live?.voltage ?: couiBatteryNativeNumber(battery, "voltage")),
+        number(live?.temperature ?: couiBatteryNativeTempC(battery)))
 }
 
 internal fun vehicleSettingsTireSummary(draft: VehicleSettingsTireDraft?, text: (Int, List<Any>) -> String): String =
@@ -94,9 +95,13 @@ internal fun VehicleSettingsTireBandSheet(
 
 @Composable
 internal fun VehicleSettingsBatteryInfoSheet(show: Boolean, battery: JsonObject?, onDismiss: () -> Unit,
-    onHistory: () -> Unit, text: (Int, List<Any>) -> String) {
+    onHistory: () -> Unit, text: (Int, List<Any>) -> String, live: DeviceExternalSnapshot? = null) {
     fun string(id: Int) = text(id, emptyList())
-    val summary = vehicleSettingsBatterySummary(battery)
+    val summary = listOfNotNull(
+        vehicleSettingsBatterySummary(battery, live),
+        live?.displaySoc?.let { "$it%" },
+        live?.current?.let { "$it A" },
+    ).joinToString(" · ")
     CouiBottomSheet(show = show, title = string(VehicleSettingsText.cv_battery_info), subtitle = string(VehicleSettingsText.cbt_live_hint), onDismiss = onDismiss) {
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             CardListGroup {

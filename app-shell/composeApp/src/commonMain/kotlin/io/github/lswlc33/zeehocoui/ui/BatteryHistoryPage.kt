@@ -8,6 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.lswlc33.zeehocoui.platform.DeviceExternalSnapshot
+import io.github.lswlc33.zeehocoui.platform.LocalDeviceHostPort
+import io.github.lswlc33.zeehocoui.ui.AndroidDeviceExternalPollSetting
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.ui.batteryChargeEnergy
 import io.github.lswlc33.zeehocoui.ui.batteryChargeEnergySummary
@@ -26,7 +29,7 @@ import org.jetbrains.compose.resources.stringResource
 import kotlin.math.round
 
 @Composable
-fun BatteryHistoryPage(port: BatteryHistoryPort, onBack: () -> Unit, modifier: Modifier = Modifier, overlays: @Composable () -> Unit = {}) {
+fun BatteryHistoryPage(port: BatteryHistoryPort, onBack: () -> Unit, modifier: Modifier = Modifier, live: DeviceExternalSnapshot? = null, overlays: @Composable () -> Unit = {}) {
     val state by port.state.collectAsState()
     val (pulling, pull) = rememberCouiPullRefresh(state.loading, port::refresh)
     CouiPage(title = stringResource(Res.string.bsh_title), subtitle = state.vehicleName,
@@ -40,7 +43,7 @@ fun BatteryHistoryPage(port: BatteryHistoryPort, onBack: () -> Unit, modifier: M
             }
         }) {
         item("battery_sections") {
-            BatteryHistorySections(state, port::selectRange, port::openChargeSession, formatTime = port::formatTime)
+            BatteryHistorySections(state, port::selectRange, port::openChargeSession, formatTime = port::formatTime, live = live)
         }
     }
 }
@@ -53,6 +56,7 @@ fun BatteryHistorySections(
     onOpenChargeSession: (String) -> Unit,
     modifier: Modifier = Modifier,
     formatTime: (Long) -> String = { it.toString() },
+    live: DeviceExternalSnapshot? = null,
 ) {
     key(state.identity) {
         Column(modifier) {
@@ -62,6 +66,11 @@ fun BatteryHistorySections(
             else {
                 if (state.readOnly) BatteryNotice(stringResource(Res.string.bsh_demo))
                 if (state.error) BatteryNotice(stringResource(Res.string.bsh_read_error))
+                BatteryBmsLiveSection(live)
+                if (live?.remembered == null && live?.hasCachedTelemetry != true) BatteryCard {
+                    AndroidDeviceExternalPollSetting(LocalDeviceHostPort.current?.externalPollIntervalSec()
+                        ?: io.github.lswlc33.zeehocoui.platform.DeviceExternalPollInterval.DEFAULT_SEC)
+                }
                 BatteryHealthSection(state.analysis, localAnalysisAvailable = state.localAnalysisAvailable)
                 BatteryHistorySection(state.analysis, state.range, state.loading, onRangeChange, formatTime,
                     localAnalysisAvailable = state.localAnalysisAvailable)
@@ -69,6 +78,38 @@ fun BatteryHistorySections(
                 BatteryChargeRecordsSection(state, onOpenChargeSession, formatTime = formatTime)
             }
         }
+    }
+}
+
+@Composable
+fun BatteryBmsLiveSection(live: DeviceExternalSnapshot?, modifier: Modifier = Modifier) {
+    val snapshot = live?.takeIf { it.remembered != null || it.hasCachedTelemetry } ?: return
+    BatteryCard(modifier) {
+        BatteryHeading(stringResource(Res.string.bsh_bms_live),
+            snapshot.lastDataLabel.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.bsh_bms_updated, it) }.orEmpty())
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            BatteryStat(stringResource(Res.string.bsh_soc), snapshot.displaySoc?.toString() ?: "—",
+                if (snapshot.displaySoc != null) "%" else "", Modifier.weight(1f))
+            BatteryStat(stringResource(Res.string.bsh_voltage), batteryNumberText(snapshot.voltage, 2),
+                if (snapshot.voltage != null) "V" else "", Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            BatteryStat(stringResource(Res.string.bsh_current), batteryNumberText(snapshot.current, 2),
+                if (snapshot.current != null) "A" else "", Modifier.weight(1f))
+            BatteryStat(stringResource(Res.string.bsh_power), batteryNumberText(snapshot.power, 0),
+                if (snapshot.power != null) "W" else "", Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            BatteryStat(stringResource(Res.string.bsh_temperature), batteryNumberText(snapshot.temperature, 1),
+                if (snapshot.temperature != null) "℃" else "", Modifier.weight(1f))
+            BatteryStat(stringResource(Res.string.bsh_capacity), batteryNumberText(snapshot.remainingCapacityAh, 2),
+                if (snapshot.remainingCapacityAh != null) "Ah" else "", Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            BatteryStat(stringResource(Res.string.bsh_delta), batteryNumberText(snapshot.deltaVoltage?.times(1000), 0),
+                if (snapshot.deltaVoltage != null) "mV" else "", Modifier.weight(1f))
+        }
+        AndroidDeviceExternalPollSetting(snapshot.pollIntervalSec)
     }
 }
 
@@ -123,6 +164,7 @@ private data class BatteryMetric(val key: String, val title: StringResource, val
 private val batteryMetrics = listOf(
     BatteryMetric("soc", Res.string.bsh_soc, "%"), BatteryMetric("v", Res.string.bsh_voltage, "V"),
     BatteryMetric("a", Res.string.bsh_current, "A"), BatteryMetric("w", Res.string.bsh_power, "W"),
+    BatteryMetric("temp", Res.string.bsh_temperature, "℃"), BatteryMetric("dv", Res.string.bsh_delta, "mV"),
 )
 
 @Composable

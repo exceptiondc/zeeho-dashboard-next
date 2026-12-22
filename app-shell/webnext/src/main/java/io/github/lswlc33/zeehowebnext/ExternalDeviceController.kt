@@ -32,10 +32,19 @@ class ExternalDeviceController internal constructor(
     private val ownerCurrent: () -> Boolean,
 ) {
     private val app = context.applicationContext
+    private val vehicleVin = vin
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val store = ExternalDeviceStore(app, externalVehicleSlot(vin))
-    private val mutableState = MutableStateFlow(ExternalDevicesState(remembered = store.read(), vehicleAvailable = externalVehicleSlot(vin) != null))
+    private val cachedReading = store.lastReading()
+    private val cachedAtMs = store.lastReadingAtMs()
+    private val mutableState = MutableStateFlow(ExternalDevicesState(
+        remembered = store.read(), vehicleAvailable = externalVehicleSlot(vin) != null,
+        reading = cachedReading ?: ExternalReading(), lastDataAtMs = cachedAtMs,
+        lastSoc = store.lastSoc() ?: cachedReading?.soc, lastSocAtMs = store.lastSocAtMs().takeIf { it > 0 } ?: cachedAtMs,
+        stale = cachedAtMs > 0 || cachedReading?.hasSample() == true,
+        pollIntervalSec = store.pollIntervalSec(),
+    ))
     val state: StateFlow<ExternalDevicesState> = mutableState.asStateFlow()
     private val manager = app.getSystemService(BluetoothManager::class.java)
     private val adapter get() = manager?.adapter
@@ -65,7 +74,8 @@ class ExternalDeviceController internal constructor(
     private var protocol: ExternalDeviceProtocol? = null
     private var lastLiveAt = 0L
     private var waitingSince = 0L
-    private val metricTimes = LongArray(6)
+    private val metricTimes = LongArray(16)
+    private var keepAlive = false
     private val records = linkedMapOf<String, ExternalScanDevice>()
     private var secret: String? = null
     private val receiver = object : BroadcastReceiver() {
@@ -80,14 +90,14 @@ class ExternalDeviceController internal constructor(
         scope.launch {
             while (isActive) {
                 delay(1_000)
-                if (!current() || !foreground) continue
+                if (!current() || !radioActive()) continue
                 refreshEnvironment()
                 val now = SystemClock.elapsedRealtime()
                 records.entries.removeAll { now - it.value.seenAtMs > 30_000 }
                 publishDevices()
                 expireMetrics(now)
                 val s = state.value
-                if (s.connection == ExternalConnectionState.CONNECTED && now - lastLiveAt > 15_000) {
+                if (s.connection == ExternalConnectionState.CONNECTED && now - lastLiveAt > dataTimeoutMs()) {
                     fail(ExternalError.DATA_TIMEOUT)
                 } else if (s.connection == ExternalConnectionState.WAITING_DATA && now - waitingSince > 15_000) {
                     fail(ExternalError.DATA_TIMEOUT)
@@ -111,22 +121,28 @@ class ExternalDeviceController internal constructor(
         reconnectEnabled = true
         refreshEnvironment()
         if (canReconnect() && canScan()) state.value.remembered?.let { beginConnection(it, retrying = true) }
+        syncKeepAlive()
     }
 
     fun setForeground(value: Boolean) {
         if (!current() || foreground == value) return
         foreground = value
         if (!value) {
-            reconnectAt = 0; pageScanRequested = false
-            stopScanner()
-            records.clear(); publishDevices()
-            closeGatt()
-            mutableState.value = state.value.copy(connection = ExternalConnectionState.DISCONNECTED,
-                activeDevice = null, reading = ExternalReading(), lastDataAtMs = 0, stale = false)
+            pageScanRequested = false
+            // 已记住保护板时保持扫描和连接，靠近车辆后才能自动连上并刷新最后电量。
+            if (!shouldKeepAlive()) {
+                reconnectAt = 0
+                stopScanner()
+                records.clear(); publishDevices()
+                closeGatt()
+                mutableState.value = state.value.copy(connection = ExternalConnectionState.DISCONNECTED,
+                    activeDevice = null, stale = state.value.lastDataAtMs > 0 || state.value.reading.hasSample())
+            }
         } else {
             refreshEnvironment()
             if (canReconnect() && canScan()) state.value.remembered?.let { beginConnection(it, retrying = true) }
         }
+        syncKeepAlive()
     }
 
     fun setPageVisible(value: Boolean) {
@@ -159,10 +175,11 @@ class ExternalDeviceController internal constructor(
             if (gatt != null) {
                 closeGatt()
                 mutableState.value = state.value.copy(connection = ExternalConnectionState.DISCONNECTED,
-                    activeDevice = null, reading = ExternalReading(), lastDataAtMs = 0, stale = false)
+                    activeDevice = null, stale = state.value.lastDataAtMs > 0 || state.value.reading.hasSample())
             }
         }
         if (canReconnect() && canScan() && reconnectAt == 0L) reconnectAt = SystemClock.elapsedRealtime() + 500
+        syncKeepAlive()
     }
 
     fun startScan() {
@@ -195,7 +212,8 @@ class ExternalDeviceController internal constructor(
         closeGatt()
         mutableState.value = state.value.copy(remembered = remembered, error = null)
         refreshEnvironment()
-        if (foreground && canConnect()) beginConnection(remembered, retrying = false)
+        if (radioActive() && canConnect()) beginConnection(remembered, retrying = false)
+        syncKeepAlive()
     }
 
     fun disconnect() {
@@ -203,24 +221,38 @@ class ExternalDeviceController internal constructor(
         manuallyDisconnected = true; reconnectAt = 0; pageScanRequested = false
         stopScanner(); closeGatt()
         mutableState.value = state.value.copy(connection = ExternalConnectionState.DISCONNECTED, activeDevice = null,
-            reading = ExternalReading(), lastDataAtMs = 0, stale = false, error = null)
+            stale = state.value.lastDataAtMs > 0 || state.value.reading.hasSample(), error = null)
+        syncKeepAlive()
     }
     fun forget() {
         if (!current()) return
         disconnect()
         if (!store.clear()) { setError(ExternalError.STORAGE_FAILED); return }
+        ExternalBatteryHistory.clear(app, vehicleVin)
         secret = null
-        mutableState.value = state.value.copy(remembered = null)
+        mutableState.value = state.value.copy(remembered = null, lastSoc = null, lastSocAtMs = 0,
+            reading = ExternalReading(), lastDataAtMs = 0, stale = false)
+        syncKeepAlive()
     }
+    /** 保存并立刻按新的采样间隔刷新；非法秒数直接拒绝。 */
+    fun setPollInterval(seconds: Int): Boolean {
+        if (!store.savePollInterval(seconds)) return false
+        mutableState.value = state.value.copy(pollIntervalSec = store.pollIntervalSec())
+        return true
+    }
+    private fun pollIntervalMs() = store.pollIntervalSec() * 1_000L
+    /** 超过两个刷新周期仍无新数据，才判定超时或过期。 */
+    private fun dataTimeoutMs() = pollIntervalMs() * 2 + 5_000L
     fun retry() {
         if (!current()) return
         reconnectEnabled = true; manuallyDisconnected = false; scanWanted = true; failures = 0; profileIndex = 0
         refreshEnvironment()
-        if (foreground && canConnect()) state.value.remembered?.let { beginConnection(it, retrying = true) }
+        if (radioActive() && canConnect()) state.value.remembered?.let { beginConnection(it, retrying = true) }
+        syncKeepAlive()
     }
     fun close() {
         if (closed) return
-        closed = true; stopScanner(); closeGatt(); scope.cancel()
+        closed = true; keepAlive = false; ExternalDeviceKeepAliveService.stop(app); stopScanner(); closeGatt(); scope.cancel()
         records.clear(); secret = null
         mutableState.value = ExternalDevicesState(vehicleAvailable = false)
         runCatching { app.unregisterReceiver(receiver) }
@@ -233,7 +265,10 @@ class ExternalDeviceController internal constructor(
         close()
         return false
     }
-    private fun canConnect() = current() && state.value.vehicleAvailable && foreground && state.value.permissionGranted && state.value.bluetoothEnabled
+    private fun radioActive() = foreground || keepAlive
+    private fun shouldKeepAlive() = reconnectEnabled && !manuallyDisconnected &&
+        state.value.remembered?.family?.supportsConnection == true && state.value.permissionGranted && state.value.bluetoothEnabled
+    private fun canConnect() = current() && state.value.vehicleAvailable && radioActive() && state.value.permissionGranted && state.value.bluetoothEnabled
     private fun canScan() = canConnect() && state.value.locationEnabled
     private fun canReconnect() = reconnectEnabled && scanWanted && !manuallyDisconnected && gatt == null &&
         state.value.remembered?.family?.supportsConnection == true
@@ -248,7 +283,7 @@ class ExternalDeviceController internal constructor(
         if (devices != state.value.devices) mutableState.value = state.value.copy(devices = devices)
     }
     private fun startScanner() {
-        if (!current() || scanCallback != null || !foreground || !wantsScanner() || !canScan() || handshaking() || SystemClock.elapsedRealtime() < nextScanAt) return
+        if (!current() || scanCallback != null || !radioActive() || !wantsScanner() || !canScan() || handshaking() || SystemClock.elapsedRealtime() < nextScanAt) return
         // Only explicit discovery on the devices page can scan beyond the saved address.
         val target = if (pageVisible && pageScanRequested) null else state.value.remembered?.id ?: return
         val scanner = runCatching { adapter?.bluetoothLeScanner }.getOrNull() ?: return
@@ -270,7 +305,7 @@ class ExternalDeviceController internal constructor(
         catch (_: Exception) { scanCallback = null; scanTarget = null; nextScanAt = SystemClock.elapsedRealtime() + 30_000; setError(ExternalError.SCAN_FAILED) }
     }
     private fun acceptScan(callback: ScanCallback, result: ScanResult) {
-        if (!current() || scanCallback !== callback || !foreground || !wantsScanner() || !state.value.permissionGranted) return
+        if (!current() || scanCallback !== callback || !radioActive() || !wantsScanner() || !state.value.permissionGranted) return
         try {
             val id = result.device.address
             if (scanTarget != null && (id != scanTarget || id != state.value.remembered?.id)) return
@@ -317,7 +352,7 @@ class ExternalDeviceController internal constructor(
         lastLiveAt = 0; waitingSince = 0; metricTimes.fill(0)
         mutableState.value = state.value.copy(activeDevice = device.copy(name = discovered.name), discoveredDevice = discovered,
             connection = if (retrying) ExternalConnectionState.RECONNECTING else ExternalConnectionState.CONNECTING,
-            reading = ExternalReading(), lastDataAtMs = 0, error = null, stale = false)
+            error = null, stale = state.value.lastDataAtMs > 0 || state.value.reading.hasSample())
         try {
             val remote = adapter?.getRemoteDevice(device.id) ?: throw IllegalStateException()
             gatt = remote.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE)
@@ -407,7 +442,7 @@ class ExternalDeviceController internal constructor(
             mutableState.value = state.value.copy(connection = ExternalConnectionState.WAITING_DATA)
             val decoder = protocol ?: return
             for (frame in decoder.initialFrames()) { if (!writeFrame(g, token, frame)) return; delay(100) }
-            while (currentCoroutineContext().isActive && foreground && g === gatt && token == generation) {
+            while (currentCoroutineContext().isActive && radioActive() && g === gatt && token == generation) {
                 val now = SystemClock.elapsedRealtime()
                 if (lastLiveAt == 0L && !flippedWriteMode && waitingSince > 0L && now - waitingSince >= 4_500L && supportsDualWriteModes(write)) {
                     flippedWriteMode = true
@@ -417,7 +452,7 @@ class ExternalDeviceController internal constructor(
                 } else {
                     for (frame in decoder.nextPollFrames()) { if (!writeFrame(g, token, frame)) return; delay(100) }
                 }
-                delay(1_000)
+                delay(pollIntervalMs())
             }
         } catch (_: TimeoutCancellationException) {
             if (g === gatt) fail(if (state.value.connection == ExternalConnectionState.SUBSCRIBING) ExternalError.NOTIFY_FAILED else ExternalError.CONNECT_FAILED)
@@ -487,24 +522,24 @@ class ExternalDeviceController internal constructor(
     }
 
     private fun acceptNotification(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, bytes: ByteArray) {
-        if (!current() || g !== gatt || characteristic !== notifyTarget || !foreground || bytes.isEmpty() || bytes.size > 4096) return
+        if (!current() || g !== gatt || characteristic !== notifyTarget || !radioActive() || bytes.isEmpty() || bytes.size > 4096) return
         val readings = runCatching { protocol?.onNotification(bytes).orEmpty() }.getOrDefault(emptyList())
         val now = SystemClock.elapsedRealtime()
         for (r in readings) {
-            val old = state.value.reading
-            fun value(index: Int, incoming: Double?, previous: Double?, valid: (Double) -> Boolean): Double? {
-                return if (incoming != null && incoming.isFinite() && valid(incoming)) { metricTimes[index] = now; incoming } else previous
-            }
-            val voltage = value(0, r.voltage, old.voltage) { it in 0.0..1000.0 }
-            val current = value(1, r.current, old.current) { kotlin.math.abs(it) <= 10000 }
-            val power = value(2, r.power, old.power) { kotlin.math.abs(it) <= 10000000 }
-            val delta = value(3, r.deltaVoltage, old.deltaVoltage) { it in 0.0..10.0 }
-            val temperature = value(4, r.temperature, old.temperature) { it in -100.0..250.0 }
-            val charge = r.chargeState?.also { metricTimes[5] = now } ?: old.chargeState
-            val hasLive = metricTimes[0] == now || metricTimes[1] == now || metricTimes[2] == now
+            val merged = mergeReading(state.value.reading, r, now)
+            val hasLive = metricTimes[0] == now || metricTimes[1] == now || metricTimes[2] == now || metricTimes[6] == now
             if (hasLive) { lastLiveAt = now; failures = 0; reconnectAt = 0 }
-            mutableState.value = state.value.copy(reading = ExternalReading(voltage, current, power, delta, temperature, charge),
-                lastDataAtMs = if (hasLive) System.currentTimeMillis() else state.value.lastDataAtMs,
+            val wall = System.currentTimeMillis()
+            val soc = merged.soc?.takeIf { it in 0..100 }
+            if (soc != null) {
+                store.saveLastSoc(soc, wall)
+                runCatching { WidgetProviders.updateAll(app) }
+            }
+            if (merged.hasSample()) store.saveLastReading(merged, if (hasLive) wall else state.value.lastDataAtMs.takeIf { it > 0 } ?: wall)
+            if (hasLive) ExternalBatteryHistory.record(app, vehicleVin, merged, wall)
+            mutableState.value = state.value.copy(reading = merged,
+                lastDataAtMs = if (hasLive) wall else state.value.lastDataAtMs,
+                lastSoc = soc ?: state.value.lastSoc, lastSocAtMs = if (soc != null) wall else state.value.lastSocAtMs,
                 connection = if (hasLive) ExternalConnectionState.CONNECTED else state.value.connection,
                 stale = false, error = if (hasLive) null else state.value.error)
         }
@@ -512,10 +547,53 @@ class ExternalDeviceController internal constructor(
     private fun expireMetrics(now: Long) {
         if (lastLiveAt == 0L) return
         val r = state.value.reading
-        fun fresh(i: Int) = metricTimes[i] > 0 && now - metricTimes[i] <= 15_000
-        mutableState.value = state.value.copy(reading = ExternalReading(r.voltage.takeIf { fresh(0) }, r.current.takeIf { fresh(1) },
-            r.power.takeIf { fresh(2) }, r.deltaVoltage.takeIf { fresh(3) }, r.temperature.takeIf { fresh(4) }, r.chargeState.takeIf { fresh(5) }),
-            stale = now - lastLiveAt > 15_000)
+        fun fresh(i: Int) = metricTimes[i] > 0 && now - metricTimes[i] <= dataTimeoutMs()
+        mutableState.value = state.value.copy(reading = ExternalReading(
+            r.voltage.takeIf { fresh(0) }, r.current.takeIf { fresh(1) },
+            r.power.takeIf { fresh(2) }, r.deltaVoltage.takeIf { fresh(3) }, r.temperature.takeIf { fresh(4) }, r.chargeState.takeIf { fresh(5) },
+            r.soc.takeIf { fresh(6) }, r.remainingCapacityAh.takeIf { fresh(7) }, r.nominalCapacityAh.takeIf { fresh(8) },
+            r.cycleCount.takeIf { fresh(9) }, r.softwareVersion.takeIf { fresh(10) }, r.hardwareVersion.takeIf { fresh(11) },
+            r.mosChargeOn.takeIf { fresh(12) }, r.mosDischargeOn.takeIf { fresh(12) },
+            r.protectionMask.takeIf { fresh(13) }, r.balanceMask.takeIf { fresh(13) },
+            r.cellCount.takeIf { fresh(14) }, r.cellVoltages.takeIf { fresh(14) }, r.temperatures.takeIf { fresh(15) }),
+            stale = now - lastLiveAt > dataTimeoutMs())
+    }
+    /** 合并本帧新字段；未出现的字段沿用上一帧，避免单体帧冲掉电量。 */
+    private fun mergeReading(old: ExternalReading, incoming: ExternalReading, now: Long): ExternalReading {
+        fun value(index: Int, next: Double?, previous: Double?, valid: (Double) -> Boolean): Double? {
+            return if (next != null && next.isFinite() && valid(next)) { metricTimes[index] = now; next } else previous
+        }
+        fun <T> keep(index: Int, next: T?, previous: T?): T? = if (next != null) { metricTimes[index] = now; next } else previous
+        val soc = incoming.soc?.takeIf { it in 0..100 }?.also { metricTimes[6] = now } ?: old.soc
+        return ExternalReading(
+            voltage = value(0, incoming.voltage, old.voltage) { it in 0.0..1000.0 },
+            current = value(1, incoming.current, old.current) { kotlin.math.abs(it) <= 10000 },
+            power = value(2, incoming.power, old.power) { kotlin.math.abs(it) <= 10000000 },
+            deltaVoltage = value(3, incoming.deltaVoltage, old.deltaVoltage) { it in 0.0..10.0 },
+            temperature = value(4, incoming.temperature, old.temperature) { it in -100.0..250.0 },
+            chargeState = incoming.chargeState?.also { metricTimes[5] = now } ?: old.chargeState,
+            soc = soc,
+            remainingCapacityAh = value(7, incoming.remainingCapacityAh, old.remainingCapacityAh) { it in 0.0..2000.0 },
+            nominalCapacityAh = value(8, incoming.nominalCapacityAh, old.nominalCapacityAh) { it in 0.0..2000.0 },
+            cycleCount = keep(9, incoming.cycleCount, old.cycleCount),
+            softwareVersion = keep(10, incoming.softwareVersion, old.softwareVersion),
+            hardwareVersion = keep(11, incoming.hardwareVersion, old.hardwareVersion),
+            mosChargeOn = keep(12, incoming.mosChargeOn, old.mosChargeOn),
+            mosDischargeOn = keep(12, incoming.mosDischargeOn, old.mosDischargeOn),
+            protectionMask = keep(13, incoming.protectionMask, old.protectionMask),
+            balanceMask = keep(13, incoming.balanceMask, old.balanceMask),
+            cellCount = keep(14, incoming.cellCount, old.cellCount),
+            cellVoltages = keep(14, incoming.cellVoltages, old.cellVoltages),
+            temperatures = keep(15, incoming.temperatures, old.temperatures),
+        )
+    }
+    private fun syncKeepAlive() {
+        val wanted = shouldKeepAlive()
+        keepAlive = wanted
+        if (wanted) ExternalDeviceKeepAliveService.start(app) else ExternalDeviceKeepAliveService.stop(app)
+        if (wanted && canReconnect() && canScan() && gatt == null) {
+            state.value.remembered?.let { beginConnection(it, retrying = true) }
+        }
     }
     private fun fail(error: ExternalError) {
         if (!current()) return
@@ -524,9 +602,9 @@ class ExternalDeviceController internal constructor(
         closeGatt()
         failures++
         val delayMs = listOf(2_000L, 5_000L, 10_000L, 30_000L)[(failures - 1).coerceIn(0, 3)]
-        reconnectAt = if (foreground && canReconnect()) SystemClock.elapsedRealtime() + delayMs else 0
+        reconnectAt = if (radioActive() && canReconnect()) SystemClock.elapsedRealtime() + delayMs else 0
         mutableState.value = state.value.copy(connection = if (reconnectAt > 0) ExternalConnectionState.RECONNECTING else ExternalConnectionState.DISCONNECTED,
-            reading = ExternalReading(), lastDataAtMs = 0, error = error, stale = error == ExternalError.DATA_TIMEOUT)
+            error = error, stale = state.value.lastDataAtMs > 0 || state.value.reading.hasSample() || error == ExternalError.DATA_TIMEOUT)
     }
     private fun closeGatt() {
         generation++
@@ -541,6 +619,7 @@ class ExternalDeviceController internal constructor(
         runCatching { old?.disconnect() }; runCatching { old?.close() }
     }
     companion object {
+        /** 骑行中一般不看手机，保护板默认 20 秒刷新一次，可在设置里改。 */
         private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private fun uuid(s: String) = UUID.fromString(if (s.length == 4) "0000" + s + "-0000-1000-8000-00805f9b34fb" else s)
         fun missingPermissions(context: Context): Array<String> = couiNearbyMissingPermissions(Build.VERSION.SDK_INT) {
@@ -582,9 +661,79 @@ internal class ExternalDeviceStore(context: Context, private val slot: String?) 
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
         return String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8)
     }
+    fun lastSoc(): Int? = runCatching {
+        if (slot == null) return null
+        prefs.getInt(field("lastSoc"), -1).takeIf { it in 0..100 }
+    }.getOrNull()
+    fun lastSocAtMs(): Long = runCatching {
+        if (slot == null) 0L else prefs.getLong(field("lastSocAtMs"), 0L)
+    }.getOrDefault(0L)
+    fun pollIntervalSec(): Int =
+        io.github.lswlc33.zeehocoui.platform.DeviceExternalPollInterval.of(
+            prefs.getInt("pollIntervalSec", io.github.lswlc33.zeehocoui.platform.DeviceExternalPollInterval.DEFAULT_SEC))
+    fun savePollInterval(seconds: Int): Boolean {
+        if (!io.github.lswlc33.zeehocoui.platform.DeviceExternalPollInterval.valid(seconds)) return false
+        return prefs.edit().putInt("pollIntervalSec", seconds).commit()
+    }
+    fun saveLastSoc(soc: Int, atMs: Long) {
+        if (slot == null || soc !in 0..100) return
+        prefs.edit().putInt(field("lastSoc"), soc).putLong(field("lastSocAtMs"), atMs).apply()
+    }
+    /** 读取断开后仍要展示的最后一次完整读数。 */
+    fun lastReading(): ExternalReading? = runCatching {
+        if (slot == null) return null
+        val raw = prefs.getString(field("lastReading"), null) ?: return null
+        decodeReading(org.json.JSONObject(raw))
+    }.getOrNull()
+    fun lastReadingAtMs(): Long = runCatching {
+        if (slot == null) 0L else prefs.getLong(field("lastReadingAtMs"), 0L)
+    }.getOrDefault(0L)
+    fun saveLastReading(reading: ExternalReading, atMs: Long) {
+        if (slot == null || !reading.hasSample() || atMs <= 0) return
+        prefs.edit().putString(field("lastReading"), encodeReading(reading).toString())
+            .putLong(field("lastReadingAtMs"), atMs).apply()
+    }
     fun clear(): Boolean {
         if (slot == null) return false
-        return prefs.edit().remove(field("id")).remove(field("name")).remove(field("family")).remove(field("secret")).commit()
+        return prefs.edit().remove(field("id")).remove(field("name")).remove(field("family")).remove(field("secret"))
+            .remove(field("lastSoc")).remove(field("lastSocAtMs"))
+            .remove(field("lastReading")).remove(field("lastReadingAtMs")).commit()
+    }
+    private fun encodeReading(reading: ExternalReading): org.json.JSONObject {
+        val json = org.json.JSONObject()
+        fun put(name: String, value: Any?) { if (value != null) json.put(name, value) }
+        put("voltage", reading.voltage); put("current", reading.current); put("power", reading.power)
+        put("deltaVoltage", reading.deltaVoltage); put("temperature", reading.temperature)
+        put("chargeState", reading.chargeState?.name); put("soc", reading.soc)
+        put("remainingCapacityAh", reading.remainingCapacityAh); put("nominalCapacityAh", reading.nominalCapacityAh)
+        put("cycleCount", reading.cycleCount); put("softwareVersion", reading.softwareVersion)
+        put("hardwareVersion", reading.hardwareVersion); put("mosChargeOn", reading.mosChargeOn)
+        put("mosDischargeOn", reading.mosDischargeOn); put("protectionMask", reading.protectionMask)
+        put("balanceMask", reading.balanceMask); put("cellCount", reading.cellCount)
+        reading.cellVoltages?.let { values -> json.put("cellVoltages", org.json.JSONArray().also { array -> values.forEach(array::put) }) }
+        reading.temperatures?.let { values -> json.put("temperatures", org.json.JSONArray().also { array -> values.forEach(array::put) }) }
+        return json
+    }
+    private fun decodeReading(json: org.json.JSONObject): ExternalReading {
+        fun doubles(name: String): List<Double>? {
+            val array = json.optJSONArray(name) ?: return null
+            return (0 until array.length()).map { array.optDouble(it) }
+        }
+        return ExternalReading(
+            voltage = json.optDoubleOrNull("voltage"), current = json.optDoubleOrNull("current"),
+            power = json.optDoubleOrNull("power"), deltaVoltage = json.optDoubleOrNull("deltaVoltage"),
+            temperature = json.optDoubleOrNull("temperature"),
+            chargeState = json.optString("chargeState").takeIf { it.isNotBlank() }?.let { runCatching { ExternalChargeState.valueOf(it) }.getOrNull() },
+            soc = json.optIntOrNull("soc")?.takeIf { it in 0..100 },
+            remainingCapacityAh = json.optDoubleOrNull("remainingCapacityAh"),
+            nominalCapacityAh = json.optDoubleOrNull("nominalCapacityAh"),
+            cycleCount = json.optIntOrNull("cycleCount"),
+            softwareVersion = json.optString("softwareVersion").takeIf { it.isNotBlank() },
+            hardwareVersion = json.optString("hardwareVersion").takeIf { it.isNotBlank() },
+            mosChargeOn = json.optBooleanOrNull("mosChargeOn"), mosDischargeOn = json.optBooleanOrNull("mosDischargeOn"),
+            protectionMask = json.optIntOrNull("protectionMask"), balanceMask = json.optIntOrNull("balanceMask"),
+            cellCount = json.optIntOrNull("cellCount"), cellVoltages = doubles("cellVoltages"), temperatures = doubles("temperatures"),
+        )
     }
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -596,3 +745,12 @@ internal class ExternalDeviceStore(context: Context, private val slot: String?) 
     }
     companion object { private const val KEY_ALIAS = "coui.external-device.match-code.v1" }
 }
+
+private fun org.json.JSONObject.optDoubleOrNull(name: String): Double? =
+    if (!has(name) || isNull(name)) null else optDouble(name).takeIf { it.isFinite() }
+
+private fun org.json.JSONObject.optIntOrNull(name: String): Int? =
+    if (!has(name) || isNull(name)) null else optInt(name)
+
+private fun org.json.JSONObject.optBooleanOrNull(name: String): Boolean? =
+    if (!has(name) || isNull(name)) null else optBoolean(name)

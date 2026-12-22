@@ -55,11 +55,15 @@ internal object CouiDynamicRideHistory {
         val from = bounded.minOfOrNull { it.second.first } ?: return emptyList()
         val to = bounded.maxOfOrNull { it.second.last } ?: return emptyList()
         if (to <= from || to - from > MAX_SPAN_MS) return emptyList()
-        val report = runCatching { JSONObject(BatteryHistory.spanReport(context, session.vin, from, to)) }.getOrNull() ?: return emptyList()
+        val report = if (ExternalBatteryHistory.remembered(context, session.vin))
+            ExternalBatteryHistory.spanReport(context, session.vin, from, to)
+        else runCatching { JSONObject(BatteryHistory.spanReport(context, session.vin, from, to)) }.getOrNull()
+        if (report == null) return emptyList()
         if (!report.optBoolean("ok", false) || report.optBoolean("truncated", false) || !CouiRangeStore.matches(context, state, session)) return emptyList()
         val raw = report.optJSONArray("points") ?: return emptyList()
         if (raw.length() > MAX_SPAN_POINTS) return emptyList()
         val samples = ArrayList<CouiHistoryPoint>(raw.length())
+        val ahSamples = ArrayList<CouiHistoryPoint>(raw.length())
         var gapBefore = false
         for (index in 0 until raw.length()) {
             currentCoroutineContext().ensureActive()
@@ -68,13 +72,17 @@ internal object CouiDynamicRideHistory {
             if (at == null) { gapBefore = true; continue }
             val charging = number(point.opt("state")) == 1.0
             val soc = number(point.opt("soc"))?.takeIf { it in 0.0..100.0 && !charging }
-            if (at in from..to) samples += CouiHistoryPoint(at, soc, gapBefore = gapBefore || charging)
+            val remainingAh = number(point.opt("ah"))?.takeIf { it >= 0.0 && !charging }
+            if (at in from..to) {
+                samples += CouiHistoryPoint(at, soc, gapBefore = gapBefore || charging)
+                ahSamples += CouiHistoryPoint(at, remainingAh, gapBefore = gapBefore || charging)
+            }
             gapBefore = false
         }
         if (!CouiRangeStore.matches(context, state, session)) return emptyList()
         return bounded.mapNotNull { (row, bounds) ->
             val km = number(row.opt("rideMileage"))?.takeIf { it > 0.0 }
-            CouiRideEnergyPolicy.dischargeTrip(samples, bounds, km).trip
+            CouiRideEnergyPolicy.dischargeTrip(samples, bounds, km, ahSamples = ahSamples).trip
         }
     }
 

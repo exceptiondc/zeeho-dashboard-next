@@ -2,7 +2,21 @@
 <resources>
     <string name="cext_title">连接外部设备</string>
     <string name="cext_telemetry_title">外设电池数据</string>
+    <string name="cext_soc">电量 · %</string>
     <string name="cext_voltage">电压 · V</string>
+    <string name="cext_remaining">剩余容量 · Ah</string>
+    <string name="cext_nominal">额定容量 · Ah</string>
+    <string name="cext_cycles">循环次数</string>
+    <string name="cext_cells">电芯串数</string>
+    <string name="cext_protection">保护状态</string>
+    <string name="cext_software">软件版本</string>
+    <string name="cext_hardware">硬件版本</string>
+    <string name="cext_cell_list">单体电压 · V</string>
+    <string name="cext_temp_list">各路温度 · °C</string>
+    <string name="cext_last_soc">最后一次电量：%1$s%%</string>
+    <string name="cext_last_update">最后更新：%1$s</string>
+    <string name="cext_keepalive_title">保护板自动连接</string>
+    <string name="cext_keepalive_text">靠近车辆后自动连接电池保护板</string>
     <string name="cext_current">电流 · A</string>
     <string name="cext_power">功率 · W</string>
     <string name="cext_delta">压差 · mV</string>

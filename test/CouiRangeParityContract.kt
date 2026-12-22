@@ -194,17 +194,17 @@ fun main(args: Array<String>) {
         val canonical = CouiRangeStore.snapshot(dynamicState, ledger, prefs, now = now).display
         val status = NativeStore.Status("VIN-A", now, now, remaining = canonical.value ?: Double.NaN,
             homeRangeInputs = inputs.optString("homeRangeInputs"), batteryRangeInputs = inputs.optString("batteryRangeInputs"))
-        val notification = CouiRangeStore.statusDisplay(status, ledger, prefs, now)
+        val notification = CouiRangeStore.statusDisplay(context, status, ledger, prefs, now)
         eq(notification, canonical, "通知和爱车同口径 ${prefs.mode}")
         eq(notification.value, expected, "通知消费 canonical 续航 ${prefs.mode}")
     }
     val canonicalStatus = NativeStore.Status("VIN-A", now, now, remaining = 666.0,
         homeRangeInputs = inputs.optString("homeRangeInputs"), batteryRangeInputs = inputs.optString("batteryRangeInputs"))
-    eq(CouiRangeStore.statusDisplay(canonicalStatus.copy(homeRangeInputs = "{}"), ledger, CouiRangePreferences(), now).value,
+    eq(CouiRangeStore.statusDisplay(context, canonicalStatus.copy(homeRangeInputs = "{}"), ledger, CouiRangePreferences(), now).value,
         666.0, "缺原始输入不覆盖 canonical 续航")
-    eq(CouiRangeStore.statusDisplay(canonicalStatus.copy(batteryRangeInputs = "{\"bmssoc\":0}"), ledger, custom, now).empty,
+    eq(CouiRangeStore.statusDisplay(context, canonicalStatus.copy(batteryRangeInputs = "{\"bmssoc\":0}"), ledger, custom, now).empty,
         true, "耗尽状态沿用爱车规则")
-    eq(CouiRangeStore.statusDisplay(NativeStore.Status("VIN-A", now, now), ChargeLedger(), software, now).value, null, "无canonical不猜智能续航")
+    eq(CouiRangeStore.statusDisplay(context, NativeStore.Status("VIN-A", now, now), ChargeLedger(), software, now).value, null, "无canonical不猜智能续航")
     val packet = JSONObject()
     CouiRangeStore.attach(packet, CouiRangeStore.snapshot(dynamicState, ledger, software, 40.0, now))
     for (field in listOf("chargeDays", "chargeKm", "chargeUsed", "per10", "remaining", "perAh")) eq(packet.has(field), true, "六字段接线 $field")

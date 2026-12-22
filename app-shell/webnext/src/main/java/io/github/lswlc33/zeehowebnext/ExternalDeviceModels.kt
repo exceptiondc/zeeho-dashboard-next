@@ -41,6 +41,11 @@ data class ExternalDevicesState(
     val discoveredDevice: ExternalScanDevice? = null,
     val connectedDevice: ExternalRememberedDevice? = null,
     val vehicleAvailable: Boolean = true,
+    /** 最近一次成功读到的保护板电量；断开后仍保留，供爱车页和小组件显示。 */
+    val lastSoc: Int? = null,
+    val lastSocAtMs: Long = 0,
+    /** 当前保护板采样间隔，秒。 */
+    val pollIntervalSec: Int = 20,
 )
 
 /** 记忆、选中或收到旧样本不等于本轮已发现并连接；指标未知不影响连接资格。 */
@@ -58,8 +63,17 @@ internal fun externalFreshDiscovery(device: ExternalScanDevice?, id: String, now
 internal fun ExternalDevicesState.withoutConnection(): ExternalDevicesState = copy(
     connection = ExternalConnectionState.DISCONNECTED, activeDevice = null,
     discoveredDevice = null, connectedDevice = null,
-    reading = ExternalReading(), lastDataAtMs = 0, stale = false,
+    // 断开后保留最后一次完整读数，爱车页继续展示并标注最后更新时间。
+    stale = lastDataAtMs > 0 || reading.hasSample(),
 )
+
+/** 是否已经收到过任意有效外设样本。 */
+internal fun ExternalReading.hasSample(): Boolean =
+    voltage != null || current != null || power != null || deltaVoltage != null || temperature != null ||
+        chargeState != null || soc != null || remainingCapacityAh != null || nominalCapacityAh != null ||
+        cycleCount != null || !softwareVersion.isNullOrBlank() || !hardwareVersion.isNullOrBlank() ||
+        mosChargeOn != null || mosDischargeOn != null || protectionMask != null || balanceMask != null ||
+        cellCount != null || !cellVoltages.isNullOrEmpty() || !temperatures.isNullOrEmpty()
 
 
 /** VIN 单槽：不读取无归属的旧全局配置，也不把 VIN 作为明文键。 */
@@ -101,7 +115,34 @@ data class ExternalReading(
     val deltaVoltage: Double? = null,
     val temperature: Double? = null,
     val chargeState: ExternalChargeState? = null,
+    /** 保护板电量百分比，仅 0–100 有效。 */
+    val soc: Int? = null,
+    val remainingCapacityAh: Double? = null,
+    val nominalCapacityAh: Double? = null,
+    val cycleCount: Int? = null,
+    val softwareVersion: String? = null,
+    val hardwareVersion: String? = null,
+    val mosChargeOn: Boolean? = null,
+    val mosDischargeOn: Boolean? = null,
+    val protectionMask: Int? = null,
+    val balanceMask: Int? = null,
+    val cellCount: Int? = null,
+    val cellVoltages: List<Double>? = null,
+    val temperatures: List<Double>? = null,
 )
+
+/** 嘉佰达保护状态位名称，未知位保留原编号。 */
+internal fun externalProtectionLabels(mask: Int?): List<String> {
+    if (mask == null) return emptyList()
+    if (mask == 0) return listOf("正常")
+    val names = listOf(
+        "单体过压", "单体欠压", "总压过压", "总压欠压",
+        "充电过温", "充电低温", "放电过温", "放电低温",
+        "充电过流", "放电过流", "短路", "前端芯片故障", "MOS软件锁",
+    )
+    return names.mapIndexedNotNull { index, name -> name.takeIf { mask and (1 shl index) != 0 } }
+        .ifEmpty { listOf("保护 0x" + mask.toString(16).uppercase()) }
+}
 
 /** 外接设备数值的唯一显示精度：正常外设页和孪生仪表共用，避免同源读数出现两种格式。 */
 internal fun externalNumber(value: Double?, decimals: Int, unknown: String): String =

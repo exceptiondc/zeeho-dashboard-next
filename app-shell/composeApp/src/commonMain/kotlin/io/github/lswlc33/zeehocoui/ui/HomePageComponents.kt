@@ -104,8 +104,7 @@ fun HomeVehicleReadouts(model: HomePageModel, modifier: Modifier = Modifier, onP
             Row(verticalAlignment = Alignment.Bottom) {
                 if (soc != null) {
                     val style = if (soc % 1.0 == 0.0) COUITheme.textStyles.displayM else COUITheme.textStyles.displayS
-                    if (soc % 1.0 == 0.0) RollingNumber(value = soc.toInt(), rollOnesDigit = true, style = style, color = batteryTint)
-                    else Text(homeSharedNumber(soc), style = style, color = batteryTint, maxLines = 1)
+                    Text(if (soc % 1.0 == 0.0) soc.toInt().toString() else homeSharedNumber(soc), style = style, color = batteryTint, maxLines = 1)
                     Text("%", style = COUITheme.textStyles.bodyS, modifier = Modifier.padding(bottom = 4.dp), color = batteryTint)
                 } else Text("—", style = COUITheme.textStyles.displayM, color = colors.labelTertiary)
             }

@@ -73,6 +73,51 @@ internal fun androidRideUsed(points: List<AndroidRidePoint>, bounds: LongRange?)
     return androidRideChartEnergyUsed(androidRideChartRows(points, 0.0, 100.0), bounds)
 }
 
+/** 行程消耗的剩余安时：首尾安时差，回升视为中间充过电。 */
+internal fun androidRideUsedAh(points: List<AndroidRidePoint>, bounds: LongRange?): Double? {
+    if (bounds == null || points.any { it.gapBefore && it.timeMs in bounds }) return null
+    val rows = androidRideChartRows(points, 0.0, Double.MAX_VALUE)
+    if (bounds.last <= bounds.first) return null
+    val start = androidRideChartSocAt(rows, bounds.first) ?: return null
+    val end = androidRideChartSocAt(rows, bounds.last) ?: return null
+    val used = start - end
+    return used.takeIf { it.isFinite() && it >= 0.0 }
+}
+
+internal fun androidRideEnergyLabel(usedAh: Double?, usedSoc: Double?): String? {
+    val parts = listOfNotNull(
+        usedSoc?.let { androidRideNumber(it, 0) + "%" },
+        usedAh?.let { androidRideNumber(it, 2) + " Ah" },
+    )
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+/** 当天 00:00:00 到次日 00:00:00 前一毫秒，按本地日历切日。 */
+internal fun androidRideDayBounds(date: String): LongRange? {
+    val start = androidRideWallTime("$date 00:00:00") ?: return null
+    val end = androidRideWallTime(androidRideShiftDay(date, 1) + " 00:00:00")?.minus(1) ?: return null
+    return (start..end).takeIf { end > start }
+}
+
+/** 当天保护板放电合计：只累加下降，充电回升不计入，也不把缺测写成 0。 */
+internal fun androidRideDayUsed(points: List<AndroidRidePoint>, date: String, maximum: Double): Double? {
+    val bounds = androidRideDayBounds(date) ?: return null
+    val rows = androidRideChartRows(points, 0.0, maximum).filter { it.timeMs in bounds && it.value?.isFinite() == true }
+    if (rows.size < 2) return null
+    var used = 0.0
+    rows.zipWithNext().forEach { (before, after) ->
+        val drop = (before.value ?: return@forEach) - (after.value ?: return@forEach)
+        if (drop > 0.0) used += drop
+    }
+    return used.takeIf { it.isFinite() && it >= 0.0 }
+}
+
+internal fun androidRideDayEnergyLabel(socPoints: List<AndroidRidePoint>, ahPoints: List<AndroidRidePoint>, date: String): String? =
+    androidRideEnergyLabel(
+        androidRideDayUsed(ahPoints, date, Double.MAX_VALUE),
+        androidRideDayUsed(socPoints, date, 100.0)?.let { kotlin.math.floor(it + 0.5) },
+    )
+
 internal fun androidRideCarbon(trips: List<kotlinx.serialization.json.JsonObject>): Double? {
     if (trips.isEmpty()) return null
     val values = trips.map { it.number("greenContribution")?.takeIf { n -> n >= 0.0 } }

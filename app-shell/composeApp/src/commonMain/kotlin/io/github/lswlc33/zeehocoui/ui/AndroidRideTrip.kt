@@ -36,7 +36,12 @@ internal fun AndroidRideTripPage(date: String, rawKey: String, source: AppState,
         val all = androidRideHistory(span.state).map { AndroidRidePoint(it.timeMs, it.soc?.takeIf { n -> n.isFinite() && n in 0.0..100.0 }, gapBefore = it.timeMs in span.socBreaks) }
         if (bounds == null) emptyList() else androidRideChartEdgeSamples(all, bounds)
     }
+    val ah = remember(span.state.history, record, span.socBreaks) {
+        val all = androidRideHistory(span.state).map { AndroidRidePoint(it.timeMs, it.remainingAh, gapBefore = it.timeMs in span.socBreaks) }
+        if (bounds == null) emptyList() else androidRideChartEdgeSamples(all, bounds)
+    }
     val used = androidRideUsed(soc, bounds)
+    val usedAh = androidRideUsedAh(ah, bounds)
     val feedback = rememberAndroidRideFeedback(load.copy(loading = load.loading || span.loading, error = load.error || span.error, refresh = { load.refresh(); span.refresh() }))
     var trackExpanded by remember { mutableStateOf(false) }; var trackOpen by remember { mutableStateOf(false) }
     val registerBack = LocalRideBackHandler.current
@@ -75,7 +80,7 @@ internal fun AndroidRideTripPage(date: String, rawKey: String, source: AppState,
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(stringResource(Res.string.ride_parity_trip_energy), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
-                        Text(if (used == null) "—" else androidRideNumber(used, 0) + "%", style = COUITheme.textStyles.headlineS)
+                        Text(androidRideEnergyLabel(usedAh, used) ?: "—", style = COUITheme.textStyles.headlineS)
                     }
                 }
             } }

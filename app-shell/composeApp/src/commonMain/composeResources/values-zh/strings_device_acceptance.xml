@@ -2,7 +2,23 @@
 <resources>
     <string name="device_acceptance_cext_title">连接外部设备</string>
     <string name="device_acceptance_cext_telemetry_title">外设电池数据</string>
+    <string name="device_acceptance_cext_soc">电量 · %</string>
     <string name="device_acceptance_cext_voltage">电压 · V</string>
+    <string name="device_acceptance_cext_remaining">剩余容量 · Ah</string>
+    <string name="device_acceptance_cext_nominal">额定容量 · Ah</string>
+    <string name="device_acceptance_cext_cycles">循环次数</string>
+    <string name="device_acceptance_cext_cells">电芯串数</string>
+    <string name="device_acceptance_cext_mos">充电/放电 MOS</string>
+    <string name="device_acceptance_cext_mos_on">开</string>
+    <string name="device_acceptance_cext_mos_off">关</string>
+    <string name="device_acceptance_cext_protection">保护状态</string>
+    <string name="device_acceptance_cext_software">软件版本</string>
+    <string name="device_acceptance_cext_hardware">硬件版本</string>
+    <string name="device_acceptance_cext_cell_list">单体电压 · V</string>
+    <string name="device_acceptance_cext_cell_fold">单体电压</string>
+    <string name="device_acceptance_cext_temp_list">各路温度 · °C</string>
+    <string name="device_acceptance_cext_last_soc">最后一次电量：%1$s%%</string>
+    <string name="device_acceptance_cext_last_update">最后更新：%1$s</string>
     <string name="device_acceptance_cext_current">电流 · A</string>
     <string name="device_acceptance_cext_power">功率 · W</string>
     <string name="device_acceptance_cext_delta">压差 · mV</string>

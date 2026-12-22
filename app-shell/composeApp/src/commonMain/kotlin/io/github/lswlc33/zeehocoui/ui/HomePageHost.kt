@@ -91,17 +91,19 @@ private fun rememberHomeExternal(
     val latestReady by rememberUpdatedState(ready)
     val account = state.account
     val owner = state.accounts.firstOrNull { it.id == identity.ownerAccountId }
-    val subscription = remember(port, identity, account, owner) { mutableStateOf<StateFlow<DeviceExternalSnapshot>?>(null) }
+    // 首页第一帧就订阅缓存电量，不等车辆刷新和两帧延迟。
+    val subscription = remember(port, identity, account, owner) { mutableStateOf(port.homeExternal(identity)) }
     var feed by subscription
-    LaunchedEffect(subscription, ready) {
-        if (!ready || feed != null) return@LaunchedEffect
+    LaunchedEffect(subscription, ready, active) {
+        if (feed == null) feed = port.homeExternal(identity)
+        if (!ready) return@LaunchedEffect
         // Frame callbacks run before drawing. Cross a full frame with the real dashboard composed.
         withFrameNanos { }
         withFrameNanos { }
         val current = repository.state.value
         if (latestReady && !initialTask.busy && repository.featureIdentityCurrent(identity) && current.account == account &&
             current.accounts.firstOrNull { it.id == identity.ownerAccountId } == owner && current.externalHomeReady(identity)) {
-            feed = port.homeExternal(identity)
+            feed = port.homeExternal(identity) ?: feed
         }
     }
     // Collection belongs to this page. BLE belongs to the host so navigation cannot restart it.
@@ -167,12 +169,13 @@ internal fun HomePage(
         active = pageActive && homeWindowFocused && !readOnlyPreview && !busy && !selectionTask.busy,
         initialTask = initialTask)
     // Only insert/remove the list item here. Read high-frequency metrics inside the visible card.
-    val showExternal by remember(external) { derivedStateOf { external?.value?.hasHomeTelemetry == true } }
+    val showExternal by remember(external) { derivedStateOf { external?.value?.let { it.hasHomeTelemetry || it.hasCachedTelemetry } == true } }
     val currentHomeWindowFocused = rememberUpdatedState(homeWindowFocused)
     val latestHomeState = rememberUpdatedState(state)
     var heroRangeReadout by remember(parkingIdentity) { mutableStateOf<BatteryRangeReadout?>(null) }
     // Window focus gates the read, but does not define the retained range snapshot's identity.
-    LaunchedEffect(repository, historyHost, parkingIdentity, state.updatedAt, primaryMetric, readOnlyPreview) {
+    val bmsSocAt = external?.value?.lastSocAtMs ?: 0L
+    LaunchedEffect(repository, historyHost, parkingIdentity, state.updatedAt, primaryMetric, readOnlyPreview, bmsSocAt) {
         snapshotFlow { currentHomeWindowFocused.value }.distinctUntilChanged().collectLatest { focused ->
             val capture = parkingIdentity ?: return@collectLatest
             if (primaryMetric != "range" || readOnlyPreview || !focused || historyHost == null ||
@@ -233,7 +236,12 @@ internal fun HomePage(
         }
     }
     val display = if (readOnlyPreview) firstRunPreviewDisplay() else homeVehicleDisplay(state)
-    val voltage = if (readOnlyPreview) 71.6 else battery?.number("voltage", "bmsVoltage")?.takeIf { it > 0 }
+    val externalSnapshot = if (readOnlyPreview) null else external?.value
+    val bmsSoc = externalSnapshot?.displaySoc?.toDouble()
+    // 已配对保护板时不再回退车辆上报电量，避免每次进首页都从 0% 跳到真实值。
+    val preferBmsSoc = externalSnapshot?.remembered != null || externalSnapshot?.displaySoc != null
+    val voltage = if (readOnlyPreview) 71.6 else external?.value?.voltage?.takeIf { it > 0 }
+        ?: battery?.number("voltage", "bmsVoltage")?.takeIf { it > 0 }
         ?: home?.number("voltage", "bmsVoltage")?.takeIf { it > 0 } ?: display.voltage
     val shownPrimary = if (primaryMetric == "range") {
         if (readOnlyPreview) null else homeRangeKmForHero(heroRangeReadout, parkingIdentity)
@@ -251,7 +259,7 @@ internal fun HomePage(
         // Only a real command awaiting dispatch/readback sets busy; loading or refresh cannot disable controls.
         busy = controlTask.busy, readOnly = readOnlyPreview, locationVisible = !readOnlyPreview && state.mapVisible,
         onlineStatus = display.onlineStatus, chargeState = display.chargeState,
-        headLock = display.headLock, seatLock = display.seatLock, soc = display.soc,
+        headLock = display.headLock, seatLock = display.seatLock, soc = bmsSoc ?: display.soc.takeUnless { preferBmsSoc },
         primaryMetricTitle = stringResource(if (primaryMetric == "range") Res.string.home_dashboard_range else Res.string.home_dashboard_voltage),
         primaryMetricValue = reading(shownPrimary), primaryMetricUnit = if (primaryMetric == "range") "km" else if (shownPrimary == null) "" else "V",
         primaryMetricHidden = primaryMetric == "hidden", primaryMetricKnown = shownPrimary != null,
@@ -547,9 +555,10 @@ internal fun HomePage(
         }, platform = HomeDashboardPlatformSlots(afterControls = {
             if (!readOnlyPreview && external != null && showExternal && parkingIdentity != null) item(key = "external_device") {
                 val snapshot = external.value
-                if (snapshot.hasHomeTelemetry) AndroidDeviceExternalTelemetry(snapshot, onClick = {
+                if (snapshot.hasHomeTelemetry || snapshot.hasCachedTelemetry) AndroidDeviceExternalTelemetry(snapshot, collapseCells = true, onClick = {
                     if (pageActive && currentHomeWindowFocused.value && repository.featureIdentityCurrent(parkingIdentity) &&
-                        external.value.hasHomeTelemetry && external.value.telemetryDevice?.id == snapshot.telemetryDevice?.id) {
+                        (external.value.hasHomeTelemetry || external.value.hasCachedTelemetry) &&
+                        (external.value.telemetryDevice?.id == snapshot.telemetryDevice?.id || snapshot.hasCachedTelemetry)) {
                         haptic(CouiHapticEffect.Switch)
                         onOpen(AppRoute.ExternalDevices)
                     }

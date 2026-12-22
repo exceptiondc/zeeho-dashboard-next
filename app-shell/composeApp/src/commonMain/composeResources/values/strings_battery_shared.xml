@@ -13,6 +13,8 @@
     <string name="bsh_health_reference">Capacity is a low-confidence reference from charging records. More independent sessions and the rated pack capacity are needed for a health percentage.</string>
     <string name="bsh_health_no_spec">Enter the rated pack capacity in Ah to compare the estimated capacity and show health percentage.</string>
     <string name="bsh_health_platform">Local capacity and health analysis is not available on this platform yet.</string>
+    <string name="bsh_bms_live">Protection board live data</string>
+    <string name="bsh_bms_updated">Last update: %1$s</string>
     <string name="bsh_history">Battery history</string>
     <string name="bsh_24h">24 hours</string>
     <string name="bsh_3d">3 days</string>
@@ -21,6 +23,7 @@
     <string name="bsh_soc">Charge</string>
     <string name="bsh_voltage">Voltage</string>
     <string name="bsh_temperature">Battery temperature</string>
+    <string name="bsh_delta">Cell delta</string>
     <string name="bsh_current">Current</string>
     <string name="bsh_power">Power</string>
     <string name="bsh_no_history">No samples yet. Check again after normal use.</string>

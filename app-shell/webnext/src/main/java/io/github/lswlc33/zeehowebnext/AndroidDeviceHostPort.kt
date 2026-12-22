@@ -108,10 +108,19 @@ private class AndroidDeviceHostPort(val context: Context, val repository: AppRep
 
     override fun homeExternal(identity: AppFeatureIdentity): StateFlow<DeviceExternalSnapshot>? {
         val now = repository.state.value
-        if (!foreground || now.busy || now.vehicleListRefreshing) return null
         val link = external(identity) ?: return null
-        link.fromHome()
+        // 缓存电量可以立刻给首页；蓝牙重连仍等前台且首屏刷新结束，避免启动时抢扫描。
+        if (foreground && !now.busy && !now.vehicleListRefreshing) link.fromHome()
         return link.state
+    }
+
+    override fun externalPollIntervalSec(): Int =
+        ExternalDeviceStore(app, null).pollIntervalSec()
+
+    override fun setExternalPollIntervalSec(seconds: Int): Boolean {
+        val saved = ExternalDeviceStore(app, null).savePollInterval(seconds)
+        if (saved) externalLink?.applyPollInterval(seconds)
+        return saved
     }
 
     fun discover(session: AndroidDeviceHostSession, held: ExternalDeviceController) {

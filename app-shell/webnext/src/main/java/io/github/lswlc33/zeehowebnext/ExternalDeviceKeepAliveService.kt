@@ -1,0 +1,90 @@
+package io.github.lswlc33.zeehowebnext
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+
+/** 记住保护板后保持蓝牙扫描与连接，靠近车辆时自动重连。 */
+class ExternalDeviceKeepAliveService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        ensureChannel()
+        val notification = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(getString(R.string.cext_keepalive_title))
+            .setContentText(getString(R.string.cext_keepalive_text))
+            .setOngoing(true)
+            .build()
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFY_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else {
+                startForeground(NOTIFY_ID, notification)
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Keep-alive foreground start failed", error)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < 26) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, getString(R.string.cext_keepalive_title), NotificationManager.IMPORTANCE_LOW),
+        )
+    }
+
+    companion object {
+        private const val TAG = "ExternalBmsKeepAlive"
+        private const val CHANNEL_ID = "external_bms_keepalive"
+        private const val NOTIFY_ID = 0x0EBD
+        private const val ACTION_STOP = "io.github.lswlc33.zeehowebnext.EXTERNAL_BMS_STOP"
+
+        fun start(context: Context) {
+            val intent = Intent(context, ExternalDeviceKeepAliveService::class.java)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            }.onFailure { Log.w(TAG, "Keep-alive start failed", it) }
+        }
+
+        fun stop(context: Context) {
+            runCatching { context.stopService(Intent(context, ExternalDeviceKeepAliveService::class.java)) }
+                .onFailure { Log.w(TAG, "Keep-alive stop failed", it) }
+        }
+    }
+}
+
+/** 小组件读取当前车辆最近一次保护板电量；没有记录时返回 -1。 */
+object ExternalBatterySoc {
+    @JvmStatic
+    fun lastSocForVin(context: Context, vin: String?): Int {
+        val slot = externalVehicleSlot(vin) ?: return -1
+        return ExternalDeviceStore(context.applicationContext, slot).lastSoc() ?: -1
+    }
+
+    /** 已配对保护板时，通知和提醒改用最近一次保护板电量，避免车辆一直报 0%。 */
+    @JvmStatic
+    internal fun overlayStatus(context: Context, status: NativeStore.Status): NativeStore.Status {
+        val copy = status.copy()
+        val soc = lastSocForVin(context, status.vin)
+        if (soc in 0..100) copy.soc = soc
+        return copy
+    }
+}

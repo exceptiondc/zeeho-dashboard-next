@@ -116,6 +116,28 @@ class AndroidRideHistoryDataTest {
         assertNull(RideTrackPolicy.frame(missing, t + 10_000L)?.distanceMeters)
     }
 
+    @Test fun dailyEnergySumsDischargeAndIgnoresChargeRebound() {
+        val day = "2030-03-01"
+        val start = androidRideWallTime("$day 08:00:00")!!
+        val soc = listOf(
+            AndroidRidePoint(start, 90.0),
+            AndroidRidePoint(start + 3_600_000L, 82.0),
+            AndroidRidePoint(start + 7_200_000L, 95.0),
+            AndroidRidePoint(start + 10_800_000L, 88.0),
+        )
+        val ah = listOf(
+            AndroidRidePoint(start, 30.0),
+            AndroidRidePoint(start + 3_600_000L, 27.4),
+            AndroidRidePoint(start + 7_200_000L, 31.8),
+            AndroidRidePoint(start + 10_800_000L, 29.5),
+        )
+        assertEquals(15.0, androidRideDayUsed(soc, day, 100.0))
+        assertEquals(4.9, androidRideDayUsed(ah, day, Double.MAX_VALUE)!!, 0.0001)
+        assertEquals("15% · 4.90 Ah", androidRideDayEnergyLabel(soc, ah, day))
+        assertNull(androidRideDayEnergyLabel(emptyList(), emptyList(), day))
+        assertNull(androidRideDayUsed(soc, "2030-03-02", 100.0))
+    }
+
     @Test fun socConsumptionUsesEndpointsAndChargingDiscontinuities() {
         val t = 1_893_456_000_000L
         val points = listOf(AndroidRidePoint(t, 90.0), AndroidRidePoint(t + 300_000L, 88.0),

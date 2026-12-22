@@ -65,7 +65,10 @@ internal object CouiRangeStore {
     var mode = "default"
     var display = RangeDisplay()
     fun read(context: Context, session: NativeStore.Session): RangePrefs { reads++; return RangePrefs(mode) }
-    fun statusDisplay(status: NativeStore.Status, ledger: ChargeLedger, prefs: RangePrefs, now: Long) = display
+    fun statusDisplay(context: Context, status: NativeStore.Status, ledger: ChargeLedger, prefs: RangePrefs, now: Long) = display
+}
+internal object ExternalBatterySoc {
+    fun overlayStatus(context: Context, status: NativeStore.Status) = status
 }
 internal fun readChargeLedger(context: Context, session: NativeStore.Session): ChargeLedger {
     CouiRangeStore.ledgerReads++

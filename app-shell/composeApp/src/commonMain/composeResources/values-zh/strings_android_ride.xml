@@ -13,6 +13,7 @@
     <string name="android_ride_filter_active_count">仅骑行日 · %1$d</string>
     <string name="android_ride_filter_all_count">全部记录日 · %1$d</string>
     <string name="android_ride_day_meta">%1$s · 最高 %2$s km/h</string>
+    <string name="android_ride_day_meta_energy">%1$s · 最高 %2$s km/h · %3$s</string>
     <string name="android_ride_trip_meta">%1$s · 最高 %2$s km/h</string>
     <string name="android_ride_trip_meta_energy">%1$s · 最高 %2$s km/h · 消耗 %3$s</string>
     <string name="android_ride_carbon">碳贡献</string>

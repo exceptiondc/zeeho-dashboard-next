@@ -89,6 +89,17 @@ private fun AndroidRideTrackPlayer(track: RideTrack, state: AppState, active: Bo
             if (cursor >= track.endMs) { playing = false; break }
         }
     }
+    val bounds = remember(track) { (track.startMs..track.endMs).takeIf { track.endMs > track.startMs } }
+    val span = rememberAndroidRideLoad(state, range = if (bounds != null) "30d" else null,
+        fromMs = bounds?.first?.minus(600_000L), toMs = bounds?.last?.plus(600_000L))
+    val usedAh = remember(span.state.history, bounds, span.socBreaks) {
+        val points = androidRideHistory(span.state).map { AndroidRidePoint(it.timeMs, it.remainingAh, gapBefore = it.timeMs in span.socBreaks) }
+        androidRideUsedAh(points, bounds)
+    }
+    val usedSoc = remember(span.state.history, bounds, span.socBreaks) {
+        val points = androidRideHistory(span.state).map { AndroidRidePoint(it.timeMs, it.soc, gapBefore = it.timeMs in span.socBreaks) }
+        androidRideUsed(points, bounds)
+    }
     val frame = RideTrackPolicy.frame(track, cursor)
     val mapHost = LocalHistoryHostPort.current; val identity = state.historyIdentity()
     val points = remember(track) { track.samples.map { HistoryMapPoint(it.latitude, it.longitude, it.gapBefore, it.speedKmh) } }
@@ -123,6 +134,9 @@ private fun AndroidRideTrackPlayer(track: RideTrack, state: AppState, active: Bo
                             AndroidRideTrackMetric(stringResource(Res.string.ride_parity_speed), frame?.speedKmh?.let { androidRideNumber(it, 1) + " km/h" } ?: "—", Modifier.weight(1f))
                             AndroidRideTrackMetric(stringResource(Res.string.android_ride_track_clock), clockText, Modifier.weight(1f))
                             AndroidRideTrackMetric(stringResource(Res.string.android_ride_track_distance), frame?.distanceMeters?.let { androidRideNumber(it, 0) + " m" } ?: "—", Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AndroidRideTrackMetric(stringResource(Res.string.ride_parity_trip_energy), androidRideEnergyLabel(usedAh, usedSoc) ?: "—", Modifier.weight(1f))
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             AndroidRideTrackMetric(stringResource(Res.string.android_ride_track_accel), frame?.dynamics?.accelerationMps2?.let { (if (it >= 0.0) "+" else "") + androidRideNumber(it, 2) + " m/s²" } ?: "—", Modifier.weight(1f))

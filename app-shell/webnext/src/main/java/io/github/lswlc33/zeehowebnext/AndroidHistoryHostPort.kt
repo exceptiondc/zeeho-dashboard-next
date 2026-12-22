@@ -171,11 +171,16 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
                 val from = fromValue
                 request.toMs?.let { toValue ->
                     val to = toValue
-                    if (to >= from) JSONObject(BatteryHistory.spanReport(context, captured.vin, from, to)) else null
+                    if (to >= from) {
+                        if (ExternalBatteryHistory.remembered(context, captured.vin))
+                            ExternalBatteryHistory.spanReport(context, captured.vin, from, to)
+                        else JSONObject(BatteryHistory.spanReport(context, captured.vin, from, to))
+                    } else null
                 }
             }
             val report = if (request.telemetryOnly) JSONObject().put("ok", true).put("points", JSONArray())
-                else span ?: data?.history ?: JSONObject(BatteryHistory.report(context, captured.vin, request.range))
+                else span ?: data?.history ?: ExternalBatteryHistory.overlayReport(context, captured.vin, request.range,
+                    JSONObject(BatteryHistory.report(context, captured.vin, request.range)))
             val samples = linkedMapOf<Long, AppHistorySample>()
             val socBreaks = linkedSetOf<Long>()
             var breakPending = false
@@ -189,17 +194,28 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
                 breakPending = charging
                 val soc = historyNumber(row.opt("soc"))?.takeIf { it in 0.0..100.0 && (span == null || !charging) }
                 samples[time] = AppHistorySample(app.currentAccountId, app.selectedVehicleAccountId, app.selectedVin, time,
-                    voltage = historyNumber(row.opt("v")), soc = soc)
+                    voltage = historyNumber(row.opt("v")), temperatureC = historyNumber(row.opt("temp")), soc = soc,
+                    remainingAh = historyNumber(row.opt("ah"))?.takeIf { it >= 0.0 && (span == null || !charging) })
             }
             val key = JSONArray().put(app.currentAccountId).put(app.selectedVehicleAccountId).put(app.selectedVin).toString()
-            for (sample in CouiBatteryTelemetryStore.samples(context, key)) {
+            val bmsOnly = ExternalBatteryHistory.remembered(context, captured.vin)
+            if (!bmsOnly) for (sample in CouiBatteryTelemetryStore.samples(context, key)) {
                 if (request.fromMs?.let { sample.timeMs < it } == true || request.toMs?.let { sample.timeMs > it } == true) continue
                 val previous = samples[sample.timeMs]
                 samples[sample.timeMs] = AppHistorySample(app.currentAccountId, app.selectedVehicleAccountId, app.selectedVin, sample.timeMs,
-                    sample.voltage ?: previous?.voltage, sample.tempC, previous?.soc)
+                    sample.voltage ?: previous?.voltage, sample.tempC, previous?.soc, previous?.remainingAh)
+            }
+            for (sample in ExternalBatteryHistory.samples(context, captured.vin)) {
+                if (request.fromMs?.let { sample.timeMs < it } == true || request.toMs?.let { sample.timeMs > it } == true) continue
+                val previous = samples[sample.timeMs]
+                samples[sample.timeMs] = AppHistorySample(app.currentAccountId, app.selectedVehicleAccountId, app.selectedVin, sample.timeMs,
+                    sample.voltage ?: previous?.voltage, sample.temperature ?: previous?.temperatureC, sample.soc?.toDouble() ?: previous?.soc,
+                    sample.remainingAh ?: previous?.remainingAh)
             }
             val analysis = data?.let(::analysis) ?: BatteryAnalysis(history = report.sharedObject())
-            val rawCharge = if (request.includeAnalysis) JSONObject(ChargeLog.historySnapshot(context, captured)) else null
+            val rawCharge = if (!request.includeAnalysis) null
+                else ExternalBatteryHistory.chargeSnapshot(context, captured.vin)
+                    ?: JSONObject(ChargeLog.historySnapshot(context, captured))
             val charge = rawCharge?.takeIf { it.optBoolean("ok", true) }?.let { raw ->
                 // Curves remain original samples; only displayed measured energy uses the shared calculator's projection.
                 val sessions = data?.ledger?.sessions.orEmpty().map { session ->
@@ -232,7 +248,8 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
                     "live" to liveCharge(app, analysis.scale)))
             }
             HistoryHostReadout(request.identity, samples.values.sortedBy { it.timeMs }, analysis, charge,
-                localAnalysisAvailable = data != null, error = data?.error == true || !report.optBoolean("ok", true) || rawCharge?.optBoolean("ok", true) == false, socBreaks = socBreaks)
+                localAnalysisAvailable = data != null, error = data?.error == true || !report.optBoolean("ok", true) || rawCharge?.optBoolean("ok", true) == false, socBreaks = socBreaks,
+                externalBms = bmsOnly)
         }
         currentCoroutineContext().ensureActive()
         return result.takeIf { current(request.identity) && NativeStore.receiptState(captured) == 1 &&
@@ -299,15 +316,17 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
     private fun liveCharge(app: SharedAppState, scale: Int): JsonObject {
         val home = app.responses["vehicle_home"]?.takeIf { it.ok }?.data?.toString()?.let(::JSONObject) ?: JSONObject()
         val battery = app.responses["battery_info"]?.takeIf { it.ok }?.data?.toString()?.let(::JSONObject) ?: JSONObject()
-        val voltage = homeNumber(battery, "voltage", "bmsVoltage")?.takeIf { it > 0 }
+        val bms = ExternalBatteryHistory.lastSample(context, app.selectedVin)
+        val voltage = bms?.voltage?.takeIf { it > 0 }
+            ?: homeNumber(battery, "voltage", "bmsVoltage")?.takeIf { it > 0 }
             ?: homeNumber(home, "voltage", "bmsVoltage")?.takeIf { it > 0 }
-        val amps = homeNumber(battery, "current")
-        val power = homeNumber(battery, "power") ?: homeNumber(home, "batteryPower")
-        val temp = listOfNotNull(couiBatteryNativeTempC(battery), homeNumber(battery, "temp"), homeNumber(home, "batteryTemp", "temp"))
+        val amps = bms?.current ?: homeNumber(battery, "current")
+        val power = bms?.power ?: homeNumber(battery, "power") ?: homeNumber(home, "batteryPower")
+        val temp = bms?.temperature ?: listOfNotNull(couiBatteryNativeTempC(battery), homeNumber(battery, "temp"), homeNumber(home, "batteryTemp", "temp"))
             .firstOrNull { it != 0.0 && it in -50.0..150.0 }
         return buildJsonObject {
-            put("chargeState", home.optString("chargeState"))
-            homeNumber(home, "bmssoc")?.takeIf { it in 0.0..100.0 }?.let { put("soc", it) }
+            put("chargeState", if (bms != null && ExternalBatteryHistoryPolicy.charging(bms)) "1" else home.optString("chargeState"))
+            (bms?.soc?.toDouble() ?: homeNumber(home, "bmssoc"))?.takeIf { it in 0.0..100.0 }?.let { put("soc", it) }
             chargeChargedMinutes(home)?.let { put("chargedMinutes", it) }
             batteryDisplayValue(chargeWatt(voltage, amps, power), "w", scale)?.let { put("w", it) }
             batteryDisplayValue(chargeAmp(voltage, amps, power), "a", scale)?.let { put("a", it) }

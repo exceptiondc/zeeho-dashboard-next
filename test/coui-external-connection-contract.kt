@@ -37,7 +37,7 @@ fun main() {
     val cleared = oldData.withoutConnection()
     expect(cleared.telemetryDevice == null && cleared.activeDevice == null && cleared.connectedDevice == null && cleared.discoveredDevice == null,
         "disconnect/failure/background invalidates all connection evidence")
-    expect(cleared.reading == ExternalReading() && cleared.lastDataAtMs == 0L && !cleared.stale, "disconnect clears all old samples")
+    expect(cleared.reading == oldData.reading && cleared.lastDataAtMs == 123L && cleared.stale, "disconnect keeps last samples and marks stale")
     expect(cleared.remembered == saved, "remembered preference preserved without connection evidence")
     expect(cleared.copy(connection = ExternalConnectionState.RECONNECTING).telemetryDevice == null, "reconnect cannot reuse old success")
     expect(externalFreshDiscovery(null, saved.id, 20_000) == null, "saved address cannot be a discovery")

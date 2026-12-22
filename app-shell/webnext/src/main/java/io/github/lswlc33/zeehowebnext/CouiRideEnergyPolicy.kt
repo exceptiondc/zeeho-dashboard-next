@@ -58,15 +58,27 @@ internal object CouiRideEnergyPolicy {
         trip: LongRange,
         km: Double?,
         mass: Double = 1.0,
+        ahSamples: List<CouiHistoryPoint> = emptyList(),
     ): CouiRideEnergyResult {
         if (trip.last <= trip.first || km == null || !km.isFinite() || km <= 0.0 ||
             mass.isNaN() || !mass.isFinite() || mass <= 0.0) return CouiRideEnergyResult(reason = "insufficient")
         val rows = rideChartRows(samples, 0.0, 100.0)
         if (rows.any { it.gapBefore && it.timeMs in trip }) return CouiRideEnergyResult(reason = "unknown")
-        val start = rideChartSocAt(rows, trip.first) ?: return CouiRideEnergyResult(reason = "unknown")
-        val end = rideChartSocAt(rows, trip.last) ?: return CouiRideEnergyResult(reason = "unknown")
-        val dSoc = start - end
-        if (!dSoc.isFinite() || dSoc < 0.0) return CouiRideEnergyResult(reason = "unknown")
+        val start = rideChartSocAt(rows, trip.first)
+        val end = rideChartSocAt(rows, trip.last)
+        val dSoc = if (start != null && end != null) start - end else null
+        if (dSoc != null && (!dSoc.isFinite() || dSoc < 0.0)) return CouiRideEnergyResult(reason = "unknown")
+        val ahRows = rideChartRows(ahSamples, 0.0)
+        val ahStart = if (ahRows.isEmpty()) null else rideChartSocAt(ahRows, trip.first)
+        val ahEnd = if (ahRows.isEmpty()) null else rideChartSocAt(ahRows, trip.last)
+        val dAh = if (ahStart != null && ahEnd != null) ahStart - ahEnd else null
+        if (dAh != null && (!dAh.isFinite() || dAh < 0.0)) return CouiRideEnergyResult(reason = "unknown")
+        if (dAh != null) {
+            if (dAh <= CouiRangePolicy.MIN_DISCHARGE_AH) return CouiRideEnergyResult(dSoc = dSoc, reason = "insufficient")
+            val input = CouiDischargeTrip(trip.first, trip.last, km, dSoc ?: 0.0, mass, dAh)
+            return CouiRideEnergyResult(dSoc = dSoc, trip = input, reason = "")
+        }
+        if (dSoc == null) return CouiRideEnergyResult(reason = "unknown")
         if (dSoc <= CouiRangePolicy.MIN_DISCHARGE_DSOC) return CouiRideEnergyResult(dSoc = dSoc, reason = "insufficient")
         val input = CouiDischargeTrip(trip.first, trip.last, km, dSoc, mass)
         return CouiRideEnergyResult(dSoc = dSoc, trip = input, reason = "")

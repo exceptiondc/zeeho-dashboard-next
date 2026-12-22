@@ -13,6 +13,8 @@
     <string name="bsh_health_reference">容量来自充电记录的低置信度参考；需要更多独立场次和整包额定容量才能显示健康度百分比。</string>
     <string name="bsh_health_no_spec">填写整包额定容量（Ah）后，才能对照预估容量并显示健康度百分比。</string>
     <string name="bsh_health_platform">当前平台暂未提供本机容量与健康分析。</string>
+    <string name="bsh_bms_live">保护板实时数据</string>
+    <string name="bsh_bms_updated">最后更新：%1$s</string>
     <string name="bsh_history">电量历史</string>
     <string name="bsh_24h">24小时</string>
     <string name="bsh_3d">3天</string>
@@ -21,6 +23,7 @@
     <string name="bsh_soc">电量</string>
     <string name="bsh_voltage">电压</string>
     <string name="bsh_temperature">电池温度</string>
+    <string name="bsh_delta">压差</string>
     <string name="bsh_current">电流</string>
     <string name="bsh_power">功率</string>
     <string name="bsh_no_history">暂无采样，继续正常使用后再查看。</string>

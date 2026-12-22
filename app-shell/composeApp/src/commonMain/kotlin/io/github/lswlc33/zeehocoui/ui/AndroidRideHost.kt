@@ -68,12 +68,14 @@ internal fun rememberAndroidRideLoad(
     } + replies
     val readout = local?.takeIf { it.identity == identity }
     val charge = readout?.chargeHistory?.let { mapOf("charge_history" to AppReply(ok = true, data = it)) }.orEmpty()
-    val history = (if (telemetryOnly) readout?.samples.orEmpty().filter { it.voltage != null || it.temperatureC != null }
+        val history = (if (telemetryOnly || readout?.externalBms == true) readout?.samples.orEmpty().filter { it.voltage != null || it.temperatureC != null || it.remainingAh != null || it.soc != null }
         else source.history + readout?.samples.orEmpty()).groupBy { it.timeMs }.map { (_, rows) ->
         // Merge only measurements from the same identity; missing temperature/voltage/SOC stay unknown.
         val scoped = rows.filter { it.accountId == source.currentAccountId && it.ownerAccountId == source.selectedVehicleAccountId && it.vin == source.selectedVin }
         scoped.lastOrNull()?.copy(voltage = scoped.asReversed().firstNotNullOfOrNull { it.voltage },
-            temperatureC = scoped.asReversed().firstNotNullOfOrNull { it.temperatureC })
+            temperatureC = scoped.asReversed().firstNotNullOfOrNull { it.temperatureC },
+            soc = scoped.asReversed().firstNotNullOfOrNull { it.soc },
+            remainingAh = scoped.asReversed().firstNotNullOfOrNull { it.remainingAh })
     }.filterNotNull().sortedBy { it.timeMs }
     return AndroidRideLoad(source.copy(responses = responses + charge, history = history), loading, failed, refresh = {
         if (repository != null && identity != null && repository.featureIdentityCurrent(identity) && !loading) generation++

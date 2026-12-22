@@ -28,6 +28,7 @@ data class HistoryHostReadout(
     val error: Boolean = false,
     /** Charging points and the first valid point after missing timestamps break SOC interpolation. */
     val socBreaks: Set<Long> = emptySet(),
+    val externalBms: Boolean = false,
 )
 
 /** Local manual pack specifications. An empty pair clears the override, never substitutes SOC/SOH. */

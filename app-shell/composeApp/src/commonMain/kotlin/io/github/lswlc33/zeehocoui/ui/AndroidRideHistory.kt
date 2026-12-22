@@ -37,6 +37,10 @@ internal fun AndroidRideHistoryPage(source: AppState, onBack: () -> Unit, onOpen
     val requests = if (view == 0) androidRideMonthRequests(listOf(month))
         else androidRideMonthRequests(androidRideYearMonths(today)).filter { it.endpoint == "ride_month" }
     val load = rememberAndroidRideLoad(source, requests)
+    val monthStart = androidRideWallTime(month + "-01 00:00:00")
+    val monthEnd = androidRideWallTime(androidRideShiftMonth(month, 1) + "-01 00:00:00")?.minus(1)
+    val local = rememberAndroidRideLoad(load.state, range = if (view == 0 && monthStart != null && monthEnd != null) "30d" else null,
+        fromMs = monthStart, toMs = monthEnd)
     val state = load.state
     val days = androidRideDays(state)
     val ready = state.account != null && state.vehicle != null
@@ -44,7 +48,9 @@ internal fun AndroidRideHistoryPage(source: AppState, onBack: () -> Unit, onOpen
     val shown = days.filter { if (view == 0) it.date.startsWith(month) else it.date in androidRideShiftDay(today, -364)..today }
     val mileage = if (view == 0) androidRideMonthMetric(state, month, "rideMileage", days) else if (known) androidRideSum(shown.map { it.mileage }) else null
     val minutes = androidRideMonthMetric(state, month, "ridingTimeUnitMinute", days)
-    AndroidRideScaffold(stringResource(Res.string.ride_parity_history), state, onBack, modifier, rememberAndroidRideFeedback(load), showVehicleSubtitle = false) {
+    val socPoints = androidRideHistory(local.state).map { AndroidRidePoint(it.timeMs, it.soc, gapBefore = it.timeMs in local.socBreaks) }
+    val ahPoints = androidRideHistory(local.state).map { AndroidRidePoint(it.timeMs, it.remainingAh, gapBefore = it.timeMs in local.socBreaks) }
+    AndroidRideScaffold(stringResource(Res.string.ride_parity_history), state, onBack, modifier, rememberAndroidRideFeedback(load.copy(loading = load.loading || local.loading, error = load.error || local.error, refresh = { load.refresh(); local.refresh() })), showVehicleSubtitle = false) {
         item("ride_toolbar") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SegmentButton(items = listOf(stringResource(Res.string.ride_parity_month), stringResource(Res.string.ride_parity_year)),
@@ -91,8 +97,10 @@ internal fun AndroidRideHistoryPage(source: AppState, onBack: () -> Unit, onOpen
                 AndroidRideCard { CardListGroup {
                     if (visible.isEmpty()) item { BasicComponent(summary = stringResource(if (known) Res.string.ride_parity_no_rides else Res.string.ride_parity_data_unavailable)) }
                     visible.forEach { day -> item {
+                        val energy = androidRideDayEnergyLabel(socPoints, ahPoints, day.date)
                         BasicComponent(title = day.date.substring(5).replace('-', '.') + " " + androidRideWeekdayLabel(day.date),
-                            summary = stringResource(Res.string.android_ride_day_meta, androidRideMinutes(day.minutes), androidRideNumber(day.maxSpeed)),
+                            summary = if (energy == null) stringResource(Res.string.android_ride_day_meta, androidRideMinutes(day.minutes), androidRideNumber(day.maxSpeed))
+                                else stringResource(Res.string.android_ride_day_meta_energy, androidRideMinutes(day.minutes), androidRideNumber(day.maxSpeed), energy),
                             onClick = { onOpen("ride_day/" + day.date) }, endActions = {
                                 Text(androidRideNumber(day.mileage), style = COUITheme.textStyles.headlineS)
                                 Text(" km", style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)

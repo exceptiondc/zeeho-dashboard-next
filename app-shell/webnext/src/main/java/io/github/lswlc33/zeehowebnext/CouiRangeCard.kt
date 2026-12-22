@@ -48,7 +48,7 @@ internal fun rememberCouiRangeSnapshot(state: CouiState, ledger: ChargeLedger): 
         }
         if (loaded != null) prefs = loaded
     }
-    return CouiRangeStore.snapshot(state, ledger, prefs)
+    return CouiRangeStore.withExternalSoc(context, state.selectedVin, CouiRangeStore.snapshot(state, ledger, prefs))
 }
 
 /** 电池详情的电池设置内提供来源选择；没有充电记录时也可设置默认/自定义来源。 */

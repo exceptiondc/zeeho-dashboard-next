@@ -130,6 +130,11 @@ internal data class ChargeSession(val id:String, val ended:Boolean,val rangeCycl
 internal data class ChargeLedger(val sessions:List<ChargeSession> = emptyList()) {val current get()=sessions.firstOrNull{!it.ended}}
 internal fun readChargeLedger(c:Context,s:NativeStore.Session)=ChargeLedger()
 internal fun historyNumber(value:Any?)=CouiRangeStore.number(value)
+internal data class ExternalBatterySample(val soc:Int?=null,val remainingAh:Double?=null,val nominalAh:Double?=null)
+internal object ExternalBatteryHistory {
+ fun lastSoc(c:Context,vin:String?):Int?=null
+ fun lastSample(c:Context,vin:String?):ExternalBatterySample?=null
+}
 `);
 // 直接执行生产规格读写片段；WebView/Compose 的计算与界面另有现成契约。
 const batteryStore=readFileSync(path.join(source,'CouiBatteryStore.kt'),'utf8');

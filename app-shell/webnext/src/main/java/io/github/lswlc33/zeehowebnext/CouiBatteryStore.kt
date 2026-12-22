@@ -105,18 +105,21 @@ internal object CouiBatteryStore {
             val existing = cache[key]
             if (existing != null) {
                 val history = existing.reports[range] ?: withContext(Dispatchers.IO) {
-                    JSONObject(BatteryHistory.report(context, captured.vin, range))
+                    ExternalBatteryHistory.overlayReport(context, captured.vin, range,
+                        JSONObject(BatteryHistory.report(context, captured.vin, range)))
                 }
                 currentCoroutineContext().ensureActive()
                 if (NativeStore.receiptState(captured) != 1 || key.generation != BatteryHistory.generation() ||
                     key.panelRevision != PanelStore.revision()) return@withLock CouiBatteryData(error = true)
                 existing.reports[range] = history
-                return@withLock existing.data.copy(history = history,
+                return@withLock existing.data.copy(history = ExternalBatteryHistory.overlayReport(context, captured.vin, range, history),
                     error = existing.data.error || !history.optBoolean("ok", true))
             }
             val input = withContext(Dispatchers.IO) {
-                val history = JSONObject(BatteryHistory.report(context, captured.vin, range))
-                val rawOcv = JSONObject(BatteryHistory.ocvReport(context, captured.vin))
+                val history = ExternalBatteryHistory.overlayReport(context, captured.vin, range,
+                    JSONObject(BatteryHistory.report(context, captured.vin, range)))
+                val rawOcv = ExternalBatteryHistory.ocvReport(context, captured.vin)
+                    ?: JSONObject(BatteryHistory.ocvReport(context, captured.vin))
                 val ledger = readChargeLedger(context)
                 val nominal = nominal(context, captured.vin)
                 val scale = PanelStore.batteryDisplayScale(context, captured.vin)

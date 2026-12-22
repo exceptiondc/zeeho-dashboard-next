@@ -154,9 +154,15 @@ internal fun AndroidDeviceExternalContent(onBack: () -> Unit, modifier: Modifier
                     })
             }
         }) {
-        if (snapshot.telemetryDevice != null) item("telemetry") { AndroidDeviceExternalTelemetry(snapshot) }
+        if (snapshot.telemetryDevice != null || snapshot.displaySoc != null) item("telemetry") { AndroidDeviceExternalTelemetry(snapshot) }
         if (!snapshot.vehicleAvailable) item("vehicle_required") { EmptyState(title = stringResource(Res.string.device_acceptance_cext_vehicle_required)) }
         else {
+            item("poll") {
+                PreferenceCategory(title = stringResource(Res.string.device_parity_cext_poll_title))
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                    AndroidDeviceExternalPollSetting(snapshot.pollIntervalSec)
+                }
+            }
             item("remembered") {
                 PreferenceCategory(title = stringResource(Res.string.device_parity_cext_remembered_title))
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) { CardListGroup { item {
@@ -250,9 +256,41 @@ internal val DeviceExternalSnapshot.hasHomeTelemetry: Boolean
         connection in setOf("WAITING_DATA", "CONNECTED") && telemetryDevice != null && telemetryDevice.id == remembered?.id
 
 @Composable
-internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot, onClick: (() -> Unit)? = null) {
-    val device = snapshot.telemetryDevice ?: return
+internal fun AndroidDeviceExternalPollSetting(selectedSec: Int, modifier: Modifier = Modifier) {
+    val port = LocalDeviceHostPort.current
+    var draft by remember(selectedSec) { mutableStateOf(DeviceExternalPollInterval.of(selectedSec).toString()) }
+    val parsed = draft.toIntOrNull()?.takeIf(DeviceExternalPollInterval::valid)
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        InputPreference(
+            value = draft,
+            onValueChange = { draft = it.filter(Char::isDigit).take(3) },
+            title = stringResource(Res.string.device_parity_cext_poll_title),
+            hint = stringResource(Res.string.device_parity_cext_poll_hint),
+            maxCount = 3,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            errorMessage = if (draft.isNotBlank() && parsed == null) stringResource(Res.string.device_parity_cext_poll_invalid) else "",
+        )
+        Button(
+            onClick = { parsed?.let { port?.setExternalPollIntervalSec(it) } },
+            enabled = parsed != null && parsed != selectedSec,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(Res.string.device_parity_cext_poll_save)) }
+    }
+}
+
+@Composable
+internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot, onClick: (() -> Unit)? = null, collapseCells: Boolean = false) {
+    val device = snapshot.telemetryDevice ?: snapshot.remembered ?: return
+    val unknown = "—"
+    val mos = when {
+        snapshot.mosChargeOn == null && snapshot.mosDischargeOn == null -> unknown
+        else -> listOfNotNull(
+            snapshot.mosChargeOn?.let { stringResource(if (it) Res.string.device_acceptance_cext_mos_on else Res.string.device_acceptance_cext_mos_off) + " / " },
+            snapshot.mosDischargeOn?.let { stringResource(if (it) Res.string.device_acceptance_cext_mos_on else Res.string.device_acceptance_cext_mos_off) },
+        ).joinToString("")
+    }
     val values = listOf(
+        Res.string.device_acceptance_cext_soc to (snapshot.displaySoc?.let { "$it%" } ?: unknown),
         Res.string.device_acceptance_cext_voltage to androidDeviceNumber(snapshot.voltage, 2),
         Res.string.device_acceptance_cext_current to androidDeviceNumber(snapshot.current, 2),
         Res.string.device_acceptance_cext_power to androidDeviceNumber(snapshot.power, 0),
@@ -263,7 +301,16 @@ internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot, on
             "DISCHARGING" -> Res.string.device_acceptance_cext_discharging
             "IDLE" -> Res.string.device_acceptance_cext_idle
             else -> Res.string.device_wiring_unknown
-        }))
+        }),
+        Res.string.device_acceptance_cext_remaining to androidDeviceNumber(snapshot.remainingCapacityAh, 2),
+        Res.string.device_acceptance_cext_nominal to androidDeviceNumber(snapshot.nominalCapacityAh, 2),
+        Res.string.device_acceptance_cext_cycles to (snapshot.cycleCount?.toString() ?: unknown),
+        Res.string.device_acceptance_cext_cells to (snapshot.cellCount?.toString() ?: unknown),
+        Res.string.device_acceptance_cext_mos to mos,
+        Res.string.device_acceptance_cext_protection to snapshot.protectionText.ifBlank { unknown },
+        Res.string.device_acceptance_cext_software to snapshot.softwareVersion.ifBlank { unknown },
+        Res.string.device_acceptance_cext_hardware to snapshot.hardwareVersion.ifBlank { unknown },
+    )
     val surface = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)
     MediaHomeSurfaceCard(surface.then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -280,10 +327,31 @@ internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot, on
                     } }
                 } }
             }
+            if (snapshot.cellVoltages.isNotEmpty()) {
+                var cellsOpen by remember(snapshot.remembered?.id, collapseCells) { mutableStateOf(!collapseCells) }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp).then(
+                    if (collapseCells) Modifier.clickable { cellsOpen = !cellsOpen } else Modifier
+                ), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(if (collapseCells) Res.string.device_acceptance_cext_cell_fold else Res.string.device_acceptance_cext_cell_list),
+                        Modifier.weight(1f), style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)
+                    if (collapseCells) Text(stringResource(if (cellsOpen) Res.string.ride_parity_collapse else Res.string.ride_parity_expand),
+                        style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelTertiary)
+                }
+                if (cellsOpen) Text(snapshot.cellVoltages.mapIndexed { index, value ->
+                    "${index + 1}:" + if (value.isFinite()) androidDeviceNumber(value, 3) else unknown
+                }.joinToString("  "), Modifier.padding(top = 4.dp), style = COUITheme.textStyles.bodyS)
+            }
+            if (snapshot.temperatures.isNotEmpty()) {
+                Text(stringResource(Res.string.device_acceptance_cext_temp_list) + " " +
+                    snapshot.temperatures.joinToString(" / ") { androidDeviceNumber(it, 1) },
+                    Modifier.padding(top = 8.dp), style = COUITheme.textStyles.bodyS)
+            }
             val lastData = when {
+                snapshot.lastDataAtMs > 0 && snapshot.lastDataLabel.isNotBlank() ->
+                    stringResource(Res.string.device_acceptance_cext_last_update, snapshot.lastDataLabel)
+                snapshot.soc == null && snapshot.lastSoc != null -> stringResource(Res.string.device_acceptance_cext_last_soc, snapshot.lastSoc.toString())
                 snapshot.stale -> stringResource(Res.string.device_acceptance_cext_stale)
-                snapshot.lastDataAtMs <= 0 || snapshot.lastDataLabel.isBlank() -> stringResource(Res.string.device_acceptance_cext_no_data)
-                else -> stringResource(Res.string.device_acceptance_cext_last_data, snapshot.lastDataLabel)
+                else -> stringResource(Res.string.device_acceptance_cext_no_data)
             }
             Text(lastData, Modifier.padding(top = 12.dp), style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)
             Text(stringResource(Res.string.device_acceptance_cext_sign_note), Modifier.padding(top = 4.dp),

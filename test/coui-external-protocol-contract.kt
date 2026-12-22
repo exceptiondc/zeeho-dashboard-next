@@ -202,7 +202,7 @@ fun main() {
                 ExternalFamily.ANT -> ok(query.joinToString("") { "%02x".format(it.toInt() and 255) } == "7ea1010000f55862aa55", "ant exact read")
                 ExternalFamily.LANBAO -> ok(query.size == 19 && query[4].toInt() == 0x15 && query[13].toInt() in 1..2, "lan readonly tables")
                 ExternalFamily.LUXING, ExternalFamily.YANYANG -> ok(query.size == 8 && query[1].toInt() == 3 && checksum(query, 0, 6) == ((query[6].toInt() and 255) or ((query[7].toInt() and 255) shl 8)), "modbus readonly CRC")
-                ExternalFamily.JBD, ExternalFamily.GUOXUAN -> ok(query.size == 7 && query[1] == 0xA5.toByte() && query[2].toInt() in 3..4, "jbd/guoxuan reads only")
+                ExternalFamily.JBD, ExternalFamily.GUOXUAN -> ok(query.size == 7 && query[1] == 0xA5.toByte() && query[2].toInt() in 3..5, "jbd/guoxuan reads only")
                 ExternalFamily.JIKONG -> ok(query.size == 20 && (query[4].toInt() and 255) in setOf(0x96, 0x97), "jk reads only")
                 ExternalFamily.MINGTANG -> ok(query.decodeToString() == "stateread", "mingtang stateread only")
                 ExternalFamily.YADI -> ok(query.size == 14 && query.decodeToString().startsWith("F403"), "yadi F403 hex read only")
@@ -275,14 +275,18 @@ fun main() {
     ok(a.onNotification(ant(live.copyOf(25))).isEmpty(), "ant truncation reject")
     ok(a.onNotification(ant(live.also { it[1] = 5 })).single().chargeState == null, "ant fault not idle")
     val j = protocol(ExternalFamily.JBD)
-    val basic = ByteArray(25).also { it.put16(0, 6400, true); it.put16(2, 100, true); it[21] = 2; it[22] = 1; it.put16(23, 2981, true) }
+    val basic = ByteArray(25).also { it.put16(0, 6400, true); it.put16(2, 100, true); it[19] = 76; it[21] = 2; it[22] = 1; it.put16(23, 2981, true) }
     val jr = fragmented(j, jbd(3, basic)).single()
     near(jr.current, -1.0, "jbd signed current"); near(jr.power, -64.0, "jbd calculated power"); near(jr.temperature, 25.0, "jbd kelvin")
+    ok(jr.soc == 76, "jbd soc from basic frame")
     ok(jr.deltaVoltage == null, "jbd delta not known yet")
+    val badSoc = ByteArray(25).also { it.put16(0, 6400, true); it.put16(2, 100, true); it[19] = 120; it[21] = 2; it[22] = 1; it.put16(23, 2981, true) }
+    ok(one(protocol(ExternalFamily.JBD), jbd(3, badSoc)).soc == null, "jbd out-of-range soc stays unknown")
     val cellData = ByteArray(4).also { it.put16(0, 3200, true); it.put16(2, 3209, true) }
     val cellsOnly = one(j, jbd(4, cellData))
     near(cellsOnly.deltaVoltage, 0.009, "jbd cell delta")
-    ok(cellsOnly.voltage == null && cellsOnly.current == null && cellsOnly.power == null && cellsOnly.temperature == null && cellsOnly.chargeState == null, "jbd cells patch cannot refresh cached live metrics")
+    ok(cellsOnly.voltage == null && cellsOnly.current == null && cellsOnly.power == null && cellsOnly.temperature == null && cellsOnly.chargeState == null && cellsOnly.soc == null, "jbd cells patch cannot refresh cached live metrics")
+    near(cellsOnly.cellVoltages?.getOrNull(0), 3.2, "jbd cell 1"); near(cellsOnly.cellVoltages?.getOrNull(1), 3.209, "jbd cell 2")
     val noBasic = protocol(ExternalFamily.JBD)
     val cellOnlyAfterReset = one(noBasic, jbd(4, cellData))
     near(cellOnlyAfterReset.deltaVoltage, 0.009, "jbd cells useful without basic")
