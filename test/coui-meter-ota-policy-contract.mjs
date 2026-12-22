@@ -59,7 +59,10 @@ assert.match(page, /if \(!bluetooth\) Button\(onClick = \{ offer\(DeviceHostActi
 assert.match(page, /MeterBluetoothPush[\s\S]*?"id" to selected[\s\S]*?ota_spp_confirm/);
 assert.match(host, /wsKey !in modes.split/);
 assert.match(host, /bluetooth\(false\)[\s\S]*?adapter.bondedDevices/);
-assert.match(host, /device.bondState != BluetoothDevice.BOND_BONDED[\s\S]*?createRfcommSocketToServiceRecord\(MeterBluetoothOtaWire.SPP\)/);
+const sppPush = host.slice(host.indexOf('private suspend fun pushBluetooth('), host.indexOf('private suspend fun pushPackage('));
+assert.match(sppPush, /device\.createRfcommSocketToServiceRecord\(MeterBluetoothOtaWire\.SPP\)/);
+assert.doesNotMatch(sppPush, /bondState|BOND_BONDED|bondedDevices/);
+assert.match(sppPush, /beforeInstall\(\)[\s\S]*?!socket\.isConnected/);
 assert.match(host, /MeterBluetoothOtaWire.push[\s\S]*?valid\(\)[\s\S]*?requireBluetoothOta\(\)[\s\S]*?"spp_installing"/);
 assert.match(page, /MeterBluetoothPush[\s\S]*?"flash" to "true"[\s\S]*?ota_spp_confirm/);
 assert.match(host, /confirmation\["flash"\] != "true"[\s\S]*?beforeInstall\(\)[\s\S]*?requireBluetoothOta\(\)[\s\S]*?confirmation\["packageId"\] != packageId[\s\S]*?valid\(\)[\s\S]*?"spp_unknown"/);

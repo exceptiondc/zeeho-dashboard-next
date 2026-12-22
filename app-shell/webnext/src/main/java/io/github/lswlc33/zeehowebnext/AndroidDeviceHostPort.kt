@@ -905,7 +905,6 @@ private class AndroidDeviceHostSession(
                         throw AppFailure("DEVICE_SPP_PACKAGE")
                     valid()
                     requireBluetoothOta()
-                    if (device.bondState != BluetoothDevice.BOND_BONDED) throw AppFailure("STALE_RESULT")
                     meter("phase" to JsonPrimitive("connect"))
                     device.createRfcommSocketToServiceRecord(MeterBluetoothOtaWire.SPP).use { socket ->
                         sockets.add(socket)
@@ -923,7 +922,7 @@ private class AndroidDeviceHostSession(
                             override fun beforeInstall() {
                                 requireBluetoothOta()
                                 if (confirmation["packageId"] != packageId || pairedMeters[confirmation["id"]] != device ||
-                                    !socket.isConnected || device.bondState != BluetoothDevice.BOND_BONDED) throw AppFailure("STALE_RESULT")
+                                    !socket.isConnected) throw AppFailure("STALE_RESULT")
                                 valid()
                                 // A lost connection after this point cannot tell us whether the command arrived.
                                 meter("phase" to JsonPrimitive("spp_install"), "result" to JsonPrimitive("spp_unknown"))
