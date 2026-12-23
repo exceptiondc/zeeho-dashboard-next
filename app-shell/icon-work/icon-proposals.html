@@ -224,8 +224,8 @@ function renderIconSVG(p, opts = {}) {
   const bgList = mode === 'dark' ? p.darkBg : (mode === 'mono' ? [{ d: 'M0,0 H108 V108 H0 Z', fill: '#dbeafe' }] : p.bgShapes);
   const fg = mode === 'dark' ? p.darkFg : (mode === 'mono' ? { pathA: p.fg.pathA, fillA: '#1e3a8a', pathB: p.fg.pathB, fillB: '#1e3a8a' } : p.fg);
   const bgXml = opts.hideBg ? '' : bgList.map(s => `<path d='${s.d}' fill='${s.fill}'/>`).join('');
-  const roundA = fg.pathA === 'roundedA' ? ` stroke='${fg.fillA}' stroke-width='2.8' stroke-linejoin='round' stroke-linecap='round'` : '';
-  const roundB = fg.pathB === 'roundedB' ? ` stroke='${fg.fillB}' stroke-width='2.8' stroke-linejoin='round' stroke-linecap='round'` : '';
+  const roundA = fg.pathA === 'roundedA' ? ` stroke='${fg.fillA}' stroke-width='0.9' stroke-linejoin='round' stroke-linecap='round'` : '';
+  const roundB = fg.pathB === 'roundedB' ? ` stroke='${fg.fillB}' stroke-width='0.9' stroke-linejoin='round' stroke-linecap='round'` : '';
   const fgXml = opts.hideFg ? '' : `<g transform='translate(${ox},${oy})'><path d='${PATHS[fg.pathA]}' fill='${fg.fillA}'${roundA}/><path d='${PATHS[fg.pathB]}' fill='${fg.fillB}'${roundB}/></g>`;
   const gridXml = (opts.grid ?? state.showGrid) ? svgGridOverlay() : '';
   return `<svg xmlns='http://www.w3.org/2000/svg' viewBox='${viewBox}' width='100%' height='100%' style='display:block'>${bgXml}${fgXml}${gridXml}</svg>`;
