@@ -103,7 +103,10 @@ private fun firmwareMiB(bytes: Long): String {
 }
 
 @Composable
-internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> Unit, modifier: Modifier = Modifier, state: AppState? = null) {
+internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> Unit, modifier: Modifier = Modifier, state: AppState? = null, searchFocus: String? = null) {
+    val listState = rememberLazyListState()
+    val flashAlpha = rememberSubpageSearchFlashAlpha(searchFocus != null, listState, 0)
+    val highlightColor = searchFocusHighlightColor()
     val handle = LocalAndroidDeviceCloud.current
     val model = androidDeviceMeterModel(state)
     val owned = androidDeviceOwnedMeter(state)
@@ -232,7 +235,7 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
             TabRowWithContour(tabs = listOf(stringResource(Res.string.ota_official)) + sources.map { it.name },
                 selectedTabIndex = sources.indexOfFirst { it.url == tab } + 1,
                 onTabSelected = { selected = sources.getOrNull(it - 1)?.url ?: stockFeedUrl },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp))
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).searchFocusFlashOverlay(flashAlpha, highlightColor, 14.dp))
         }
         if (refreshing) item("checking") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) }
         if (packages.isEmpty() && !refreshing) item("firmware_empty") {

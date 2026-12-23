@@ -55,6 +55,8 @@ import io.github.suqi8.coui.kmp.basic.ToolbarPosition
 import io.github.suqi8.coui.kmp.basic.TopAppBar
 import io.github.suqi8.coui.kmp.basic.TopAppBarDefaults
 import io.github.suqi8.coui.kmp.basic.TopAppBarSearchState
+import io.github.suqi8.coui.kmp.basic.topAppBarSearchContent
+import io.github.suqi8.coui.kmp.basic.topAppBarSearchResults
 import io.github.suqi8.coui.kmp.basic.VerticalScrollBar
 import io.github.suqi8.coui.kmp.basic.glowScrollOffsetPx
 import io.github.suqi8.coui.kmp.basic.rememberScrollBarAdapter
@@ -252,6 +254,7 @@ fun CouiPage(
     actions: @Composable RowScope.() -> Unit = {},
     topBarBottomContent: @Composable () -> Unit = {},
     topBarSearchState: TopAppBarSearchState? = null,
+    searchResults: LazyListScope.() -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
     bottomBar: @Composable () -> Unit = {},
     floatingToolbar: @Composable () -> Unit = {},
@@ -292,7 +295,7 @@ fun CouiPage(
                         Box(Modifier.fillMaxSize()) {
                             LazyColumn(
                                 state = state,
-                                modifier = Modifier.couiPageScroll(contentScope),
+                                modifier = Modifier.couiPageScroll(contentScope).then(topBarSearchState?.let { Modifier.topAppBarSearchContent(it) } ?: Modifier),
                                 contentPadding = contentScope.contentPadding,
                                 flingBehavior = rememberCOUIFlingBehavior(),
                             ) {
@@ -309,9 +312,21 @@ fun CouiPage(
                 )
             }
             val tailHeight = 24.dp + bottomClearance
-            if (onRefresh == null) listContent(scope, listState, content, tailHeight)
-            else CouiPullToRefresh(refreshing, onRefresh, scope.contentPadding) {
-                listContent(scope, listState, content, tailHeight)
+            if (topBarSearchState?.isContentVisible != false) {
+                if (onRefresh == null) listContent(scope, listState, content, tailHeight)
+                else CouiPullToRefresh(refreshing, onRefresh, scope.contentPadding) {
+                    listContent(scope, listState, content, tailHeight)
+                }
+            }
+            if (topBarSearchState?.isResultsVisible == true) {
+                LazyColumn(
+                    modifier = Modifier.couiPageScroll(scope).topAppBarSearchResults(topBarSearchState),
+                    contentPadding = scope.contentPadding,
+                    flingBehavior = rememberCOUIFlingBehavior(),
+                ) {
+                    searchResults.invoke(this)
+                    item(key = "coui_search_results_tail") { Spacer(Modifier.height(tailHeight)) }
+                }
             }
             CompositionLocalProvider(
                 LocalMediaRootWallpaper provides false,
@@ -398,7 +413,7 @@ fun CouiPageTopBar(
             bottomContent = bottomContent,
             // With a search bar below the title, the large title scrolls away on collapse and only
             // the search bar stays pinned; without one it morphs into the small title.
-            fadeLargeTitleOnCollapse = searchState != null,
+            fadeLargeTitleOnCollapse = false,
         )
     }
 }

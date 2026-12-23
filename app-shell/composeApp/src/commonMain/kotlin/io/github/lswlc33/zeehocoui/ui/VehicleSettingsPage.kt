@@ -1,27 +1,39 @@
 package io.github.lswlc33.zeehocoui.vehicle.settings
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import io.github.lswlc33.zeehocoui.ui.CouiPage
-import io.github.lswlc33.zeehocoui.ui.MediaHomeSurfaceCard
 import io.github.lswlc33.zeehocoui.ui.CouiInfoTooltip
 import io.github.lswlc33.zeehocoui.ui.CouiOverlayDialog
-import io.github.suqi8.coui.kmp.layout.DialogButtonBar
-import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
+import io.github.lswlc33.zeehocoui.ui.CouiPage
+import io.github.lswlc33.zeehocoui.ui.MediaHomeSurfaceCard
+import io.github.lswlc33.zeehocoui.ui.playSearchFocusFlash
+import io.github.lswlc33.zeehocoui.ui.searchFocusFlashOverlay
+import io.github.lswlc33.zeehocoui.ui.searchFocusHighlightColor
 import io.github.suqi8.coui.kmp.basic.*
-import io.github.suqi8.coui.kmp.preference.*
 import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.Settings
 import io.github.suqi8.coui.kmp.icon.extended.ChevronForward
 import io.github.suqi8.coui.kmp.icon.extended.ExpandMore
+import io.github.suqi8.coui.kmp.icon.extended.Settings
+import io.github.suqi8.coui.kmp.layout.DialogButtonBar
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
+import io.github.suqi8.coui.kmp.preference.*
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** The same resolved catalog, grouping and controls are rendered by Android and Apple hosts. */
 @Composable
@@ -42,13 +54,29 @@ fun VehicleSettingsPage(
     groupIcon: (VehicleGroup) -> ImageVector = ::vehicleSettingsGroupIcon,
     groupHeader: (@Composable (VehicleGroup, String, Int?, Boolean, () -> Unit) -> Unit)? = null,
     before: LazyListScope.() -> Unit = {},
-    pageHost: (@Composable (LazyListScope.() -> Unit, @Composable () -> Unit) -> Unit)? = null,
+    leadingItemCount: Int = 0,
+    searchContentVisible: Boolean = true,
+    searchResultsVisible: Boolean = false,
+    searchFocus: String? = null,
+    searchFocusNonce: Int = 0,
+    onSearchFocusHandled: () -> Unit = {},
+    pageHost: (@Composable (LazyListScope.() -> Unit, @Composable () -> Unit, androidx.compose.foundation.lazy.LazyListState) -> Unit)? = null,
 ) {
     // Save a primitive value on both platforms; changing the captured vehicle resets expansion.
     var expandedCsv by rememberSaveable(stateKey) { mutableStateOf("") }
     var browsing by remember(stateKey) { mutableStateOf<ResolvedVehicleEntry?>(null) }
     var browseOpen by remember(stateKey) { mutableStateOf(false) }
     var unavailable by remember(stateKey) { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    var highlightedId by remember(stateKey) { mutableStateOf<String?>(null) }
+    val flashAlpha = remember(stateKey) { Animatable(0f) }
+    val rowTopById = remember(stateKey) { mutableMapOf<String, Float>() }
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height.toFloat().coerceAtLeast(1f)
+    val highlightColor = searchFocusHighlightColor()
+    val latestModel by rememberUpdatedState(model)
+    val latestLeadingCount by rememberUpdatedState(leadingItemCount)
+    val latestContentReady by rememberUpdatedState(searchContentVisible && !searchResultsVisible)
+    val latestOnHandled by rememberUpdatedState(onSearchFocusHandled)
     fun browse(row: ResolvedVehicleEntry) { browsing = row; browseOpen = true }
     @Composable fun rowContent(row: ResolvedVehicleEntry) {
         if (!platformRow(row)) VehicleSettingsRow(row, text, writingKeys,
@@ -73,6 +101,48 @@ fun VehicleSettingsPage(
                 recommended = true, onClick = { unavailable = false }))
         }
     }
+    LaunchedEffect(searchFocus, searchFocusNonce) {
+        val target = searchFocus ?: return@LaunchedEffect
+        // Wait until the search overlay finishes dismissing and the page LazyColumn is mounted.
+        snapshotFlow { latestContentReady }.first { it }
+        repeat(2) { withFrameNanos { } }
+        val currentModel = latestModel
+        val groups = currentModel.groups.entries.toList()
+        val groupIndex = groups.indexOfFirst { (_, rows) -> rows.any { it.definition.id == target } }
+        val independentIndex = currentModel.independent.indexOfFirst { it.definition.id == target }
+        if (groupIndex < 0 && independentIndex < 0) {
+            latestOnHandled()
+            return@LaunchedEffect
+        }
+        val group = groups.getOrNull(groupIndex)?.key
+        val expandedNow = expandedCsv.split(',').filter(String::isNotBlank)
+        val needsExpand = group != null && group.name !in expandedNow
+        if (needsExpand && group != null) {
+            expandedCsv = (expandedNow + group.name).distinct().joinToString(",")
+        }
+        repeat(2) { withFrameNanos { } }
+        val itemIndex = latestLeadingCount + if (groupIndex >= 0) groupIndex else groups.size + independentIndex
+        val viewportHeight = listState.layoutInfo.viewportSize.height.takeIf { it > 0 } ?: windowHeightPx.roundToInt()
+        listState.animateScrollToItem(itemIndex, -(viewportHeight * 0.20f).roundToInt())
+        if (needsExpand) {
+            // COUI ExpandableGroupContent expand animation is 400ms.
+            delay(420)
+        }
+        repeat(2) { withFrameNanos { } }
+        // Fine-tune scroll so the specific target row lands in the upper-middle third of the screen.
+        rowTopById[target]?.let { rowTop ->
+            val desiredTop = windowHeightPx * 0.30f
+            val delta = rowTop - desiredTop
+            if (abs(delta) > 24f) {
+                listState.animateScrollBy(delta)
+                withFrameNanos { }
+            }
+        }
+        highlightedId = target
+        playSearchFocusFlash(flashAlpha)
+        highlightedId = null
+        latestOnHandled()
+    }
     val list: LazyListScope.() -> Unit = {
         before()
         model.groups.forEach { (group, rows) ->
@@ -93,7 +163,11 @@ fun VehicleSettingsPage(
                         ExpandableGroupContent(expanded = open) {
                             CardListGroup {
                                 rows.forEach { row -> item(key = row.definition.id) {
-                                    rowContent(row)
+                                    Box(Modifier.fillMaxWidth()
+                                        .onGloballyPositioned { coords -> rowTopById[row.definition.id] = coords.positionInRoot().y }
+                                        .searchFocusFlashOverlay(if (highlightedId == row.definition.id) flashAlpha.value else 0f, highlightColor, 12.dp)) {
+                                        rowContent(row)
+                                    }
                                 } }
                             }
                         }
@@ -103,17 +177,20 @@ fun VehicleSettingsPage(
         }
         model.independent.forEach { row -> item(row.definition.id) {
             MediaHomeSurfaceCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-                CardListGroup { item { rowContent(row) } }
+                CardListGroup { item { Box(Modifier.fillMaxWidth()
+                    .onGloballyPositioned { coords -> rowTopById[row.definition.id] = coords.positionInRoot().y }
+                    .searchFocusFlashOverlay(if (highlightedId == row.definition.id) flashAlpha.value else 0f, highlightColor, 12.dp)) {
+                    rowContent(row)
+                } } }
             }
         } }
     }
-    val host: @Composable (LazyListScope.() -> Unit, @Composable () -> Unit) -> Unit = pageHost ?: { rows, overlays ->
+    val host: @Composable (LazyListScope.() -> Unit, @Composable () -> Unit, androidx.compose.foundation.lazy.LazyListState) -> Unit = pageHost ?: { rows, overlays, state ->
         CouiPage(title = text(VehicleSettingsText.cv_title, emptyList()), modifier = modifier,
-            onBack = onBack, bottomBar = bottomBar, overlays = overlays, content = rows)
+            onBack = onBack, bottomBar = bottomBar, overlays = overlays, listState = state, content = rows)
     }
-    host(list, sharedOverlays)
+    host(list, sharedOverlays, listState)
 }
-
 internal fun optionalVehicleSettingsSummary(summary: String?): String? =
     summary?.takeIf(String::isNotBlank)
 
