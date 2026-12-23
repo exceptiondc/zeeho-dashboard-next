@@ -13,7 +13,7 @@
     <color name="inductive_button_light">#FFFFFFFF</color>
     <color name="brand_purple">#FF7457B8</color>
     <color name="brand_blue">#FF2F7BF6</color>
-    <color name="ic_launcher_background">#FF0A0A0C</color>
+    <color name="ic_launcher_background">#FF111318</color>
 
     <!-- 小组件语义色：浅色模式。深色覆盖在 values-night/colors.xml -->
     <color name="widget_card_bg">#FFF6F8FD</color>
