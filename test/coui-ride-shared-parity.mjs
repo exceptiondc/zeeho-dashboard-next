@@ -47,7 +47,7 @@ assert.match(history, /androidRideMonthKnown\(state, month, days\)/);
 assert.match(history, /androidRideYearComplete\(state, today, days\)/);
 assert.match(history, /if \(known\) androidRideSum\(shown.map \{ it.mileage \}\) else null/);
 assert.match(daily, /onOpen\("ride_trip\/" \+ date \+ "\/" \+ androidRideEncode\(androidRideTripKey\(trip\)\)\)/);
-ordered(trip, ['item("ride_stats")', 'item("ride_speed")', 'item("ride_track")', 'item("ride_more")']);
+ordered(trip, ['item("ride_stats")', 'item("ride_speed")', 'item("ride_power")', 'item("ride_track")', 'item("ride_more")']);
 assert.match(trip, /var trackExpanded by remember \{ mutableStateOf\(false\) \}/);
 // Ride visibility is explicit per expanded trip; parking retains its independent global preference.
     const trackDisplayStart = trip.indexOf('if (trackExpanded) {');

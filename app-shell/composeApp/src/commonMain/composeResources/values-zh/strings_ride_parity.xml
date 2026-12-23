@@ -97,6 +97,10 @@
     <string name="ride_parity_trip">骑行详情</string>
     <string name="ride_parity_trip_energy">本段耗电</string>
     <string name="ride_parity_day_energy">当日耗电</string>
+    <string name="ride_parity_max_power">最大功率</string>
+    <string name="ride_parity_average_power">平均功率</string>
+    <string name="ride_parity_power_curve">功率统计</string>
+    <string name="ride_parity_ah_per_km">每公里耗电</string>
     <string name="ride_parity_trips">行程列表</string>
     <string name="ride_parity_truncated">此会话样本已截断，曲线仅包含保留的测量记录。</string>
     <string name="ride_parity_vehicle_position">车辆位置详情</string>

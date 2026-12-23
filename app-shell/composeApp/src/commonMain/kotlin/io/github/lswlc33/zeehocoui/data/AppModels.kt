@@ -92,6 +92,8 @@ public data class AppHistorySample(
     val accountId: String, val ownerAccountId: String, val vin: String, val timeMs: Long,
     val voltage: Double? = null, val temperatureC: Double? = null, val soc: Double? = null,
     val remainingAh: Double? = null,
+    /** 保护板瞬时功率，放电为正、充电为负，单位瓦。 */
+    val power: Double? = null,
 ) { override fun toString(): String = "AppHistorySample(redacted)" }
 
 public data class AppImportPreview(val ticketId: String, val accountCount: Int, val expiresAt: Long)

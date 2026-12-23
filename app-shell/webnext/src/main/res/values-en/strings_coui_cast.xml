@@ -25,5 +25,11 @@
     <string name="cmc_cast_starting">Starting casting…</string>
     <string name="cmc_start_hint">After you start, approve screen capture when prompted. Casting will begin automatically.</string>
     <string name="cmc_log_title">Detailed log</string>
+    <string name="ride_hud_unknown">—</string>
+    <string name="ride_hud_speed_unit">km/h</string>
+    <string name="ride_hud_soc">SOC %1$s%%</string>
+    <string name="ride_hud_power">Power %1$s W</string>
+    <string name="ride_hud_range">Range %1$s km</string>
+    <string name="ride_hud_keys">Up previous · Down next · SET play/pause</string>
     <string name="cmc_log_empty">No casting logs yet.</string>
 </resources>

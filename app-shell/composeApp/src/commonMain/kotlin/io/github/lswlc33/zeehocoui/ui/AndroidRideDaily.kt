@@ -26,13 +26,16 @@ internal fun AndroidRideDayPage(rawDate: String, source: AppState, onBack: () ->
     val state = load.state; val days = androidRideDays(state); val day = days.firstOrNull { it.date == date }
     val trips = if (date == null) emptyList() else androidRideTrips(state, date)
     val dayBounds = date?.let(::androidRideDayBounds)
-    val from = dayBounds?.first; val to = dayBounds?.last
+    val from = dayBounds?.first?.minus(ANDROID_RIDE_CHART_BOUNDARY_MS)
+    val to = dayBounds?.last?.plus(ANDROID_RIDE_CHART_BOUNDARY_MS)
     val local = rememberAndroidRideLoad(state, range = if (from != null && to != null) "30d" else null, fromMs = from, toMs = to)
     val points = androidRideHistory(local.state).map { AndroidRidePoint(it.timeMs, it.soc, gapBefore = it.timeMs in local.socBreaks) }
     val ahPoints = androidRideHistory(local.state).map { AndroidRidePoint(it.timeMs, it.remainingAh, gapBefore = it.timeMs in local.socBreaks) }
+    val voltagePoints = androidRideVoltagePoints(androidRideHistory(local.state), local.socBreaks)
     val monthMiles = date?.let { androidRideMonthMetric(state, it.take(7), "rideMileage", days) }
     val share = if (day?.mileage != null && monthMiles != null && monthMiles > 0) round(day.mileage!! / monthMiles * 100) else null
-    val dayEnergy = date?.let { androidRideDayEnergyLabel(points, ahPoints, it) }
+    val dayEnergy = date?.let { androidRideDayEnergyLabel(points, ahPoints, it, day?.mileage, voltagePoints) }
+    val dayPower = androidRideTripPowerStats(androidRidePowerPoints(androidRideHistory(local.state), local.socBreaks), dayBounds)
     val feedback = rememberAndroidRideFeedback(load.copy(loading = load.loading || local.loading, error = load.error || local.error,
         refresh = { load.refresh(); local.refresh() }))
     val title = if (date == null) stringResource(Res.string.ride_parity_day) else date.substring(5).replace('-', '.') + " " + androidRideWeekdayLabel(date)
@@ -46,6 +49,8 @@ internal fun AndroidRideDayPage(rawDate: String, source: AppState, onBack: () ->
                 Triple(stringResource(Res.string.ride_parity_month_share), androidRideNumber(share, 0), "%"),
                 Triple(stringResource(Res.string.feedback_ride_records_carbon), androidRideNumber(androidRideCarbon(trips)), stringResource(Res.string.android_ride_kg)),
                 Triple(stringResource(Res.string.ride_parity_day_energy), dayEnergy ?: "—", ""),
+                Triple(stringResource(Res.string.ride_parity_max_power), androidRideNumber(dayPower.maxW, 0), "W"),
+                Triple(stringResource(Res.string.ride_parity_average_power), androidRideNumber(dayPower.averageW, 0), "W"),
             )
             AndroidRideCard { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 metrics.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -58,10 +63,7 @@ internal fun AndroidRideDayPage(rawDate: String, source: AppState, onBack: () ->
             AndroidRideCard { CardListGroup {
                 if (trips.isEmpty()) item { BasicComponent(summary = stringResource(if (day?.mileage == 0.0) Res.string.ride_parity_no_rides else Res.string.ride_parity_no_trips)) }
                 trips.forEach { trip -> item {
-                    val energy = androidRideEnergyLabel(
-                        androidRideUsedAh(ahPoints, androidRideTripBounds(trip)),
-                        androidRideUsed(points, androidRideTripBounds(trip)),
-                    )
+                    val energy = androidRideTripEnergyLabel(points, ahPoints, androidRideTripBounds(trip), trip.number("rideMileage"), voltagePoints)
                     val duration = androidRideMinutes(trip.number("ridingTimeUnitMinute"))
                     val maximum = androidRideNumber(trip.number("maxSpeed"))
                     BasicComponent(title = androidRideClock(trip.text("startTime")) + " – " + androidRideClock(trip.text("endTime")),

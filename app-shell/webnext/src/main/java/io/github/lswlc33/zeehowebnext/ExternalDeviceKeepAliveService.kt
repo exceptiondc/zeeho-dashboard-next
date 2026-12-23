@@ -119,4 +119,36 @@ object ExternalBatterySoc {
         if (soc in 0..100) copy.soc = soc
         return copy
     }
+
+    @Volatile private var linkVin: String? = null
+    @Volatile private var linkRemembered = false
+    @Volatile private var linkConnection = ExternalConnectionState.DISCONNECTED
+    @Volatile private var linkScanning = false
+
+    /** 保护板控制器把当前连接阶段同步给常驻通知。 */
+    internal fun publishLink(vin: String?, remembered: Boolean, connection: ExternalConnectionState, scanning: Boolean) {
+        linkVin = vin
+        linkRemembered = remembered
+        linkConnection = connection
+        linkScanning = scanning
+    }
+
+    /** 已配对保护板时返回通知栏连接文案；未配对返回 null。 */
+    internal fun connectionLabel(context: Context, vin: String?): String? {
+        val slot = externalVehicleSlot(vin) ?: return null
+        if (ExternalDeviceStore(context.applicationContext, slot).read() == null) return null
+        val live = linkRemembered && (linkVin == null || linkVin == vin)
+        val connection = if (live) linkConnection else ExternalConnectionState.RECONNECTING
+        val scanning = live && linkScanning
+        val res = when (connection) {
+            ExternalConnectionState.CONNECTING -> R.string.cext_connecting
+            ExternalConnectionState.DISCOVERING -> R.string.cext_discovering
+            ExternalConnectionState.SUBSCRIBING -> R.string.cext_subscribing
+            ExternalConnectionState.WAITING_DATA -> R.string.cext_waiting_data
+            ExternalConnectionState.CONNECTED -> R.string.cext_connected
+            ExternalConnectionState.RECONNECTING -> if (scanning) R.string.cext_scanning_bms else R.string.cext_seeking
+            ExternalConnectionState.DISCONNECTED -> if (scanning) R.string.cext_scanning_bms else R.string.cext_disconnected
+        }
+        return context.getString(res)
+    }
 }

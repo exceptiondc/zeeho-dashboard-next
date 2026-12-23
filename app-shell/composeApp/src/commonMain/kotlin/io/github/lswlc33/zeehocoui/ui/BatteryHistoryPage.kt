@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.platform.DeviceExternalSnapshot
 import io.github.lswlc33.zeehocoui.platform.LocalDeviceHostPort
 import io.github.lswlc33.zeehocoui.ui.AndroidDeviceExternalPollSetting
+import io.github.lswlc33.zeehocoui.ui.externalConnectionLabel
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.ui.batteryChargeEnergy
 import io.github.lswlc33.zeehocoui.ui.batteryChargeEnergySummary
@@ -87,6 +88,8 @@ fun BatteryBmsLiveSection(live: DeviceExternalSnapshot?, modifier: Modifier = Mo
     BatteryCard(modifier) {
         BatteryHeading(stringResource(Res.string.bsh_bms_live),
             snapshot.lastDataLabel.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.bsh_bms_updated, it) }.orEmpty())
+        Text(stringResource(externalConnectionLabel(snapshot)), style = COUITheme.textStyles.bodyS,
+            color = COUITheme.colorScheme.labelSecondary)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             BatteryStat(stringResource(Res.string.bsh_soc), snapshot.displaySoc?.toString() ?: "—",
                 if (snapshot.displaySoc != null) "%" else "", Modifier.weight(1f))

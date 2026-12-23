@@ -65,6 +65,9 @@ public final class CastControlChannel {
 
         /** 通道结束（正常关闭也会回调一次）。 */
         void onControlClosed(String reason);
+
+        /** 仪表把件按键。默认忽略，骑行投屏再转成媒体键。 */
+        default void onInstrumentKey(int code, int type) { }
     }
 
     private final Context context;
@@ -163,7 +166,6 @@ public final class CastControlChannel {
             case CastWire.MSG_QUERY_SPEED:
             case 0x00010740:
             case 0x00010040:
-            case 0x00010350:
             case 0x00010490:
                 // 通用 ping/ack：type + 1，空 body（对齐 TailingConnection 极核控制通道）
                 send(output, frame.type + 1, frame.code, null);
@@ -172,6 +174,13 @@ public final class CastControlChannel {
                     // 只回 0x20001 会让车机保持控制连接，却不真正启动画面接收。
                     startMirrorSession(output);
                 }
+                return true;
+            case RideHudMediaControl.MSG_KEY:
+                // 先按原协议回执，再把按键交给上层；解析失败也不能漏 ACK。
+                send(output, frame.type + 1, frame.code, null);
+                RideHudMediaControl.Event key = RideHudMediaControl.parse(frame.body);
+                if (key != null) listener.onInstrumentKey(key.code, key.type);
+                else Log.w(TAG, "instrument key payload invalid");
                 return true;
             case 0x00010450: {
                 long now = System.currentTimeMillis();

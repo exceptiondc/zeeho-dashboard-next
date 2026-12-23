@@ -84,6 +84,8 @@
     <string name="device_acceptance_cext_waiting_data">Waiting for first data</string>
     <string name="device_acceptance_cext_connected">Data connection active</string>
     <string name="device_acceptance_cext_reconnecting">Reconnecting</string>
+    <string name="device_acceptance_cext_scanning_bms">Scanning for BMS</string>
+    <string name="device_acceptance_cext_seeking">Looking for BMS</string>
     <string name="device_acceptance_cext_error_title">Action needed</string>
     <string name="device_acceptance_cext_error_permission">Bluetooth scan or connection permission is missing. Tap Allow to grant access.</string>
     <string name="device_acceptance_cext_error_bluetooth">Bluetooth is off. Turn it on and retry.</string>

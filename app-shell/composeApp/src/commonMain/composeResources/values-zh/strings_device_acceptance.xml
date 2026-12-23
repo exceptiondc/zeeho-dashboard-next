@@ -84,6 +84,8 @@
     <string name="device_acceptance_cext_waiting_data">等待首帧数据</string>
     <string name="device_acceptance_cext_connected">数据连接正常</string>
     <string name="device_acceptance_cext_reconnecting">正在重连</string>
+    <string name="device_acceptance_cext_scanning_bms">正在扫描保护板</string>
+    <string name="device_acceptance_cext_seeking">正在寻找保护板</string>
     <string name="device_acceptance_cext_error_title">需要处理</string>
     <string name="device_acceptance_cext_error_permission">缺少蓝牙扫描或连接权限，请主动授权。</string>
     <string name="device_acceptance_cext_error_bluetooth">蓝牙已关闭，请开启后重试。</string>

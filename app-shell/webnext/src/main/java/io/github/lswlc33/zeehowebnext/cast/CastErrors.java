@@ -109,7 +109,7 @@ public final class CastErrors {
 
     /** frameFormat 不是 traditional/extended。 */
     public static final String UNSUPPORTED_FRAME_FORMAT = "unsupported_frame_format";
-    /** captureSource 目前只支持 screen（theme 渲染器不在本实现范围内）。 */
+    /** captureSource 只支持 screen 或 ride_hud。 */
     public static final String CAPTURE_SOURCE_UNSUPPORTED = "capture_source_unsupported";
     /** 命令 16 要求非 H.264 编码，本发送端未实现。 */
     public static final String MEDIA_CODEC_UNSUPPORTED = "media_codec_unsupported";

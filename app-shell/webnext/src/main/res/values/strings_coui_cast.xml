@@ -26,4 +26,10 @@
     <string name="cmc_start_hint">点击开始后按系统提示授权，即会自动投屏。</string>
     <string name="cmc_log_title">详细日志</string>
     <string name="cmc_log_empty">暂无投屏日志。</string>
+    <string name="ride_hud_unknown">—</string>
+    <string name="ride_hud_speed_unit">km/h</string>
+    <string name="ride_hud_soc">电量 %1$s%%</string>
+    <string name="ride_hud_power">功率 %1$s W</string>
+    <string name="ride_hud_range">续航 %1$s km</string>
+    <string name="ride_hud_keys">上键上一曲 · 下键下一曲 · SET 播放/暂停</string>
 </resources>

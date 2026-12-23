@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -44,6 +45,7 @@ class ExternalDeviceController internal constructor(
         lastSoc = store.lastSoc() ?: cachedReading?.soc, lastSocAtMs = store.lastSocAtMs().takeIf { it > 0 } ?: cachedAtMs,
         stale = cachedAtMs > 0 || cachedReading?.hasSample() == true,
         pollIntervalSec = store.pollIntervalSec(),
+        nearbyRssiDbm = store.nearbyRssiDbm(),
     ))
     val state: StateFlow<ExternalDevicesState> = mutableState.asStateFlow()
     private val manager = app.getSystemService(BluetoothManager::class.java)
@@ -63,10 +65,12 @@ class ExternalDeviceController internal constructor(
     private var connectionJob: Job? = null
     private var reconnectAt = 0L
     private var failures = 0
+    private var lastVehicleNearby = false
     private var profileIndex = 0
     private var writeWaiter: CompletableDeferred<Boolean>? = null
     private var servicesWaiter: CompletableDeferred<Boolean>? = null
     private var descriptorWaiter: CompletableDeferred<Boolean>? = null
+    private var mtuWaiter: CompletableDeferred<Boolean>? = null
     private var writeTarget: BluetoothGattCharacteristic? = null
     private var notifyTarget: BluetoothGattCharacteristic? = null
     private var preferWriteWithResponse = true
@@ -87,6 +91,22 @@ class ExternalDeviceController internal constructor(
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") app.registerReceiver(receiver, filter)
         refreshEnvironment()
+        VehicleBleRssiProbeHost.start(app)
+        // 连接阶段变化时立刻刷新常驻电量通知，避免通知栏一直停在旧状态。
+        scope.launch {
+            var lastConnection: ExternalConnectionState? = null
+            var lastScanning: Boolean? = null
+            var lastRemembered: Boolean? = null
+            mutableState.collect { value ->
+                val remembered = value.remembered != null
+                if (value.connection == lastConnection && value.scanning == lastScanning && remembered == lastRemembered) return@collect
+                lastConnection = value.connection
+                lastScanning = value.scanning
+                lastRemembered = remembered
+                ExternalBatterySoc.publishLink(vehicleVin, remembered, value.connection, value.scanning)
+                runCatching { MonitorService.refreshServiceReadingNow() }
+            }
+        }
         scope.launch {
             while (isActive) {
                 delay(1_000)
@@ -99,12 +119,19 @@ class ExternalDeviceController internal constructor(
                 val s = state.value
                 if (s.connection == ExternalConnectionState.CONNECTED && now - lastLiveAt > dataTimeoutMs()) {
                     fail(ExternalError.DATA_TIMEOUT)
-                } else if (s.connection == ExternalConnectionState.WAITING_DATA && now - waitingSince > 15_000) {
+                } else if (s.connection == ExternalConnectionState.WAITING_DATA && waitingSince > 0L &&
+                    now - waitingSince > WAITING_DATA_TIMEOUT_MS) {
+                    fail(ExternalError.DATA_TIMEOUT)
+                } else if (s.connection == ExternalConnectionState.CONNECTED && lastLiveAt == 0L &&
+                    waitingSince > 0L && now - waitingSince > WAITING_DATA_TIMEOUT_MS) {
                     fail(ExternalError.DATA_TIMEOUT)
                 }
-                if (canReconnect() && reconnectAt > 0 && now >= reconnectAt && canScan()) {
+                syncReconnectPace(now)
+                if (shouldRepeatConnect() && canReconnect() && reconnectAt > 0 && now >= reconnectAt && canConnect()) {
                     state.value.remembered?.let { beginConnection(it, retrying = true) }
                 }
+                // 自动寻找期间保持重连态，界面才能区分扫描、等待和真正断开。
+                if (shouldRepeatConnect() && canReconnect() && gatt == null) markSeeking()
                 if (scanCallback != null && now - scanStartedAt >= ExternalScanPolicy.WINDOW_MS) {
                     pageScanRequested = false; stopScanner()
                 }
@@ -120,7 +147,8 @@ class ExternalDeviceController internal constructor(
         if (!current() || reconnectEnabled) return
         reconnectEnabled = true
         refreshEnvironment()
-        if (canReconnect() && canScan()) state.value.remembered?.let { beginConnection(it, retrying = true) }
+        // 打开爱车页时，只有车机信号足够近才连保护板。
+        if (shouldRepeatConnect() && canReconnect() && canConnect()) state.value.remembered?.let { beginConnection(it, retrying = true) }
         syncKeepAlive()
     }
 
@@ -140,7 +168,10 @@ class ExternalDeviceController internal constructor(
             }
         } else {
             refreshEnvironment()
-            if (canReconnect() && canScan()) state.value.remembered?.let { beginConnection(it, retrying = true) }
+            // 回到前台时若仍停在等待首帧，重新握手，避免界面一直不刷新。
+            recoverSilentSession()
+            // 打开 App 时，只有车机信号足够近才连保护板。
+            if (shouldRepeatConnect() && canReconnect() && canConnect()) state.value.remembered?.let { beginConnection(it, retrying = true) }
         }
         syncKeepAlive()
     }
@@ -178,7 +209,8 @@ class ExternalDeviceController internal constructor(
                     activeDevice = null, stale = state.value.lastDataAtMs > 0 || state.value.reading.hasSample())
             }
         }
-        if (canReconnect() && canScan() && reconnectAt == 0L) reconnectAt = SystemClock.elapsedRealtime() + 500
+        if (shouldRepeatConnect() && canReconnect() && canConnect() && reconnectAt == 0L) reconnectAt = SystemClock.elapsedRealtime() + 200
+        if (shouldRepeatConnect() && canReconnect() && gatt == null) markSeeking()
         syncKeepAlive()
     }
 
@@ -240,6 +272,19 @@ class ExternalDeviceController internal constructor(
         mutableState.value = state.value.copy(pollIntervalSec = store.pollIntervalSec())
         return true
     }
+    /** 保存车机近距离门槛，并立刻按新门槛决定是否重连。 */
+    fun setNearbyRssiDbm(dbm: Int): Boolean {
+        if (!store.saveNearbyRssiDbm(dbm)) return false
+        mutableState.value = state.value.copy(nearbyRssiDbm = store.nearbyRssiDbm())
+        val now = SystemClock.elapsedRealtime()
+        syncReconnectPace(now)
+        if (shouldRepeatConnect() && canReconnect() && canConnect() && gatt == null) {
+            reconnectAt = now
+            state.value.remembered?.let { beginConnection(it, retrying = true) }
+        }
+        Log.i(TAG, "BMS nearby RSSI threshold updated to ${store.nearbyRssiDbm()} dBm")
+        return true
+    }
     private fun pollIntervalMs() = store.pollIntervalSec() * 1_000L
     /** 超过两个刷新周期仍无新数据，才判定超时或过期。 */
     private fun dataTimeoutMs() = pollIntervalMs() * 2 + 5_000L
@@ -255,6 +300,8 @@ class ExternalDeviceController internal constructor(
         closed = true; keepAlive = false; ExternalDeviceKeepAliveService.setWanted(app, false); stopScanner(); closeGatt(); scope.cancel()
         records.clear(); secret = null
         mutableState.value = ExternalDevicesState(vehicleAvailable = false)
+        ExternalBatterySoc.publishLink(vehicleVin, store.read() != null, ExternalConnectionState.DISCONNECTED, scanning = false)
+        runCatching { MonitorService.refreshServiceReadingNow() }
         runCatching { app.unregisterReceiver(receiver) }
     }
 
@@ -265,17 +312,46 @@ class ExternalDeviceController internal constructor(
         close()
         return false
     }
-    private fun radioActive() = foreground || keepAlive
+    private fun radioActive() = foreground || keepAlive || shouldKeepAlive()
+    /** 只有车机信号达到近距离门槛时才反复重连保护板。 */
+    private fun shouldRepeatConnect() = ExternalReconnectPolicy.shouldRepeat(vehicleNearby())
+    private fun vehicleNearby() = ExternalReconnectPolicy.nearby(VehicleBleRssiProbeHost.freshRssi(), store.nearbyRssiDbm())
+    /** 车机信号进入近距离后开始反复重连；信号变弱后停止空连。 */
+    private fun syncReconnectPace(now: Long) {
+        val nearby = vehicleNearby()
+        val repeat = ExternalReconnectPolicy.shouldRepeat(nearby)
+        val becameReady = repeat && !lastVehicleNearby
+        if (becameReady && canReconnect() && canConnect() && gatt == null) {
+            reconnectAt = now
+            Log.i(TAG, "BMS reconnect started after vehicle RSSI became nearby")
+        } else if (!repeat && reconnectAt > 0L && gatt == null) {
+            reconnectAt = 0L
+            if (state.value.connection == ExternalConnectionState.RECONNECTING) {
+                mutableState.value = state.value.copy(connection = ExternalConnectionState.DISCONNECTED)
+            }
+            Log.i(TAG, "BMS reconnect stopped because vehicle RSSI is far")
+        }
+        lastVehicleNearby = nearby
+    }
     private fun shouldKeepAlive() = reconnectEnabled && !manuallyDisconnected &&
         state.value.remembered?.family?.supportsConnection == true && state.value.permissionGranted && state.value.bluetoothEnabled
     private fun canConnect() = current() && state.value.vehicleAvailable && radioActive() && state.value.permissionGranted && state.value.bluetoothEnabled
     private fun canScan() = canConnect() && state.value.locationEnabled
     private fun canReconnect() = reconnectEnabled && scanWanted && !manuallyDisconnected && gatt == null &&
         state.value.remembered?.family?.supportsConnection == true
-    private fun wantsScanner() = (pageVisible && pageScanRequested && scanWanted) || canReconnect()
+    /** 已记住的保护板直接连；扫描只留给外设页手动找新设备。 */
+    private fun wantsScanner() = pageVisible && pageScanRequested && scanWanted
     private fun handshaking() = gatt != null && state.value.connection in listOf(ExternalConnectionState.CONNECTING,
-        ExternalConnectionState.DISCOVERING, ExternalConnectionState.SUBSCRIBING, ExternalConnectionState.RECONNECTING)
+        ExternalConnectionState.DISCOVERING, ExternalConnectionState.SUBSCRIBING, ExternalConnectionState.WAITING_DATA,
+        ExternalConnectionState.RECONNECTING)
     private fun setError(error: ExternalError) { mutableState.value = state.value.copy(error = error) }
+    /** 已记住保护板且正在自动寻找时，不要把扫描/冷却显示成未连接。 */
+    private fun markSeeking() {
+        if (!canReconnect() || !canConnect() || gatt != null) return
+        if (state.value.connection == ExternalConnectionState.DISCONNECTED) {
+            mutableState.value = state.value.copy(connection = ExternalConnectionState.RECONNECTING)
+        }
+    }
 
     private fun publishDevices() {
         val remembered = state.value.remembered?.id
@@ -284,8 +360,8 @@ class ExternalDeviceController internal constructor(
     }
     private fun startScanner() {
         if (!current() || scanCallback != null || !radioActive() || !wantsScanner() || !canScan() || handshaking() || SystemClock.elapsedRealtime() < nextScanAt) return
-        // Only explicit discovery on the devices page can scan beyond the saved address.
-        val target = if (pageVisible && pageScanRequested) null else state.value.remembered?.id ?: return
+        // 手动扫描不按地址过滤，才能发现附近的新保护板。
+        if (!(pageVisible && pageScanRequested)) return
         val scanner = runCatching { adapter?.bluetoothLeScanner }.getOrNull() ?: return
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) { main.post { acceptScan(this, result) } }
@@ -295,10 +371,9 @@ class ExternalDeviceController internal constructor(
             } }
         }
         records.clear(); publishDevices()
-        scanCallback = callback; scanTarget = target
+        scanCallback = callback; scanTarget = null
         try {
-            val filters = target?.let { listOf(ScanFilter.Builder().setDeviceAddress(it).build()) }
-            scanner.startScan(filters, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), callback)
+            scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
             scanStartedAt = SystemClock.elapsedRealtime()
             mutableState.value = state.value.copy(scanning = true, error = state.value.error?.takeUnless { it == ExternalError.SCAN_FAILED || it == ExternalError.LOCATION_OFF })
         } catch (_: SecurityException) { scanCallback = null; scanTarget = null; setError(ExternalError.PERMISSION) }
@@ -308,9 +383,12 @@ class ExternalDeviceController internal constructor(
         if (!current() || scanCallback !== callback || !radioActive() || !wantsScanner() || !state.value.permissionGranted) return
         try {
             val id = result.device.address
-            if (scanTarget != null && (id != scanTarget || id != state.value.remembered?.id)) return
+            if (scanTarget != null && id != scanTarget) return
             val record = result.scanRecord
-            val name = externalScanName(record?.deviceName, result.device.name) ?: return
+            val remembered = state.value.remembered
+            val name = externalScanName(record?.deviceName, result.device.name)
+                ?: remembered?.name?.takeIf { remembered.id == id && it.isNotBlank() }
+                ?: return
             val old = records[id]
             val services = record?.serviceUuids?.map { it.uuid.toString().uppercase() }.orEmpty().ifEmpty { old?.serviceUuids.orEmpty() }
             val manufacturers = record?.manufacturerSpecificData?.let { data -> (0 until data.size()).map { data.keyAt(it) } }.orEmpty().ifEmpty { old?.manufacturerIds.orEmpty() }
@@ -330,15 +408,11 @@ class ExternalDeviceController internal constructor(
         mutableState.value = state.value.copy(scanning = false)
     }
 
-    private fun beginConnection(device: ExternalRememberedDevice, retrying: Boolean) {
+    private fun beginConnection(device: ExternalRememberedDevice, @Suppress("UNUSED_PARAMETER") retrying: Boolean) {
         if (!canConnect() || !device.family.supportsConnection) return
+        // 已记住的地址直接连，不等广播；嘉佰达 App 也是这样抢连。
         val discovered = externalFreshDiscovery(records[device.id], device.id, SystemClock.elapsedRealtime())
-        if (discovered == null) {
-            // 自动重连同样先扫描；getRemoteDevice/已保存列表不算真实发现。
-            reconnectAt = SystemClock.elapsedRealtime() + 1_000
-            if (canScan()) startScanner()
-            return
-        }
+            ?: ExternalScanDevice(device.id, device.name.ifBlank { device.id }, rssi = 0, seenAtMs = SystemClock.elapsedRealtime())
         closeGatt(); stopScanner(); reconnectAt = 0; pageScanRequested = false
         val token = generation
         val loadedSecret = try { if (device.family == ExternalFamily.LANBAO) secret ?: store.secret(device.id) else null }
@@ -351,13 +425,14 @@ class ExternalDeviceController internal constructor(
         protocol = decoder
         lastLiveAt = 0; waitingSince = 0; metricTimes.fill(0)
         mutableState.value = state.value.copy(activeDevice = device.copy(name = discovered.name), discoveredDevice = discovered,
-            connection = if (retrying) ExternalConnectionState.RECONNECTING else ExternalConnectionState.CONNECTING,
+            connection = ExternalConnectionState.CONNECTING,
             error = null, stale = state.value.lastDataAtMs > 0 || state.value.reading.hasSample())
         try {
             val remote = adapter?.getRemoteDevice(device.id) ?: throw IllegalStateException()
+            // 记住设备后始终按地址直连，失败后再按间隔重试。
             gatt = remote.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE)
             if (gatt == null) throw IllegalStateException()
-            connectionJob = scope.launch { delay(15_000); if (generation == token && handshaking()) fail(ExternalError.CONNECT_FAILED) }
+            connectionJob = scope.launch { delay(CONNECT_TIMEOUT_MS); if (generation == token && handshaking()) fail(ExternalError.CONNECT_FAILED) }
         } catch (_: SecurityException) { fail(ExternalError.PERMISSION) }
         catch (_: Exception) { fail(ExternalError.CONNECT_FAILED) }
     }
@@ -369,10 +444,17 @@ class ExternalDeviceController internal constructor(
                 val active = state.value.activeDevice ?: return@post
                 if (active.id != g.device.address || state.value.discoveredDevice?.id != active.id) return@post
                 mutableState.value = state.value.copy(connectedDevice = active)
+                // 握手阶段提高连接优先级，尽快完成服务发现和订阅。
+                runCatching { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
                 connectionJob?.cancel()
                 val token = generation
                 connectionJob = scope.launch { configure(g, token) }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) fail(ExternalError.CONNECT_FAILED)
+        } }
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { main.post {
+            if (!current() || g !== gatt) return@post
+            Log.i(TAG, "BMS MTU changed mtu=$mtu status=$status")
+            mtuWaiter?.complete(status == BluetoothGatt.GATT_SUCCESS)
         } }
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) { main.post {
             if (current() && g === gatt) servicesWaiter?.complete(status == BluetoothGatt.GATT_SUCCESS)
@@ -398,6 +480,11 @@ class ExternalDeviceController internal constructor(
     private suspend fun configure(g: BluetoothGatt, token: Long) {
         if (!current() || g !== gatt || token != generation) return
         try {
+            // 先协商更大 MTU，避免嘉佰达首帧被拆成多包后在后台超时。
+            val mtuReady = CompletableDeferred<Boolean>(); mtuWaiter = mtuReady
+            if (g.requestMtu(REQUESTED_MTU)) withTimeoutOrNull(MTU_TIMEOUT_MS) { mtuReady.await() }
+            mtuWaiter = null
+            if (!current() || g !== gatt || token != generation) return
             mutableState.value = state.value.copy(connection = ExternalConnectionState.DISCOVERING)
             val discovered = CompletableDeferred<Boolean>(); servicesWaiter = discovered
             if (!g.discoverServices() || !withTimeout(10_000) { discovered.await() }) { fail(ExternalError.UNSUPPORTED_GATT); return }
@@ -442,17 +529,26 @@ class ExternalDeviceController internal constructor(
             mutableState.value = state.value.copy(connection = ExternalConnectionState.WAITING_DATA)
             val decoder = protocol ?: return
             for (frame in decoder.initialFrames()) { if (!writeFrame(g, token, frame)) return; delay(100) }
+            var lastFirstFrameRetryAt = waitingSince
             while (currentCoroutineContext().isActive && radioActive() && g === gatt && token == generation) {
                 val now = SystemClock.elapsedRealtime()
-                if (lastLiveAt == 0L && !flippedWriteMode && waitingSince > 0L && now - waitingSince >= 4_500L && supportsDualWriteModes(write)) {
-                    flippedWriteMode = true
-                    preferWriteWithResponse = !preferWriteWithResponse
-                    val retryFrames = decoder.initialFrames().ifEmpty { decoder.nextPollFrames() }
-                    for (frame in retryFrames) { if (!writeFrame(g, token, frame)) return; delay(100) }
+                if (lastLiveAt == 0L) {
+                    // 首帧未齐时不要按 20 秒采样间隔空等，后台分包延迟时尽快再要一帧。
+                    if (now - lastFirstFrameRetryAt >= FIRST_FRAME_RETRY_MS) {
+                        if (!flippedWriteMode && supportsDualWriteModes(write)) {
+                            flippedWriteMode = true
+                            preferWriteWithResponse = !preferWriteWithResponse
+                        }
+                        val retryFrames = decoder.initialFrames().ifEmpty { decoder.nextPollFrames() }
+                        Log.i(TAG, "Retrying BMS first-frame query")
+                        for (frame in retryFrames) { if (!writeFrame(g, token, frame)) return; delay(100) }
+                        lastFirstFrameRetryAt = SystemClock.elapsedRealtime()
+                    }
+                    delay(FIRST_FRAME_RETRY_MS)
                 } else {
                     for (frame in decoder.nextPollFrames()) { if (!writeFrame(g, token, frame)) return; delay(100) }
+                    delay(pollIntervalMs())
                 }
-                delay(pollIntervalMs())
             }
         } catch (_: TimeoutCancellationException) {
             if (g === gatt) fail(if (state.value.connection == ExternalConnectionState.SUBSCRIBING) ExternalError.NOTIFY_FAILED else ExternalError.CONNECT_FAILED)
@@ -523,6 +619,7 @@ class ExternalDeviceController internal constructor(
 
     private fun acceptNotification(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, bytes: ByteArray) {
         if (!current() || g !== gatt || characteristic !== notifyTarget || !radioActive() || bytes.isEmpty() || bytes.size > 4096) return
+        if (lastLiveAt == 0L) Log.i(TAG, "BMS notification fragment bytes=${bytes.size}")
         val readings = runCatching { protocol?.onNotification(bytes).orEmpty() }.getOrDefault(emptyList())
         val now = SystemClock.elapsedRealtime()
         for (r in readings) {
@@ -592,25 +689,38 @@ class ExternalDeviceController internal constructor(
         val wanted = shouldKeepAlive()
         keepAlive = wanted
         ExternalDeviceKeepAliveService.setWanted(app, wanted)
-        if (wanted && canReconnect() && canScan() && gatt == null) {
+        if (wanted && shouldRepeatConnect() && canReconnect() && canConnect() && gatt == null) {
             state.value.remembered?.let { beginConnection(it, retrying = true) }
         }
     }
+    /** 已连接但还没有首帧，或前台恢复后仍无实时数据时，断开并重新扫描。 */
+    private fun recoverSilentSession() {
+        if (gatt == null || lastLiveAt > 0L) return
+        val connection = state.value.connection
+        if (connection != ExternalConnectionState.WAITING_DATA && connection != ExternalConnectionState.CONNECTED) return
+        val now = SystemClock.elapsedRealtime()
+        if (waitingSince > 0L && now - waitingSince < WAITING_FOREGROUND_RETRY_MS) return
+        if (waitingSince == 0L && connection == ExternalConnectionState.CONNECTED) return
+        Log.w(TAG, "Restarting BMS session after silent wait")
+        fail(ExternalError.DATA_TIMEOUT)
+    }
+
     private fun fail(error: ExternalError) {
         if (!current()) return
         // 首帧前的通道失败才切换已知GATT候选；物理断连和权限变化不改变协议。
         if (lastLiveAt == 0L && error in listOf(ExternalError.NOTIFY_FAILED, ExternalError.WRITE_FAILED, ExternalError.DATA_TIMEOUT)) profileIndex++
         closeGatt()
         failures++
-        val delayMs = listOf(2_000L, 5_000L, 10_000L, 30_000L)[(failures - 1).coerceIn(0, 3)]
-        reconnectAt = if (radioActive() && canReconnect()) SystemClock.elapsedRealtime() + delayMs else 0
+        val delayMs = ExternalReconnectPolicy.delayMs(failures)
+        reconnectAt = if (shouldRepeatConnect() && radioActive() && canReconnect()) SystemClock.elapsedRealtime() + delayMs else 0
         mutableState.value = state.value.copy(connection = if (reconnectAt > 0) ExternalConnectionState.RECONNECTING else ExternalConnectionState.DISCONNECTED,
             error = error, stale = state.value.lastDataAtMs > 0 || state.value.reading.hasSample() || error == ExternalError.DATA_TIMEOUT)
     }
     private fun closeGatt() {
         generation++
         connectionJob?.cancel(); connectionJob = null
-        servicesWaiter?.cancel(); servicesWaiter = null; descriptorWaiter?.cancel(); descriptorWaiter = null; writeWaiter?.cancel(); writeWaiter = null
+        servicesWaiter?.cancel(); servicesWaiter = null; descriptorWaiter?.cancel(); descriptorWaiter = null
+        mtuWaiter?.cancel(); mtuWaiter = null; writeWaiter?.cancel(); writeWaiter = null
         val old = gatt; gatt = null; writeTarget = null; notifyTarget = null
         state.value.activeDevice?.id?.let(records::remove)
         mutableState.value = state.value.withoutConnection()
@@ -620,6 +730,19 @@ class ExternalDeviceController internal constructor(
         runCatching { old?.disconnect() }; runCatching { old?.close() }
     }
     companion object {
+        private const val TAG = "ExternalBmsLink"
+        /** 直连等待系统回调的最长时间，需覆盖 Android 约 30 秒的 GATT 连接超时。 */
+        private const val CONNECT_TIMEOUT_MS = 32_000L
+        /** 订阅后等待首帧的最长时间，覆盖后台分包延迟。 */
+        private const val WAITING_DATA_TIMEOUT_MS = 20_000L
+        /** 首帧未到时再次查询的间隔。 */
+        private const val FIRST_FRAME_RETRY_MS = 4_000L
+        /** 连接后申请的 ATT MTU，尽量让保护板整帧一次送达。 */
+        private const val REQUESTED_MTU = 247
+        /** 等待 MTU 回调的最长时间，超时后继续用默认 MTU 握手。 */
+        private const val MTU_TIMEOUT_MS = 3_000L
+        /** 回到前台时，等待超过该时间仍无首帧就重新握手。 */
+        private const val WAITING_FOREGROUND_RETRY_MS = 3_000L
         /** 骑行中一般不看手机，保护板默认 20 秒刷新一次，可在设置里改。 */
         private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private fun uuid(s: String) = UUID.fromString(if (s.length == 4) "0000" + s + "-0000-1000-8000-00805f9b34fb" else s)
@@ -675,6 +798,12 @@ internal class ExternalDeviceStore(context: Context, private val slot: String?) 
     fun savePollInterval(seconds: Int): Boolean {
         if (!io.github.lswlc33.zeehocoui.platform.DeviceExternalPollInterval.valid(seconds)) return false
         return prefs.edit().putInt("pollIntervalSec", seconds).commit()
+    }
+    fun nearbyRssiDbm(): Int =
+        ExternalReconnectPolicy.nearbyRssi(prefs.getInt("nearbyRssiDbm", ExternalReconnectPolicy.NEARBY_RSSI_DBM))
+    fun saveNearbyRssiDbm(dbm: Int): Boolean {
+        if (!ExternalReconnectPolicy.validNearbyRssi(dbm)) return false
+        return prefs.edit().putInt("nearbyRssiDbm", dbm).commit()
     }
     fun saveLastSoc(soc: Int, atMs: Long) {
         if (slot == null || soc !in 0..100) return

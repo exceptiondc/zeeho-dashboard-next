@@ -561,6 +561,8 @@ public final class MonitorService extends Service {
         catch (RuntimeException ignored) { }
         event("created", "info", "service_created");
         activeService = this;
+        // 试验：后台同步服务起来后持续记录车机连接信号，锁屏走路时也不中断。
+        VehicleBleRssiProbeHost.start(this);
         // 兜底链路的自愈点：COUI 的 Application 是 CouiApp（不是 WebNextApp），
         // 进程冷启动时没有人调 MonitorScheduler/AutoTaskScheduler.ensure。以前只有
         // BootReceiver 会排 Job 与闹钟——用户 force-stop 过、或覆盖安装后没重启，
@@ -718,6 +720,7 @@ public final class MonitorService extends Service {
         }
         panelCache = null;
         BatteryHistory.flush(this);
+        VehicleBleRssiProbeHost.stop();
         event("destroyed", "info", "service_destroyed");
         super.onDestroy();
     }

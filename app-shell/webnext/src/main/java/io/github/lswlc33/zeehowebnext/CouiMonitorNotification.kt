@@ -37,6 +37,10 @@ internal object CouiMonitorNotification {
         val time = (if (bmsAt > 0L) bmsAt else maxOf(status.updatedAt, status.batteryAt)).takeIf { it > 0 && it <= now }
             ?.let { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it)) }
             ?: unknown
-        return Content(title, context.getString(R.string.monitor_status_values, soc, voltage, range, time))
+        // 已配对保护板时，常驻通知同时显示当前蓝牙连接阶段。
+        val link = ExternalBatterySoc.connectionLabel(context, status.vin)
+        val text = if (link != null) context.getString(R.string.monitor_status_values_bms, soc, voltage, range, link, time)
+            else context.getString(R.string.monitor_status_values, soc, voltage, range, time)
+        return Content(title, text)
     }
 }

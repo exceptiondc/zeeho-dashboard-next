@@ -11,6 +11,8 @@
     <string name="media_cm_refresh">Refresh</string>
     <string name="media_cm_loading">Loading…</string>
     <string name="media_cm_start">Start casting</string>
+    <string name="media_cm_start_ride">Start ride casting</string>
+    <string name="media_cm_start_ride_hint">Send battery, power, range and speed to the vehicle display. After start the phone screen may turn off. Up goes to the previous track, Down to the next, SET toggles play and pause.</string>
     <string name="media_cm_stop">Stop casting</string>
     <string name="media_cm_open_cast">Open native casting</string>
     <string name="media_cm_opening_cast">Opening native casting page…</string>

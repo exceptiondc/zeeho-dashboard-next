@@ -23,6 +23,7 @@ function strings(directory) {
   }
   for (const key of keys) assert.ok(result.has(key), directory + ': missing ' + key);
   assert.equal(result.get('monitor_status_values'), '%1$s · %2$s · %3$s · %4$s');
+  assert.equal(result.get('monitor_status_values_bms'), '%1$s · %2$s · %3$s · %4$s · %5$s');
   assert.ok(result.get('monitor_status_no_vehicle'));
   assert.ok(!result.has('monitor_status_title'), 'Remove the old vehicle-title wrapper');
   return result;
@@ -69,8 +70,10 @@ internal object CouiRangeStore {
 }
 internal object ExternalBatterySoc {
     var lastAt = 0L
+    var link: String? = null
     fun overlayStatus(context: Context, status: NativeStore.Status) = status
     fun lastAtForVin(context: Context, vin: String?) = lastAt
+    fun connectionLabel(context: Context, vin: String?) = link
 }
 internal fun readChargeLedger(context: Context, session: NativeStore.Session): ChargeLedger {
     CouiRangeStore.ledgerReads++
@@ -137,6 +140,10 @@ fun main() {
         ExternalBatterySoc.lastAt = 1577873760000L
         equal(content().text, "72% · 79.4V · " + resources.getValue(R.string.cb_depleted) + " · 10:16",
             language + " paired bms timestamp replaces vehicle sync time")
+        ExternalBatterySoc.link = if (language == "zh") "正在连接" else "Connecting"
+        equal(content().text, "72% · 79.4V · " + resources.getValue(R.string.cb_depleted) + " · " + ExternalBatterySoc.link + " · 10:16",
+            language + " paired bms connection status stays on the ongoing notice")
+        ExternalBatterySoc.link = null
         ExternalBatterySoc.lastAt = 0L
     }
     println("PASS monitor notification format: " + checks + " production Kotlin checks across zh/en")

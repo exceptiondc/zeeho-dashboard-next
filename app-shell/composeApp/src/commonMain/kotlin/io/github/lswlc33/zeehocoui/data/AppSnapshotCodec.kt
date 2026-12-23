@@ -30,6 +30,7 @@ public object AppSnapshotCodec {
                 put("c",h.temperatureC?.let(::JsonPrimitive) ?: JsonNull)
                 put("soc",h.soc?.let(::JsonPrimitive) ?: JsonNull)
                 put("ah",h.remainingAh?.let(::JsonPrimitive) ?: JsonNull)
+                put("w",h.power?.let(::JsonPrimitive) ?: JsonNull)
             } }))
         }.toString()
         decode(root)
@@ -81,9 +82,10 @@ public object AppSnapshotCodec {
             val row=element as? JsonObject ?: fail("SNAPSHOT_FIELDS")
             val h=AppHistorySample(row.string("accountId"),row.string("ownerAccountId"),row.string("vin"),
                 (row["t"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull ?: fail("HISTORY_TIME"),
-                row.optionalNumber("v"),row.optionalNumber("c"),row.optionalNumber("soc"),row.optionalNumber("ah"))
+                row.optionalNumber("v"),row.optionalNumber("c"),row.optionalNumber("soc"),row.optionalNumber("ah"),
+                row.optionalNumber("w"))
             if (h.accountId !in ids || h.ownerAccountId !in ids || !validVin(h.vin) || h.timeMs <= 0 ||
-                (h.voltage==null && h.temperatureC==null && h.soc==null && h.remainingAh==null)) fail("HISTORY_FIELDS")
+                (h.voltage==null && h.temperatureC==null && h.soc==null && h.remainingAh==null && h.power==null)) fail("HISTORY_FIELDS")
             if (!observed.add(HistoryKey(h.accountId, h.ownerAccountId, h.vin, h.timeMs))) fail("HISTORY_DUPLICATE")
             h
         }

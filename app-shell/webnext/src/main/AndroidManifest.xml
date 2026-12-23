@@ -205,7 +205,7 @@
         <service
             android:name=".cast.CastService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|connectedDevice|location" />
 
         <!-- 方案 3：VPN 自动抓取。BIND_VPN_SERVICE 由系统在用户授权后绑定。 -->
         <service

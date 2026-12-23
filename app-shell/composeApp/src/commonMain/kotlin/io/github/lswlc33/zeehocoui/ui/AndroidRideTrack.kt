@@ -94,11 +94,11 @@ private fun AndroidRideTrackPlayer(track: RideTrack, state: AppState, active: Bo
         fromMs = bounds?.first?.minus(600_000L), toMs = bounds?.last?.plus(600_000L))
     val usedAh = remember(span.state.history, bounds, span.socBreaks) {
         val points = androidRideHistory(span.state).map { AndroidRidePoint(it.timeMs, it.remainingAh, gapBefore = it.timeMs in span.socBreaks) }
-        androidRideUsedAh(points, bounds)
+        androidRideTripUsedAh(points, bounds)
     }
     val usedSoc = remember(span.state.history, bounds, span.socBreaks) {
         val points = androidRideHistory(span.state).map { AndroidRidePoint(it.timeMs, it.soc, gapBefore = it.timeMs in span.socBreaks) }
-        androidRideUsed(points, bounds)
+        androidRideTripUsed(points, bounds)
     }
     val frame = RideTrackPolicy.frame(track, cursor)
     val mapHost = LocalHistoryHostPort.current; val identity = state.historyIdentity()

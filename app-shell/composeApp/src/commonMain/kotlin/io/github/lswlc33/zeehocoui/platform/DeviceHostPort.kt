@@ -16,6 +16,10 @@ public interface DeviceHostPort {
     /** 保护板采样间隔，单位秒；未实现的宿主保持默认 20 秒。 */
     public fun externalPollIntervalSec(): Int = DeviceExternalPollInterval.DEFAULT_SEC
     public fun setExternalPollIntervalSec(seconds: Int): Boolean = false
+
+    /** 车机近距离 RSSI 门槛，单位 dBm；未实现的宿主保持默认 -70。 */
+    public fun externalNearbyRssiDbm(): Int = DeviceExternalNearbyRssi.DEFAULT_DBM
+    public fun setExternalNearbyRssiDbm(dbm: Int): Boolean = false
 }
 
 /** 保护板蓝牙采样间隔边界；默认 20 秒，允许用户自行填写。 */
@@ -25,6 +29,21 @@ public enum class DeviceExternalPollInterval(val seconds: Int) {
         const val DEFAULT_SEC = 20
         fun valid(seconds: Int): Boolean = seconds in MIN.seconds..MAX.seconds
         fun of(seconds: Int): Int = seconds.takeIf(::valid) ?: DEFAULT.seconds
+    }
+}
+
+/** 车机信号近距离门槛；默认 -70 dBm，允许用户自行填写。数值越大表示要更靠近才重连。 */
+public enum class DeviceExternalNearbyRssi(val dbm: Int) {
+    FAR(-100), DEFAULT(-70), NEAR(-30);
+    companion object {
+        const val DEFAULT_DBM = -70
+        fun valid(dbm: Int): Boolean = dbm in FAR.dbm..NEAR.dbm
+        fun of(dbm: Int): Int = dbm.takeIf(::valid) ?: DEFAULT.dbm
+        /** 允许填写 -70 或 70，都按 -70 dBm 处理。 */
+        fun parse(draft: String): Int? {
+            val value = draft.trim().replace('−', '-').toIntOrNull() ?: return null
+            return (if (value > 0) -value else value).takeIf(::valid)
+        }
     }
 }
 
@@ -75,6 +94,7 @@ public data class DeviceExternalSnapshot(
     val balanceMask: Int? = null, val cellCount: Int? = null,
     val cellVoltages: List<Double> = emptyList(), val temperatures: List<Double> = emptyList(),
     val pollIntervalSec: Int = DeviceExternalPollInterval.DEFAULT_SEC,
+    val nearbyRssiDbm: Int = DeviceExternalNearbyRssi.DEFAULT_DBM,
 ) {
     /** 爱车页优先使用的保护板电量：实时值优先，否则用最后一次成功读数。 */
     val displaySoc: Int? get() = soc?.takeIf { it in 0..100 } ?: lastSoc?.takeIf { it in 0..100 }

@@ -97,6 +97,10 @@
     <string name="ride_parity_trip">Ride detail</string>
     <string name="ride_parity_trip_energy">Trip energy used</string>
     <string name="ride_parity_day_energy">Day energy used</string>
+    <string name="ride_parity_max_power">Peak power</string>
+    <string name="ride_parity_average_power">Average power</string>
+    <string name="ride_parity_power_curve">Power</string>
+    <string name="ride_parity_ah_per_km">Energy per km</string>
     <string name="ride_parity_trips">Trips</string>
     <string name="ride_parity_truncated">This session was truncated. The chart contains only retained measurements.</string>
     <string name="ride_parity_vehicle_position">Vehicle position</string>

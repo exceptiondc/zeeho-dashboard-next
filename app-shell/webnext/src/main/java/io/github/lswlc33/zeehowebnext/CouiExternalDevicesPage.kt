@@ -222,7 +222,7 @@ fun CouiExternalDevicesPage(
                                 ?: stringResource(R.string.cext_remembered_empty),
                             summary = shownDevice?.let {
                                 stringResource(externalFamilyLabel(it.family)) + " · " + it.id + "\n" +
-                                    stringResource(externalConnectionLabel(state.connection))
+                                    stringResource(externalConnectionLabel(state))
                             } ?: stringResource(R.string.cext_remembered_hint),
                             endActions = {
                                 if (state.remembered != null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -345,7 +345,7 @@ private fun ExternalTelemetrySurface(
             Text((state.telemetryDevice ?: state.remembered)?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.cext_unnamed_device),
                 modifier = Modifier.weight(1f), style = COUITheme.textStyles.bodyM,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(stringResource(externalConnectionLabel(state.connection)), modifier = Modifier.weight(1f),
+            Text(stringResource(externalConnectionLabel(state)), modifier = Modifier.weight(1f),
                 style = COUITheme.textStyles.bodyXS, textAlign = TextAlign.End,
                 color = COUITheme.colorScheme.labelSecondary, maxLines = 2)
         }
@@ -417,14 +417,16 @@ private fun externalFamilyLabel(family: ExternalFamily): Int = when (family) {
     ExternalFamily.UNKNOWN -> R.string.cext_family_unknown
 }
 
-private fun externalConnectionLabel(connection: ExternalConnectionState): Int = when (connection) {
-    ExternalConnectionState.DISCONNECTED -> R.string.cext_disconnected
+/** 保护板连接文案：扫描和等待下一轮寻找时不能继续显示未连接。 */
+private fun externalConnectionLabel(state: ExternalDevicesState): Int = when (state.connection) {
     ExternalConnectionState.CONNECTING -> R.string.cext_connecting
     ExternalConnectionState.DISCOVERING -> R.string.cext_discovering
     ExternalConnectionState.SUBSCRIBING -> R.string.cext_subscribing
     ExternalConnectionState.WAITING_DATA -> R.string.cext_waiting_data
     ExternalConnectionState.CONNECTED -> R.string.cext_connected
-    ExternalConnectionState.RECONNECTING -> R.string.cext_reconnecting
+    ExternalConnectionState.RECONNECTING -> if (state.scanning) R.string.cext_scanning_bms else R.string.cext_seeking
+    ExternalConnectionState.DISCONNECTED -> if (state.scanning && state.remembered != null) R.string.cext_scanning_bms
+        else R.string.cext_disconnected
 }
 
 private fun externalErrorLabel(error: ExternalError): Int = when (error) {

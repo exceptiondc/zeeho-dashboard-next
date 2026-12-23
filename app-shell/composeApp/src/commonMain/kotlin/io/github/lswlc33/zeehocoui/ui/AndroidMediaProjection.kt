@@ -174,6 +174,12 @@ internal fun AndroidMediaCastPage(state: AppState, onBack: () -> Unit, modifier:
                         if (!host.cast(checkNotNull(identity), "start", home, tierId, displayModeId)) feedback(Res.string.media_cm_cast_failed)
                     }
                 }, enabled = startEnabled)
+                AndroidMediaNote(stringResource(Res.string.media_cm_start_ride_hint))
+                AndroidMediaAction(stringResource(Res.string.media_cm_start_ride), {
+                    session.launch {
+                        if (!host.cast(checkNotNull(identity), "start-ride", home, tierId, displayModeId)) feedback(Res.string.media_cm_cast_failed)
+                    }
+                }, enabled = startEnabled)
             }
         }
         item("diagnostics") {

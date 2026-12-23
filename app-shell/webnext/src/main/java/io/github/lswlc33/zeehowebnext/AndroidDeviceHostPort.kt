@@ -123,6 +123,15 @@ private class AndroidDeviceHostPort(val context: Context, val repository: AppRep
         return saved
     }
 
+    override fun externalNearbyRssiDbm(): Int =
+        ExternalDeviceStore(app, null).nearbyRssiDbm()
+
+    override fun setExternalNearbyRssiDbm(dbm: Int): Boolean {
+        val saved = ExternalDeviceStore(app, null).saveNearbyRssiDbm(dbm)
+        if (saved) externalLink?.applyNearbyRssiDbm(dbm)
+        return saved
+    }
+
     fun discover(session: AndroidDeviceHostSession, held: ExternalDeviceController) {
         discoveryOwner = session
         held.setPageVisible(true)

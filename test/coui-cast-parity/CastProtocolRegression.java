@@ -90,6 +90,43 @@ public final class CastProtocolRegression {
                     new CastWire.ControlFrame(command, 41, new byte[0]), bytes);
             check(bytes.size() == 0, "未知 Android 通知及 ACK 不盲目回包: " + Integer.toHexString(command));
         }
+        rideHudMediaKeys();
+    }
+
+    private static void rideHudMediaKeys() throws Exception {
+        int[] received = {-1, -1};
+        CastControlChannel channel = new CastControlChannel(CastLifecycleCase.context(),
+                new CastControlChannel.Listener() {
+                    public void onStartSignal() { }
+                    public void onClientInfoAnswered(boolean ok) { }
+                    public void onSerialChecked(String sn, String clientSet) { }
+                    public void onFrame(String direction, int type, int bytes) { }
+                    public void onControlClosed(String reason) { }
+                    public void onInstrumentKey(int code, int type) { received[0] = code; received[1] = type; }
+                }, new AtomicLong(1));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        byte[] body = "{\"code\":4176,\"type\":2}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        CastLifecycleCase.call(channel, "dispatch", new Class[]{CastWire.ControlFrame.class, OutputStream.class},
+                new CastWire.ControlFrame(RideHudMediaControl.MSG_KEY, 77, body), bytes);
+        CastWire.ControlFrame ack = CastWire.ControlFrame.read(new ByteArrayInputStream(bytes.toByteArray()));
+        check(ack != null && ack.type == RideHudMediaControl.MSG_KEY + 1 && ack.code == 77 && ack.body.length == 0,
+                "仪表按键必须回空 ACK 并保留 code");
+        check(received[0] == RideHudMediaControl.KEY_UP && received[1] == RideHudMediaControl.TYPE_CLICK,
+                "按键 ACK 后要把 code/type 交给上层");
+        check(RideHudMediaControl.map(RideHudMediaControl.KEY_UP) == RideHudMediaControl.Action.PREVIOUS, "上键映射上一曲");
+        check(RideHudMediaControl.map(RideHudMediaControl.KEY_DOWN) == RideHudMediaControl.Action.NEXT, "下键映射下一曲");
+        check(RideHudMediaControl.map(RideHudMediaControl.KEY_SET) == RideHudMediaControl.Action.PLAY_PAUSE, "SET 映射播放暂停");
+        check(RideHudMediaControl.map(0x0414) == null, "返回键不映射成媒体键");
+        RideHudMediaControl control = new RideHudMediaControl();
+        check(control.accept(RideHudMediaControl.KEY_DOWN, RideHudMediaControl.TYPE_PRESS, 1000) == null, "按下本身不切歌");
+        check(control.accept(RideHudMediaControl.KEY_DOWN, RideHudMediaControl.TYPE_CLICK, 1100) == RideHudMediaControl.Action.NEXT,
+                "单击下键切到下一曲");
+        check(control.accept(RideHudMediaControl.KEY_DOWN, RideHudMediaControl.TYPE_RELEASE, 1200) == null, "同一次按键的抬起不重复切歌");
+        bytes.reset();
+        CastLifecycleCase.call(channel, "dispatch", new Class[]{CastWire.ControlFrame.class, OutputStream.class},
+                new CastWire.ControlFrame(RideHudMediaControl.MSG_KEY, 78, "broken".getBytes(java.nio.charset.StandardCharsets.UTF_8)), bytes);
+        ack = CastWire.ControlFrame.read(new ByteArrayInputStream(bytes.toByteArray()));
+        check(ack != null && ack.type == RideHudMediaControl.MSG_KEY + 1 && ack.code == 78, "按键载荷损坏时仍回 ACK");
     }
 
     private static void queueRecovery() throws Exception {

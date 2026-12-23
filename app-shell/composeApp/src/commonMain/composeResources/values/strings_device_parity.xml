@@ -44,6 +44,10 @@
     <string name="device_parity_cext_poll_hint">Default is 20 seconds. Enter 5 to 300 seconds. Shorter intervals use more battery.</string>
     <string name="device_parity_cext_poll_invalid">Enter a whole number from 5 to 300 seconds</string>
     <string name="device_parity_cext_poll_save">Save sample interval</string>
+    <string name="device_parity_cext_rssi_title">Vehicle reconnect signal threshold</string>
+    <string name="device_parity_cext_rssi_hint">Default is -70 dBm. The BMS reconnects only when the vehicle signal is at least this strong. A smaller number allows a farther reconnect; a larger number requires getting closer. Enter -100 to -30. The minus sign is optional.</string>
+    <string name="device_parity_cext_rssi_invalid">Enter a whole number from -100 to -30 dBm</string>
+    <string name="device_parity_cext_rssi_save">Save signal threshold</string>
     <string name="device_parity_cext_scan_hint">Named devices only. Each scan lasts about 8 seconds, with at least 30 seconds between starts. Discovery does not mean connected.</string>
     <string name="device_parity_cext_scan_stopped">Scan stopped</string>
     <string name="device_parity_cext_scan_title">Nearby Bluetooth devices</string>

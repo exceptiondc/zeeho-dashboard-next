@@ -473,6 +473,8 @@ internal fun iosHistoryChargedMinutes(text: String?): Int? {
                 voltage = newer.voltage ?: older.voltage,
                 temperatureC = newer.temperatureC ?: older.temperatureC,
                 soc = newer.soc ?: older.soc,
+                remainingAh = newer.remainingAh ?: older.remainingAh,
+                power = newer.power ?: older.power,
             ) }
         }.sortedBy { it.timeMs }
         val analysis = if (request.includeAnalysis) analyze(records, scope?.let(::loadBatterySpec), request.range, now) else BatteryAnalysis()

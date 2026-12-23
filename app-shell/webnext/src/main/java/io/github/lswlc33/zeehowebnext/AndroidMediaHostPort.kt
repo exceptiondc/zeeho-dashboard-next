@@ -638,6 +638,34 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
                 }
             }
         }
+        if (action == "start-ride") {
+            if (!ready) {
+                mutable.update { it.copy(cast = buildCastSnapshot(home)) }
+                return false
+            }
+            if (projection?.state?.value?.localScreenRunning == true) return false
+            val effectiveTier = if (tier == "safe") CastTiers.DECODER_SAFE else tier
+            val options = JSONObject()
+                .put("profile", profile.toJson())
+                .put("requireConnectedTarget", true)
+                .put("captureSource", CastService.CAPTURE_RIDE_HUD)
+                .put("frameFormat", "traditional")
+                .put("tier", effectiveTier)
+                .put("displayMode", displayMode)
+                .put("fps", fps)
+                .put("bitrate", bitrate)
+            appendCastLog("启动骑行 HUD 投屏（档位：" + effectiveTier + "）")
+            if (!CastService.prepareRideHudService(context)) return false
+            withTimeout(2_000) { while (!CastService.hasInstance()) delay(50) }
+            val started = CastService.startRideHudSession(context, options.toString()) { current(identity) && NativeStore.receiptState(frame) == 1 }
+            if (started) {
+                castOwner = identity
+                castLink?.detachConnectedWifi()
+                clearCastLink()
+            }
+            mutable.update { it.copy(cast = buildCastSnapshot(home)) }
+            return started
+        }
         if (action != "start" || !ready) {
             mutable.update { it.copy(cast = buildCastSnapshot(home)) }
             return false

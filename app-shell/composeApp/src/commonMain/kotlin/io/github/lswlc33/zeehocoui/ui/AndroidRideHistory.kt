@@ -50,6 +50,7 @@ internal fun AndroidRideHistoryPage(source: AppState, onBack: () -> Unit, onOpen
     val minutes = androidRideMonthMetric(state, month, "ridingTimeUnitMinute", days)
     val socPoints = androidRideHistory(local.state).map { AndroidRidePoint(it.timeMs, it.soc, gapBefore = it.timeMs in local.socBreaks) }
     val ahPoints = androidRideHistory(local.state).map { AndroidRidePoint(it.timeMs, it.remainingAh, gapBefore = it.timeMs in local.socBreaks) }
+    val voltagePoints = androidRideVoltagePoints(androidRideHistory(local.state), local.socBreaks)
     AndroidRideScaffold(stringResource(Res.string.ride_parity_history), state, onBack, modifier, rememberAndroidRideFeedback(load.copy(loading = load.loading || local.loading, error = load.error || local.error, refresh = { load.refresh(); local.refresh() })), showVehicleSubtitle = false) {
         item("ride_toolbar") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,7 +98,7 @@ internal fun AndroidRideHistoryPage(source: AppState, onBack: () -> Unit, onOpen
                 AndroidRideCard { CardListGroup {
                     if (visible.isEmpty()) item { BasicComponent(summary = stringResource(if (known) Res.string.ride_parity_no_rides else Res.string.ride_parity_data_unavailable)) }
                     visible.forEach { day -> item {
-                        val energy = androidRideDayEnergyLabel(socPoints, ahPoints, day.date)
+                        val energy = androidRideDayEnergyLabel(socPoints, ahPoints, day.date, day.mileage, voltagePoints)
                         BasicComponent(title = day.date.substring(5).replace('-', '.') + " " + androidRideWeekdayLabel(day.date),
                             summary = if (energy == null) stringResource(Res.string.android_ride_day_meta, androidRideMinutes(day.minutes), androidRideNumber(day.maxSpeed))
                                 else stringResource(Res.string.android_ride_day_meta_energy, androidRideMinutes(day.minutes), androidRideNumber(day.maxSpeed), energy),

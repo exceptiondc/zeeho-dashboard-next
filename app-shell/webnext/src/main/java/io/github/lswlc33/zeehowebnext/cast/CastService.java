@@ -10,7 +10,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
+import android.view.ContextThemeWrapper;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
@@ -60,6 +62,7 @@ public final class CastService extends Service implements
     /* ================= Intent / 通知常量 ================= */
 
     public static final String ACTION_START = "io.github.lswlc33.zeehowebnext.cast.action.START";
+    public static final String ACTION_PREPARE_RIDE = "io.github.lswlc33.zeehowebnext.cast.action.PREPARE_RIDE";
     public static final String ACTION_STOP = "io.github.lswlc33.zeehowebnext.cast.action.STOP";
     public static final String ACTION_PROJECTION_RESULT =
             "io.github.lswlc33.zeehowebnext.cast.action.PROJECTION_RESULT";
@@ -71,6 +74,8 @@ public final class CastService extends Service implements
     public static final int NOTIFICATION_ID = 29041;
     public static final String CHANNEL_ID = "zeeho_cast_capture";
     public static final String CHANNEL_NAME = "投屏";
+    /** 骑行 HUD 虚拟屏采集源，不镜像手机物理屏幕。 */
+    public static final String CAPTURE_RIDE_HUD = "ride_hud";
 
     /** 学到的“这台车能跑”的档位，按 P2P MAC 存应用私有存储（CAST.md §8.1）。 */
     public static final String PREFS_LEARNED = "zeeho_cast_learned";
@@ -189,6 +194,10 @@ public final class CastService extends Service implements
     private volatile String phase = PHASE_IDLE;
     private volatile String phaseReason = "";
     private volatile String captureSource = "screen";
+    private RideHudPresentation rideHud;
+    private io.github.lswlc33.zeehowebnext.RideHudSource rideHudSource;
+    /** 骑行投屏期间把仪表按键转成手机媒体键。 */
+    private final RideHudMediaControl rideMedia = new RideHudMediaControl();
     private volatile String frameFormat = "traditional";
     private volatile String tier = CastTiers.DEFAULT_TIER;
     private volatile int retries;
@@ -319,6 +328,13 @@ public final class CastService extends Service implements
             stopSession("user");
             return START_NOT_STICKY;
         }
+        if (ACTION_PREPARE_RIDE.equals(action)) {
+            captureSource = CAPTURE_RIDE_HUD;
+            if (!startForegroundCompat(buildNotification("准备骑行投屏"))) {
+                stopSelf();
+            }
+            return START_NOT_STICKY;
+        }
         if (ACTION_START.equals(action)) {
             handleStart(intent);
             return START_NOT_STICKY;
@@ -337,6 +353,29 @@ public final class CastService extends Service implements
     public static boolean startSession(Context context, String optionsJson, java.util.function.BooleanSupplier ownerCurrent) {
         CastService current = instance;
         if (current == null || !isProjectionReady()) return false;
+        return startOnInstance(context, optionsJson, ownerCurrent);
+    }
+
+    /** 先拉起骑行投屏前台服务，避免随后 startForeground 超时。 */
+    public static boolean prepareRideHudService(Context context) {
+        Intent intent = new Intent(context, CastService.class).setAction(ACTION_PREPARE_RIDE);
+        return startCompat(context, intent);
+    }
+
+    public static boolean hasInstance() {
+        return instance != null;
+    }
+
+    /** 骑行 HUD 投屏不采集物理屏幕，因此不要求录屏授权。 */
+    public static boolean startRideHudSession(Context context, String optionsJson, java.util.function.BooleanSupplier ownerCurrent) {
+        CastService current = instance;
+        if (current == null) return false;
+        return startOnInstance(context, optionsJson, ownerCurrent);
+    }
+
+    private static boolean startOnInstance(Context context, String optionsJson, java.util.function.BooleanSupplier ownerCurrent) {
+        CastService current = instance;
+        if (current == null) return false;
         Intent intent = new Intent(context, CastService.class).setAction(ACTION_START);
         intent.putExtra(EXTRA_OPTIONS, optionsJson);
         // 必须走 onMain：handleStart 只在主线程改状态机。以前非主线程只 post 就立刻返回
@@ -557,8 +596,8 @@ public final class CastService extends Service implements
             return;
         }
         String requestedSource = options.optString("captureSource", "screen");
-        if (!"screen".equals(requestedSource)) {
-            // 只实现了整屏采集；theme 渲染器不在本仓库范围（CAST.md 的 theme 是 Motexa 自有渲染）
+        if (!"screen".equals(requestedSource) && !CAPTURE_RIDE_HUD.equals(requestedSource)) {
+            // 整屏镜像之外，只接受骑行 HUD 虚拟屏；theme 渲染器不在本仓库范围。
             rejectStart(CastErrors.CAPTURE_SOURCE_UNSUPPORTED, "unsupported capture source");
             return;
         }
@@ -567,7 +606,7 @@ public final class CastService extends Service implements
             rejectStart(CastErrors.UNSUPPORTED_FRAME_FORMAT, "unsupported frame format");
             return;
         }
-        if (projection == null) {
+        if (!CAPTURE_RIDE_HUD.equals(requestedSource) && projection == null) {
             // 与 Motexa 一致：没有屏幕录制授权就不起传输（r1.p1 的 waiting-projection）
             rejectStart(CastErrors.PROJECTION_PERMISSION_REQUIRED, "call requestProjection first");
             return;
@@ -736,8 +775,13 @@ public final class CastService extends Service implements
                 Log.w(TAG, "p2p stop: " + error);
             }
         }
+        stopRideHud();
         if (virtualDisplay != null) {
             try { virtualDisplay.setSurface(null); } catch (RuntimeException ignored) { }
+            if (rideHudCapture()) {
+                try { virtualDisplay.release(); } catch (RuntimeException ignored) { }
+                virtualDisplay = null;
+            }
         }
         CastEncoder currentEncoder = encoder;
         encoder = null;
@@ -909,6 +953,7 @@ public final class CastService extends Service implements
                     @Override public void onStartSignal() { postSession(sid, () -> CastService.this.onStartSignal()); }
                     @Override public void onClientInfoAnswered(boolean ok) { postSession(sid, () -> CastService.this.onClientInfoAnswered(ok)); }
                     @Override public void onSerialChecked(String sn, String set) { postSession(sid, () -> CastService.this.onSerialChecked(sn, set)); }
+                    @Override public void onInstrumentKey(int code, int type) { postSession(sid, () -> CastService.this.onInstrumentKey(code, type)); }
                     @Override public void onFrame(String direction, int code, int bytes) { CastService.this.onFrame(direction, code, bytes); }
                     @Override public void onControlClosed(String reason) {
                         postSession(sid, () -> {
@@ -1047,6 +1092,28 @@ public final class CastService extends Service implements
                 "clientSet", clientSet));
     }
 
+    /**
+     * 骑行投屏时用车上按键控制手机音乐。
+     * 上键上一曲，下键下一曲，SET 播放或暂停。
+     */
+    @Override
+    public void onInstrumentKey(int code, int type) {
+        if (!rideHudCapture() || !sessionActive) return;
+        RideHudMediaControl.Action action = rideMedia.accept(code, type, android.os.SystemClock.uptimeMillis());
+        if (action == null) {
+            if (RideHudMediaControl.map(code) == null && (type == RideHudMediaControl.TYPE_CLICK
+                    || type == RideHudMediaControl.TYPE_RELEASE)) {
+                Log.i(TAG, "Ride HUD ignored instrument key code=" + code + " type=" + type);
+            }
+            return;
+        }
+        boolean sent = RideHudMediaControl.dispatch(this, action);
+        JSONObject detail = payload("code", code, "type", type, "sent", sent);
+        put(detail, "action", action.name());
+        record("ride-media-key", detail);
+        Log.i(TAG, "Ride HUD media key action=" + action.name() + " sent=" + sent);
+    }
+
     @Override
     public void onFrame(String direction, int code, int bytes) {
         // 心跳等高频帧不进诊断环形缓冲，避免把有用的信息挤掉；只统计
@@ -1109,7 +1176,7 @@ public final class CastService extends Service implements
             fail(CastErrors.ENCODER_UNAVAILABLE, "no capture plan");
             return false;
         }
-        if (projection == null) {
+        if (!rideHudCapture() && projection == null) {
             // 同理：以前只 emitError 不改状态，2 秒一次的 getStatus 又把它覆盖回 ready，
             // 页面看到的是“报过错但还显示等待车机开始投屏”。
             fail(CastErrors.PROJECTION_PERMISSION_REQUIRED, "projection lost before start");
@@ -1131,17 +1198,22 @@ public final class CastService extends Service implements
         }
         try {
             if (virtualDisplay == null) {
-                // API34 一次授权只能创建一次 VD；失败也不隐式拿旧 token 重试。
-                if (displayCreated) throw new SecurityException("projection display already consumed");
-                displayCreated = true;
-                virtualDisplay = projection.createVirtualDisplay("ZeehoCastCapture", current.width,
-                        current.height, CastEncoder.VIRTUAL_DISPLAY_DPI, CastEncoder.VIRTUAL_DISPLAY_FLAGS,
-                        created.getInputSurface(), null, mainHandler);
+                if (rideHudCapture()) {
+                    virtualDisplay = createRideHudDisplay(current, created.getInputSurface());
+                } else {
+                    // API34 一次授权只能创建一次 VD；失败也不隐式拿旧 token 重试。
+                    if (displayCreated) throw new SecurityException("projection display already consumed");
+                    displayCreated = true;
+                    virtualDisplay = projection.createVirtualDisplay("ZeehoCastCapture", current.width,
+                            current.height, CastEncoder.VIRTUAL_DISPLAY_DPI, CastEncoder.VIRTUAL_DISPLAY_FLAGS,
+                            created.getInputSurface(), null, mainHandler);
+                }
                 if (virtualDisplay == null) throw new IllegalStateException("virtual display is null");
             } else {
                 virtualDisplay.resize(current.width, current.height, CastEncoder.VIRTUAL_DISPLAY_DPI);
                 virtualDisplay.setSurface(created.getInputSurface());
             }
+            if (rideHudCapture()) showRideHud();
         } catch (RuntimeException error) {
             created.stop();
             fail(CastErrors.PROJECTION_UNAVAILABLE, "capture rejected; request new screen consent");
@@ -1591,18 +1663,19 @@ public final class CastService extends Service implements
     // Export only fixed enum values and known scalar metrics, never arbitrary text or nested bodies.
     private static final java.util.Set<String> SAFE_DIAGNOSTIC_EVENTS = new java.util.HashSet<>(java.util.Arrays.asList(
         "first-frame-sent", "first-empty-pull", "first-frame-drop",
-        "p2p-group-reused", "p2p-discovery-started", "p2p-discovery-failed", "p2p-peer-list", "p2p-connect-requested", "p2p-connect-accepted", "p2p-group-not-formed", "p2p-group-formed", "status-probe", "listener-ready", "socket-rejected", "socket-accepted", "p2p-state-changed", "p2p-connection-changed", "p2p-discovery-changed", "p2p-request-peers-failed", "service-created", "service-destroyed", "service-start-rejected", "projection-ready", "session-request", "session-start", "session-stop", "phase-rejected", "phase", "phase-ignored", "phase-suppressed", "status-probe-ok", "listeners-ready", "start-signal", "client-info-answered", "serial-checked", "frame", "control-closed", "media-capture-configured", "media-config-fallback", "media-closed", "compatibility-learned", "data-closed", "compatibility-retry-scheduled", "encoder-format", "encoder-key-frame", "foreground-rejected", "session-error", "frames-progress", "session-summary", "wifi-auto-requested", "wifi-auto-verified", "wifi-auto-unverified", "wifi-auto-failed", "control-channel-replaced"));
+        "p2p-group-reused", "p2p-discovery-started", "p2p-discovery-failed", "p2p-peer-list", "p2p-connect-requested", "p2p-connect-accepted", "p2p-group-not-formed", "p2p-group-formed", "status-probe", "listener-ready", "socket-rejected", "socket-accepted", "p2p-state-changed", "p2p-connection-changed", "p2p-discovery-changed", "p2p-request-peers-failed", "service-created", "service-destroyed", "service-start-rejected", "projection-ready", "session-request", "session-start", "session-stop", "phase-rejected", "phase", "phase-ignored", "phase-suppressed", "status-probe-ok", "listeners-ready", "start-signal", "client-info-answered", "serial-checked", "frame", "control-closed", "media-capture-configured", "media-config-fallback", "media-closed", "compatibility-learned", "data-closed", "compatibility-retry-scheduled", "encoder-format", "encoder-key-frame", "foreground-rejected", "session-error", "frames-progress", "session-summary", "wifi-auto-requested", "wifi-auto-verified", "wifi-auto-unverified", "wifi-auto-failed", "control-channel-replaced", "ride-media-key"));
     private static final java.util.Set<String> SAFE_DIAGNOSTIC_VALUES = new java.util.HashSet<>(java.util.Arrays.asList(
-        "qr_input_invalid", "qr_version_invalid", "qr_version_unsupported", "connection_mode_unsupported", "pairing_field_missing", "model_id_invalid", "network_name_invalid", "network_credential_invalid", "device_address_missing", "device_address_invalid", "serial_invalid", "qr_invalid", "native_bridge_missing", "bridge_bad_json", "bridge_method_missing", "bridge_timeout", "wifi_permission_denied", "ssid_unknown", "wifi_disabled", "wifi_direct_unsupported", "hotspot_active", "p2p_connect_failed", "p2p_timeout", "vehicle_not_found", "wifi_direct_disabled", "projection_permission_required", "projection_unavailable", "projection_stopped", "vehicle_status_unavailable", "vehicle_status_rejected", "vehicle_disconnected", "listener_port_unavailable", "encoder_unavailable", "media_incompatible_after_fallback", "unsupported_frame_format", "capture_source_unsupported", "media_codec_unsupported", "media_config_invalid", "session_active", "security_error", "internal_error", "idle", "provisioning", "handshaking", "ready", "adapting", "casting", "stopping", "failed", "performance", "balanced", "compatibility", "traditional", "extended", "screen", "wifi", "p2p", "in", "out", "tcp", "connected", "cancelled", "h264", "default", "codec-default", "bitrate-safe", "resolution-safe", "decoder-safe", "lan_tcp", "wifi_direct_tcp"));
+        "qr_input_invalid", "qr_version_invalid", "qr_version_unsupported", "connection_mode_unsupported", "pairing_field_missing", "model_id_invalid", "network_name_invalid", "network_credential_invalid", "device_address_missing", "device_address_invalid", "serial_invalid", "qr_invalid", "native_bridge_missing", "bridge_bad_json", "bridge_method_missing", "bridge_timeout", "wifi_permission_denied", "ssid_unknown", "wifi_disabled", "wifi_direct_unsupported", "hotspot_active", "p2p_connect_failed", "p2p_timeout", "vehicle_not_found", "wifi_direct_disabled", "projection_permission_required", "projection_unavailable", "projection_stopped", "vehicle_status_unavailable", "vehicle_status_rejected", "vehicle_disconnected", "listener_port_unavailable", "encoder_unavailable", "media_incompatible_after_fallback", "unsupported_frame_format", "capture_source_unsupported", "media_codec_unsupported", "media_config_invalid", "session_active", "security_error", "internal_error", "idle", "provisioning", "handshaking", "ready", "adapting", "casting", "stopping", "failed", "performance", "balanced", "compatibility", "traditional", "extended", "screen", "wifi", "p2p", "in", "out", "tcp", "connected", "cancelled", "h264", "default", "codec-default", "bitrate-safe", "resolution-safe", "decoder-safe", "lan_tcp", "wifi_direct_tcp", "PREVIOUS", "NEXT", "PLAY_PAUSE"));
     private static final java.util.Set<String> SAFE_DIAGNOSTIC_METRICS = new java.util.HashSet<>(java.util.Arrays.asList(
         "elapsedMs", "durationMs", "sentFrames", "sentBytes", "keyframes", "emptyPulls", "droppedFrames", "mirrorStarted",
         "retries", "retryCount", "attempt", "peerCount", "port", "code", "reason", "sdk", "width", "height", "fps",
         "bitrate", "bytes", "retry", "delayMs", "status", "httpStatus", "active", "ok", "matched",
+        "type", "sent",
         "profilePresent", "wifiDirectEnabled", "connected", "discoveryActive", "timeout",
         "requestedWidth", "requestedHeight", "requestedFps", "requestedBitrate", "extendedAck", "codec", "levelId"));
     private static final java.util.Set<String> SAFE_DIAGNOSTIC_ENUMS = new java.util.HashSet<>(java.util.Arrays.asList(
         "phase", "from", "to", "reason", "code", "error", "tier", "compatibilityTier", "captureSource",
-        "frameFormat", "direction", "mode", "state"));
+        "frameFormat", "direction", "mode", "state", "action"));
 
     private static Object sanitizeValue(Object value) throws Exception {
         JSONObject out = new JSONObject();
@@ -1730,11 +1803,57 @@ public final class CastService extends Service implements
         return builder.build();
     }
 
+    private boolean rideHudCapture() {
+        return CAPTURE_RIDE_HUD.equals(captureSource);
+    }
+
+    /** 创建只承载本应用 HUD 的虚拟屏，输出到编码器 Surface。 */
+    private VirtualDisplay createRideHudDisplay(CastTiers.Plan current, android.view.Surface surface) {
+        DisplayManager displays = getSystemService(DisplayManager.class);
+        if (displays == null) return null;
+        int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION;
+        return displays.createVirtualDisplay("ZeehoRideHud", current.width, current.height,
+                CastEncoder.VIRTUAL_DISPLAY_DPI, surface, flags);
+    }
+
+    private void showRideHud() {
+        if (virtualDisplay == null || virtualDisplay.getDisplay() == null) return;
+        if (rideHud == null) {
+            ContextThemeWrapper themed = new ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+            rideHud = new RideHudPresentation(themed, virtualDisplay.getDisplay());
+            rideHud.show();
+        }
+        if (rideHudSource == null) {
+            rideHudSource = new io.github.lswlc33.zeehowebnext.RideHudSource(this, snapshot -> {
+                RideHudPresentation hud = rideHud;
+                if (hud != null) hud.render(snapshot);
+            });
+            rideHudSource.start();
+        }
+        Log.i(TAG, "Ride HUD virtual display started");
+    }
+
+    private void stopRideHud() {
+        rideMedia.reset();
+        if (rideHudSource != null) {
+            rideHudSource.stop();
+            rideHudSource = null;
+        }
+        if (rideHud != null) {
+            try { rideHud.dismiss(); } catch (RuntimeException ignored) { }
+            rideHud = null;
+        }
+    }
+
     private boolean startForegroundCompat(Notification notification) {
         journalRun("notification", "投屏常驻通知", "attempt", "info", "notificationId=" + NOTIFICATION_ID + "；channel=" + CHANNEL_ID);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+                int type = rideHudCapture()
+                        ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                        : ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+                startForeground(NOTIFICATION_ID, notification, type);
             } else {
                 startForeground(NOTIFICATION_ID, notification);
             }

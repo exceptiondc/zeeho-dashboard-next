@@ -10,6 +10,7 @@ const home = shared('ui/HomePageHost');
 const host = android('AndroidDeviceHostPort');
 const link = android('ExternalDeviceLink');
 const controller = android('ExternalDeviceController');
+const models = android('ExternalDeviceModels');
 
 function between(source, start, end) {
   const from = source.indexOf(start);
@@ -49,11 +50,29 @@ test('one identity-scoped controller outlives pages and retires on either identi
 test('only an explicit scan can omit address filtering, with callback and GATT guards', () => {
   const scan = between(controller, 'private fun startScanner()', 'private fun stopScanner()');
   assert.match(scan, /scanCallback != null \|\| !radioActive\(\) \|\| !wantsScanner\(\) \|\| !canScan\(\)/);
-  assert.match(scan, /if \(pageVisible && pageScanRequested\) null else state.value.remembered\?\.id \?: return/);
-  assert.match(scan, /target\?\.let \{ listOf\(ScanFilter.Builder\(\).setDeviceAddress\(it\).build\(\)\) \}[\s\S]*?scanner.startScan\(filters,/);
-  assert.match(scan, /scanCallback !== callback[\s\S]*?id != scanTarget \|\| id != state.value.remembered\?\.id[\s\S]*?val record = result.scanRecord/);
+  assert.match(scan, /if \(!\(pageVisible && pageScanRequested\)\) return/);
+  assert.match(scan, /scanner.startScan\(null,/);
+  assert.match(scan, /ScanSettings.SCAN_MODE_LOW_LATENCY/);
+  assert.match(scan, /scanCallback !== callback[\s\S]*?val record = result.scanRecord/);
   assert.match(controller, /canScan\(\) = canConnect\(\) && state.value.locationEnabled/);
-  assert.match(controller, /val discovered = externalFreshDiscovery\(records\[device.id\][\s\S]*?if \(discovered == null\)[\s\S]*?return\s+\}[\s\S]*?remote.connectGatt/);
+  assert.match(controller, /已记住的地址直接连，不等广播/);
+  assert.match(controller, /remote.connectGatt/);
+  assert.match(controller, /CONNECT_TIMEOUT_MS = 32_000L/);
+  assert.match(controller, /connectGatt\(app, false, callback, BluetoothDevice.TRANSPORT_LE\)/);
+  assert.doesNotMatch(controller, /autoConnect/);
+  assert.match(controller, /ExternalReconnectPolicy.shouldRepeat\(vehicleNearby\(\)\)/);
+  assert.match(controller, /VehicleBleRssiProbeHost.freshRssi\(\)/);
+  assert.doesNotMatch(controller, /vehicleUnlocked\(/);
+  assert.doesNotMatch(controller, /status.lock == 0/);
+  assert.match(controller, /只有车机信号足够近才连保护板/);
+  assert.match(controller, /requestMtu\(REQUESTED_MTU\)/);
+  assert.match(controller, /FIRST_FRAME_RETRY_MS/);
+  assert.match(models, /NEARBY_RSSI_DBM = -70/);
+  assert.match(controller, /store\.nearbyRssiDbm\(\)/);
+  assert.match(shared('ui/AndroidDeviceExternalForms'), /AndroidDeviceExternalRssiSetting/);
+  assert.match(shared('platform/DeviceHostPort'), /DEFAULT_DBM = -70/);
+  assert.match(controller, /requestConnectionPriority\(BluetoothGatt.CONNECTION_PRIORITY_HIGH\)/);
+  assert.match(controller, /wantsScanner\(\) = pageVisible && pageScanRequested && scanWanted/);
   assert.match(controller, /nextScanAt = maxOf\(nextScanAt, scanStartedAt \+ ExternalScanPolicy.COOLDOWN_MS\)/);
 });
 
@@ -65,6 +84,10 @@ test('manual disconnect survives home re-entry, permission changes and resume un
   assert.match(disconnect, /manuallyDisconnected = true; reconnectAt = 0; pageScanRequested = false\s*stopScanner\(\); closeGatt\(\)/);
   assert.match(disconnect, /fun forget\(\)[\s\S]*?disconnect\(\)[\s\S]*?store.clear\(\)[\s\S]*?remembered = null/);
   assert.match(controller, /canReconnect\(\) = reconnectEnabled && scanWanted && !manuallyDisconnected && gatt == null &&\s*state.value.remembered\?\.family\?\.supportsConnection == true/);
+  assert.match(controller, /canReconnect\(\) && canConnect\(\)/);
+  assert.match(controller, /recoverSilentSession\(\)/);
+  assert.match(controller, /WAITING_DATA_TIMEOUT_MS = 20_000L/);
+  assert.match(controller, /radioActive\(\) = foreground \|\| keepAlive \|\| shouldKeepAlive\(\)/);
   assert.match(controller, /if \(!value\) \{\s*pageScanRequested = false[\s\S]*if \(!shouldKeepAlive\(\)\) \{\s*reconnectAt = 0\s*stopScanner\(\)\s*records.clear\(\); publishDevices\(\)\s*closeGatt\(\)/);
   assert.equal(controller.match(/manuallyDisconnected = false; scanWanted = true/g)?.length, 2);
 });

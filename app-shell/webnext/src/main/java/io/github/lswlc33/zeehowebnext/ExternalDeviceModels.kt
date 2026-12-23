@@ -31,6 +31,25 @@ data class ExternalRememberedDevice(val id: String, val name: String, val family
 enum class ExternalConnectionState { DISCONNECTED, CONNECTING, DISCOVERING, SUBSCRIBING, WAITING_DATA, CONNECTED, RECONNECTING }
 enum class ExternalError { PERMISSION, BLUETOOTH_OFF, LOCATION_OFF, SCAN_FAILED, CONNECT_FAILED,
     UNSUPPORTED_GATT, NOTIFY_FAILED, WRITE_FAILED, DATA_TIMEOUT, UNSUPPORTED_FAMILY, INVALID_SECRET, STORAGE_FAILED }
+/** 保护板只在车机信号足够近时反复重连。办公室约 -85 dBm，车边约 -40 到 -63 dBm。 */
+internal object ExternalReconnectPolicy {
+    private val RETRY_DELAYS_MS = longArrayOf(800L, 1_500L, 3_000L, 8_000L)
+    /** 近距离门槛默认值：信号达到或强于该值才连保护板。 */
+    const val NEARBY_RSSI_DBM = -70
+    /** 用户可填写的最弱门槛，对应更远也可以重连。 */
+    const val NEARBY_RSSI_FAR_DBM = -100
+    /** 用户可填写的最强门槛，对应必须更靠近才重连。 */
+    const val NEARBY_RSSI_NEAR_DBM = -30
+    /** 超过该时间没有新采样，视为信号未知，不连保护板。 */
+    const val RSSI_FRESH_MS = 15_000L
+    fun validNearbyRssi(dbm: Int) = dbm in NEARBY_RSSI_FAR_DBM..NEARBY_RSSI_NEAR_DBM
+    fun nearbyRssi(dbm: Int) = dbm.takeIf(::validNearbyRssi) ?: NEARBY_RSSI_DBM
+    fun nearby(rssi: Int?, thresholdDbm: Int = NEARBY_RSSI_DBM) =
+        rssi != null && rssi >= nearbyRssi(thresholdDbm)
+    fun shouldRepeat(nearby: Boolean) = nearby
+    fun delayMs(failures: Int) = RETRY_DELAYS_MS[(failures - 1).coerceIn(0, RETRY_DELAYS_MS.lastIndex)]
+    fun cfmotoName(name: String?) = name.orEmpty().replace(" ", "").startsWith("CFMOTO", ignoreCase = true)
+}
 data class ExternalDevicesState(
     val devices: List<ExternalScanDevice> = emptyList(), val remembered: ExternalRememberedDevice? = null,
     val connection: ExternalConnectionState = ExternalConnectionState.DISCONNECTED,
@@ -46,6 +65,8 @@ data class ExternalDevicesState(
     val lastSocAtMs: Long = 0,
     /** 当前保护板采样间隔，秒。 */
     val pollIntervalSec: Int = 20,
+    /** 当前车机近距离重连门槛，dBm。 */
+    val nearbyRssiDbm: Int = ExternalReconnectPolicy.NEARBY_RSSI_DBM,
 )
 
 /** 记忆、选中或收到旧样本不等于本轮已发现并连接；指标未知不影响连接资格。 */

@@ -11,6 +11,8 @@
     <string name="media_cm_refresh">刷新</string>
     <string name="media_cm_loading">正在读取…</string>
     <string name="media_cm_start">开始投屏</string>
+    <string name="media_cm_start_ride">开始骑行投屏</string>
+    <string name="media_cm_start_ride_hint">把电量、功率、续航和速度投到车机。启动后可以息屏。上键上一曲，下键下一曲，SET 播放或暂停。</string>
     <string name="media_cm_stop">停止投屏</string>
     <string name="media_cm_open_cast">打开原生投屏</string>
     <string name="media_cm_opening_cast">正在打开原生投屏页面…</string>

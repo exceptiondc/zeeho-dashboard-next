@@ -138,6 +138,49 @@ class AndroidRideHistoryDataTest {
         assertNull(androidRideDayUsed(soc, "2030-03-02", 100.0))
     }
 
+    @Test fun tripEnergyFallsBackToObservedDischargeWhenRideStartsBeforeBmsConnects() {
+        val start = 1_893_456_000_000L
+        val trip = start..(start + 1_800_000L)
+        val soc = listOf(
+            AndroidRidePoint(start + 600_000L, 80.0),
+            AndroidRidePoint(start + 1_200_000L, 74.0),
+        )
+        val ah = listOf(
+            AndroidRidePoint(start + 600_000L, 28.0),
+            AndroidRidePoint(start + 1_200_000L, 25.8),
+        )
+        assertNull(androidRideUsed(soc, trip))
+        assertNull(androidRideUsedAh(ah, trip))
+        assertEquals(6.0, androidRideTripUsed(soc, trip))
+        assertEquals(2.2, androidRideTripUsedAh(ah, trip)!!, 0.0001)
+        assertEquals("6% · 2.20 Ah", androidRideTripEnergyLabel(soc, ah, trip))
+        assertEquals("6% · 2.20 Ah · 0.22 Ah/km", androidRideTripEnergyLabel(soc, ah, trip, 10.0))
+        val voltage = listOf(AndroidRidePoint(start + 600_000L, 73.6), AndroidRidePoint(start + 1_200_000L, 73.6))
+        assertEquals("6% · 2.20 Ah · 162 Wh · 16.2 Wh/km", androidRideTripEnergyLabel(soc, ah, trip, 10.0, voltage))
+        assertEquals(0.22, androidRideAhPerKm(2.2, 10.0)!!, 0.0001)
+        assertEquals(161.92, androidRideUsedWh(2.2, 73.6)!!, 0.0001)
+        assertEquals(16.192, androidRideWhPerKm(161.92, 10.0)!!, 0.0001)
+        assertNull(androidRideAhPerKm(2.2, 0.0))
+        val bracketed = listOf(AndroidRidePoint(start, 82.0), AndroidRidePoint(start + 1_800_000L, 74.0))
+        assertEquals(8.0, androidRideTripUsed(bracketed, trip))
+    }
+
+    @Test fun tripPowerStatsUseDischargeSamplesAndIgnoreCharge() {
+        val start = 1_893_456_000_000L
+        val trip = start..(start + 600_000L)
+        val points = listOf(
+            AndroidRidePoint(start, 800.0),
+            AndroidRidePoint(start + 300_000L, 1200.0),
+            AndroidRidePoint(start + 450_000L, -200.0),
+            AndroidRidePoint(start + 600_000L, 400.0),
+        )
+        val stats = androidRideTripPowerStats(points, trip)
+        assertEquals(1200.0, stats.maxW)
+        // 800W 持续 5 分钟，1200W 持续 2.5 分钟，充电 2.5 分钟按 0 计入，避免把高功率摊到停留段。
+        assertEquals(700.0, stats.averageW!!, 0.0001)
+        assertNull(androidRideTripPowerStats(listOf(AndroidRidePoint(start, -50.0)), trip).maxW)
+    }
+
     @Test fun socConsumptionUsesEndpointsAndChargingDiscontinuities() {
         val t = 1_893_456_000_000L
         val points = listOf(AndroidRidePoint(t, 90.0), AndroidRidePoint(t + 300_000L, 88.0),

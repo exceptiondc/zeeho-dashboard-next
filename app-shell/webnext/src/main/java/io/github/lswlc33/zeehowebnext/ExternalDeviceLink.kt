@@ -57,6 +57,7 @@ internal class ExternalDeviceLink(
             balanceMask = reading?.balanceMask, cellCount = reading?.cellCount,
             cellVoltages = reading?.cellVoltages.orEmpty(), temperatures = reading?.temperatures.orEmpty(),
             pollIntervalSec = store.pollIntervalSec(),
+            nearbyRssiDbm = store.nearbyRssiDbm(),
         )
     }
 
@@ -75,6 +76,12 @@ internal class ExternalDeviceLink(
     fun applyPollInterval(seconds: Int) {
         controller?.setPollInterval(seconds)
         mutable.value = mutable.value.copy(pollIntervalSec = DeviceExternalPollInterval.of(seconds))
+    }
+
+    /** 设置页改车机信号门槛后，同步当前会话快照；尚未建蓝牙会话时只改展示值。 */
+    fun applyNearbyRssiDbm(dbm: Int) {
+        controller?.setNearbyRssiDbm(dbm)
+        mutable.value = mutable.value.copy(nearbyRssiDbm = ExternalReconnectPolicy.nearbyRssi(dbm))
     }
 
     fun fromHome() {
@@ -143,6 +150,7 @@ internal class ExternalDeviceLink(
             protectionMask = reading.protectionMask, protectionText = externalProtectionLabels(reading.protectionMask).joinToString("、"),
             balanceMask = reading.balanceMask, cellCount = reading.cellCount,
             cellVoltages = reading.cellVoltages.orEmpty(), temperatures = reading.temperatures.orEmpty(),
-            pollIntervalSec = value.pollIntervalSec)
+            pollIntervalSec = value.pollIntervalSec,
+            nearbyRssiDbm = value.nearbyRssiDbm)
     }
 }

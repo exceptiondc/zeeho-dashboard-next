@@ -195,7 +195,8 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
                 val soc = historyNumber(row.opt("soc"))?.takeIf { it in 0.0..100.0 && (span == null || !charging) }
                 samples[time] = AppHistorySample(app.currentAccountId, app.selectedVehicleAccountId, app.selectedVin, time,
                     voltage = historyNumber(row.opt("v")), temperatureC = historyNumber(row.opt("temp")), soc = soc,
-                    remainingAh = historyNumber(row.opt("ah"))?.takeIf { it >= 0.0 && (span == null || !charging) })
+                    remainingAh = historyNumber(row.opt("ah"))?.takeIf { it >= 0.0 && (span == null || !charging) },
+                    power = historyNumber(row.opt("w")))
             }
             val key = JSONArray().put(app.currentAccountId).put(app.selectedVehicleAccountId).put(app.selectedVin).toString()
             val bmsOnly = ExternalBatteryHistory.remembered(context, captured.vin)
@@ -203,14 +204,14 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
                 if (request.fromMs?.let { sample.timeMs < it } == true || request.toMs?.let { sample.timeMs > it } == true) continue
                 val previous = samples[sample.timeMs]
                 samples[sample.timeMs] = AppHistorySample(app.currentAccountId, app.selectedVehicleAccountId, app.selectedVin, sample.timeMs,
-                    sample.voltage ?: previous?.voltage, sample.tempC, previous?.soc, previous?.remainingAh)
+                    sample.voltage ?: previous?.voltage, sample.tempC, previous?.soc, previous?.remainingAh, previous?.power)
             }
             for (sample in ExternalBatteryHistory.samples(context, captured.vin)) {
                 if (request.fromMs?.let { sample.timeMs < it } == true || request.toMs?.let { sample.timeMs > it } == true) continue
                 val previous = samples[sample.timeMs]
                 samples[sample.timeMs] = AppHistorySample(app.currentAccountId, app.selectedVehicleAccountId, app.selectedVin, sample.timeMs,
                     sample.voltage ?: previous?.voltage, sample.temperature ?: previous?.temperatureC, sample.soc?.toDouble() ?: previous?.soc,
-                    sample.remainingAh ?: previous?.remainingAh)
+                    sample.remainingAh ?: previous?.remainingAh, sample.power ?: previous?.power)
             }
             val analysis = data?.let(::analysis) ?: BatteryAnalysis(history = report.sharedObject())
             val rawCharge = if (!request.includeAnalysis) null

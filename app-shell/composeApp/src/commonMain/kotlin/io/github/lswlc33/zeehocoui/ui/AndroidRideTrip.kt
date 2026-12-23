@@ -40,8 +40,17 @@ internal fun AndroidRideTripPage(date: String, rawKey: String, source: AppState,
         val all = androidRideHistory(span.state).map { AndroidRidePoint(it.timeMs, it.remainingAh, gapBefore = it.timeMs in span.socBreaks) }
         if (bounds == null) emptyList() else androidRideChartEdgeSamples(all, bounds)
     }
-    val used = androidRideUsed(soc, bounds)
-    val usedAh = androidRideUsedAh(ah, bounds)
+    val used = androidRideTripUsed(soc, bounds)
+    val usedAh = androidRideTripUsedAh(ah, bounds)
+    val powerPoints = remember(span.state.history, span.socBreaks) {
+        androidRidePowerPoints(androidRideHistory(span.state), span.socBreaks)
+    }
+    val voltagePoints = remember(span.state.history, span.socBreaks) {
+        androidRideVoltagePoints(androidRideHistory(span.state), span.socBreaks)
+    }
+    val powerStats = remember(powerPoints, bounds) { androidRideTripPowerStats(powerPoints, bounds) }
+    val usedWh = androidRideUsedWh(usedAh, androidRideAverageVoltage(voltagePoints, bounds))
+    val whPerKm = androidRideWhPerKm(usedWh, miles)
     val feedback = rememberAndroidRideFeedback(load.copy(loading = load.loading || span.loading, error = load.error || span.error, refresh = { load.refresh(); span.refresh() }))
     var trackExpanded by remember { mutableStateOf(false) }; var trackOpen by remember { mutableStateOf(false) }
     val registerBack = LocalRideBackHandler.current
@@ -65,7 +74,10 @@ internal fun AndroidRideTripPage(date: String, rawKey: String, source: AppState,
             Triple(stringResource(Res.string.ride_parity_mileage), androidRideNumber(miles), "km"),
             Triple(stringResource(Res.string.ride_parity_duration), androidRideMinutes(minutes), ""),
             Triple(stringResource(Res.string.ride_parity_max_speed), androidRideNumber(record?.number("maxSpeed")), "km/h"),
-            Triple(stringResource(Res.string.ride_parity_average_speed), androidRideNumber(averageSpeed), "km/h"))) }
+            Triple(stringResource(Res.string.ride_parity_average_speed), androidRideNumber(averageSpeed), "km/h"),
+            Triple(stringResource(Res.string.ride_parity_max_power), androidRideNumber(powerStats.maxW, 0), "W"),
+            Triple(stringResource(Res.string.ride_parity_average_power), androidRideNumber(powerStats.averageW, 0), "W"),
+            Triple(stringResource(Res.string.ride_parity_ah_per_km), androidRideNumber(whPerKm, 1), "Wh/km"))) }
         if (record == null) item("ride_missing") { AndroidRideNotice(stringResource(Res.string.ride_parity_no_trip)) }
         if (record != null) {
             item("ride_speed") { AndroidRideCard {
@@ -80,9 +92,13 @@ internal fun AndroidRideTripPage(date: String, rawKey: String, source: AppState,
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(stringResource(Res.string.ride_parity_trip_energy), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
-                        Text(androidRideEnergyLabel(usedAh, used) ?: "—", style = COUITheme.textStyles.headlineS)
+                        Text(androidRideTripEnergyLabel(soc, ah, bounds, miles, voltagePoints) ?: "—", style = COUITheme.textStyles.headlineS)
                     }
                 }
+            } }
+            item("ride_power") { AndroidRideCard {
+                AndroidRideChart(stringResource(Res.string.ride_parity_power_curve),
+                    if (bounds == null) emptyList() else androidRideChartWindowRows(powerPoints, bounds), "W")
             } }
             item("ride_track") { AndroidRideCard {
                 CardListGroup { item { BasicComponent(title = stringResource(Res.string.ride_parity_track),

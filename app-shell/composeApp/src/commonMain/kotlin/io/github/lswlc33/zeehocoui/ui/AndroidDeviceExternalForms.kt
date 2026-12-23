@@ -63,14 +63,17 @@ private fun externalFamilyLabel(family: AndroidDeviceExternalFamily): StringReso
     AndroidDeviceExternalFamily.XIAOHA -> Res.string.device_parity_cext_family_xiaoha
 }
 
-private fun externalConnectionLabel(state: String): StringResource = when (state) {
+/** 保护板连接文案：扫描和等待下一轮寻找时不能继续显示未连接。 */
+internal fun externalConnectionLabel(snapshot: DeviceExternalSnapshot): StringResource = when (snapshot.connection) {
     "CONNECTING" -> Res.string.device_acceptance_cext_connecting
     "DISCOVERING" -> Res.string.device_acceptance_cext_discovering
     "SUBSCRIBING" -> Res.string.device_acceptance_cext_subscribing
     "WAITING_DATA" -> Res.string.device_acceptance_cext_waiting_data
     "CONNECTED" -> Res.string.device_acceptance_cext_connected
-    "RECONNECTING" -> Res.string.device_acceptance_cext_reconnecting
-    else -> Res.string.device_acceptance_cext_disconnected
+    "RECONNECTING" -> if (snapshot.scanning) Res.string.device_acceptance_cext_scanning_bms
+        else Res.string.device_acceptance_cext_seeking
+    else -> if (snapshot.scanning && snapshot.remembered != null) Res.string.device_acceptance_cext_scanning_bms
+        else Res.string.device_acceptance_cext_disconnected
 }
 
 private fun externalErrorLabel(error: String): StringResource = when (error) {
@@ -163,13 +166,19 @@ internal fun AndroidDeviceExternalContent(onBack: () -> Unit, modifier: Modifier
                     AndroidDeviceExternalPollSetting(snapshot.pollIntervalSec)
                 }
             }
+            item("rssi") {
+                PreferenceCategory(title = stringResource(Res.string.device_parity_cext_rssi_title))
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                    AndroidDeviceExternalRssiSetting(snapshot.nearbyRssiDbm)
+                }
+            }
             item("remembered") {
                 PreferenceCategory(title = stringResource(Res.string.device_parity_cext_remembered_title))
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) { CardListGroup { item {
                     val row = snapshot.remembered ?: snapshot.telemetryDevice
                     BasicComponent(title = row?.name?.ifBlank { stringResource(Res.string.device_parity_cext_unnamed_device) }
                         ?: stringResource(Res.string.device_parity_cext_remembered_empty),
-                        summary = row?.let { stringResource(externalFamilyLabel(it.family)) + " · " + it.id + "\n" + stringResource(externalConnectionLabel(snapshot.connection)) }
+                        summary = row?.let { stringResource(externalFamilyLabel(it.family)) + " · " + it.id + "\n" + stringResource(externalConnectionLabel(snapshot)) }
                             ?: stringResource(Res.string.device_parity_cext_remembered_hint), endActions = {
                             snapshot.remembered?.let { remembered -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 val disconnected = snapshot.connection in setOf("DISCONNECTED", "RECONNECTING")
@@ -279,6 +288,40 @@ internal fun AndroidDeviceExternalPollSetting(selectedSec: Int, modifier: Modifi
 }
 
 @Composable
+internal fun AndroidDeviceExternalRssiSetting(selectedDbm: Int, modifier: Modifier = Modifier) {
+    val port = LocalDeviceHostPort.current
+    var draft by remember(selectedDbm) { mutableStateOf(DeviceExternalNearbyRssi.of(selectedDbm).toString()) }
+    val parsed = DeviceExternalNearbyRssi.parse(draft)
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        InputPreference(
+            value = draft,
+            onValueChange = { draft = androidDeviceNearbyRssiDraft(it) },
+            title = stringResource(Res.string.device_parity_cext_rssi_title),
+            hint = stringResource(Res.string.device_parity_cext_rssi_hint),
+            maxCount = 4,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            errorMessage = if (draft.isNotBlank() && draft != "-" && parsed == null) stringResource(Res.string.device_parity_cext_rssi_invalid) else "",
+        )
+        Button(
+            onClick = { parsed?.let { port?.setExternalNearbyRssiDbm(it) } },
+            enabled = parsed != null && parsed != selectedDbm,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(Res.string.device_parity_cext_rssi_save)) }
+    }
+}
+
+/** 只保留可选负号和最多三位数字，方便填写 dBm。 */
+internal fun androidDeviceNearbyRssiDraft(raw: String): String {
+    val negative = raw.trimStart().startsWith("-") || raw.trimStart().startsWith("−")
+    val digits = raw.filter(Char::isDigit).take(3)
+    return when {
+        digits.isEmpty() -> if (negative) "-" else ""
+        negative -> "-$digits"
+        else -> digits
+    }
+}
+
+@Composable
 internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot, onClick: (() -> Unit)? = null, collapseCells: Boolean = false) {
     val device = snapshot.telemetryDevice ?: snapshot.remembered ?: return
     val unknown = "—"
@@ -316,7 +359,7 @@ internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot, on
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(device.name.ifBlank { stringResource(Res.string.device_parity_cext_unnamed_device) }, Modifier.weight(1f), style = COUITheme.textStyles.bodyM, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(externalConnectionLabel(snapshot.connection)), Modifier.weight(1f),
+                Text(stringResource(externalConnectionLabel(snapshot)), Modifier.weight(1f),
                     style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary, textAlign = TextAlign.End, maxLines = 2)
             }
             Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

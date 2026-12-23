@@ -1,5 +1,6 @@
 package io.github.lswlc33.zeehocoui.ui
 
+import io.github.lswlc33.zeehocoui.data.AppHistorySample
 import io.github.lswlc33.zeehocoui.data.AppReply
 import io.github.lswlc33.zeehocoui.data.number
 import io.github.lswlc33.zeehocoui.data.text
@@ -99,9 +100,9 @@ internal fun androidRideDayBounds(date: String): LongRange? {
     return (start..end).takeIf { end > start }
 }
 
-/** 当天保护板放电合计：只累加下降，充电回升不计入，也不把缺测写成 0。 */
-internal fun androidRideDayUsed(points: List<AndroidRidePoint>, date: String, maximum: Double): Double? {
-    val bounds = androidRideDayBounds(date) ?: return null
+/** 区间内保护板放电合计：只累加下降，充电回升不计入，也不把缺测写成 0。 */
+internal fun androidRideSpanUsed(points: List<AndroidRidePoint>, bounds: LongRange?, maximum: Double): Double? {
+    if (bounds == null || bounds.last <= bounds.first) return null
     val rows = androidRideChartRows(points, 0.0, maximum).filter { it.timeMs in bounds && it.value?.isFinite() == true }
     if (rows.size < 2) return null
     var used = 0.0
@@ -112,11 +113,144 @@ internal fun androidRideDayUsed(points: List<AndroidRidePoint>, date: String, ma
     return used.takeIf { it.isFinite() && it >= 0.0 }
 }
 
-internal fun androidRideDayEnergyLabel(socPoints: List<AndroidRidePoint>, ahPoints: List<AndroidRidePoint>, date: String): String? =
-    androidRideEnergyLabel(
-        androidRideDayUsed(ahPoints, date, Double.MAX_VALUE),
-        androidRideDayUsed(socPoints, date, 100.0)?.let { kotlin.math.floor(it + 0.5) },
+/** 当天保护板放电合计：只累加下降，充电回升不计入，也不把缺测写成 0。 */
+internal fun androidRideDayUsed(points: List<AndroidRidePoint>, date: String, maximum: Double): Double? =
+    androidRideSpanUsed(points, androidRideDayBounds(date), maximum)
+
+internal fun androidRideDayEnergyLabel(
+    socPoints: List<AndroidRidePoint>,
+    ahPoints: List<AndroidRidePoint>,
+    date: String,
+    mileageKm: Double? = null,
+    voltagePoints: List<AndroidRidePoint> = emptyList(),
+): String? = androidRideEnergyWithRate(
+    androidRideDayUsed(ahPoints, date, Double.MAX_VALUE),
+    androidRideDayUsed(socPoints, date, 100.0)?.let { kotlin.math.floor(it + 0.5) },
+    mileageKm,
+    androidRideAverageVoltage(voltagePoints, androidRideDayBounds(date)),
+)
+
+/** 行程百分比耗电：首尾能对上就用瞬时差；骑行开始后才连上保护板时，改用行程内已采到的放电。 */
+internal fun androidRideTripUsed(points: List<AndroidRidePoint>, bounds: LongRange?): Double? =
+    androidRideUsed(points, bounds) ?: androidRideSpanUsed(points, bounds, 100.0)?.let { kotlin.math.floor(it + 0.5) }
+
+/** 行程安时耗电：规则与百分比相同，避免列表在日记录有耗电时整段空白。 */
+internal fun androidRideTripUsedAh(points: List<AndroidRidePoint>, bounds: LongRange?): Double? =
+    androidRideUsedAh(points, bounds) ?: androidRideSpanUsed(points, bounds, Double.MAX_VALUE)
+
+internal fun androidRideTripEnergyLabel(
+    socPoints: List<AndroidRidePoint>,
+    ahPoints: List<AndroidRidePoint>,
+    bounds: LongRange?,
+    mileageKm: Double? = null,
+    voltagePoints: List<AndroidRidePoint> = emptyList(),
+): String? = androidRideEnergyWithRate(
+    androidRideTripUsedAh(ahPoints, bounds),
+    androidRideTripUsed(socPoints, bounds),
+    mileageKm,
+    androidRideAverageVoltage(voltagePoints, bounds),
+)
+
+/** 每公里平均耗电：只用已算出的放电安时和有效里程，缺一项就保持未知。 */
+internal fun androidRideAhPerKm(usedAh: Double?, mileageKm: Double?): Double? {
+    if (usedAh == null || mileageKm == null || !usedAh.isFinite() || !mileageKm.isFinite()) return null
+    if (usedAh < 0.0 || mileageKm <= 0.0) return null
+    return (usedAh / mileageKm).takeIf { it.isFinite() }
+}
+
+internal fun androidRideVoltagePoints(
+    history: List<AppHistorySample>,
+    breaks: Set<Long>,
+): List<AndroidRidePoint> = history.map {
+    AndroidRidePoint(it.timeMs, it.voltage?.takeIf { n -> n.isFinite() && n > 0.0 }, gapBefore = it.timeMs in breaks)
+}
+
+/** 行程平均电压：用这段时间采到的总电压，给安时换成瓦时。 */
+internal fun androidRideAverageVoltage(points: List<AndroidRidePoint>, bounds: LongRange?): Double? {
+    if (bounds == null || bounds.last <= bounds.first) return null
+    val rows = androidRideChartRows(points, 0.0, Double.MAX_VALUE)
+        .filter { point ->
+            val voltage = point.value
+            point.timeMs in bounds && voltage != null && voltage.isFinite() && voltage > 0.0
+        }
+    if (rows.isEmpty()) return null
+    if (rows.size == 1) return rows.first().value
+    var weighted = 0.0
+    var duration = 0L
+    rows.zipWithNext().forEach { (before, after) ->
+        val dt = after.timeMs - before.timeMs
+        val voltage = before.value ?: return@forEach
+        if (dt > 0L) {
+            weighted += voltage * dt
+            duration += dt
+        }
+    }
+    return if (duration > 0L) (weighted / duration).takeIf { it.isFinite() && it > 0.0 }
+    else rows.mapNotNull { it.value }.average().takeIf { it.isFinite() && it > 0.0 }
+}
+
+/** 放电瓦时：安时乘这段时间的平均电压。 */
+internal fun androidRideUsedWh(usedAh: Double?, voltage: Double?): Double? {
+    if (usedAh == null || voltage == null || !usedAh.isFinite() || !voltage.isFinite()) return null
+    if (usedAh < 0.0 || voltage <= 0.0) return null
+    return (usedAh * voltage).takeIf { it.isFinite() }
+}
+
+internal fun androidRideWhPerKm(usedWh: Double?, mileageKm: Double?): Double? {
+    if (usedWh == null || mileageKm == null || !usedWh.isFinite() || !mileageKm.isFinite()) return null
+    if (usedWh < 0.0 || mileageKm <= 0.0) return null
+    return (usedWh / mileageKm).takeIf { it.isFinite() }
+}
+
+internal fun androidRideEnergyWithRate(
+    usedAh: Double?,
+    usedSoc: Double?,
+    mileageKm: Double?,
+    voltage: Double? = null,
+): String? {
+    val usedWh = androidRideUsedWh(usedAh, voltage)
+    val parts = listOfNotNull(
+        androidRideEnergyLabel(usedAh, usedSoc),
+        usedWh?.let { androidRideNumber(it, 0) + " Wh" },
+        androidRideWhPerKm(usedWh, mileageKm)?.let { androidRideNumber(it, 1) + " Wh/km" }
+            ?: androidRideAhPerKm(usedAh, mileageKm)?.let { androidRideNumber(it, 2) + " Ah/km" },
     )
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+/** 行程功率统计：最大功率只看放电；平均功率把静置算进去，避免把高功率摊到整段停留上。 */
+internal data class AndroidRidePowerStats(val maxW: Double?, val averageW: Double?)
+
+internal fun androidRidePowerPoints(
+    history: List<AppHistorySample>,
+    breaks: Set<Long>,
+): List<AndroidRidePoint> = history.map {
+    AndroidRidePoint(it.timeMs, it.power?.takeIf { n -> n.isFinite() }, gapBefore = it.timeMs in breaks)
+}
+
+internal fun androidRideTripPowerStats(points: List<AndroidRidePoint>, bounds: LongRange?): AndroidRidePowerStats {
+    if (bounds == null || bounds.last <= bounds.first) return AndroidRidePowerStats(null, null)
+    val rows = androidRideChartRows(points, -Double.MAX_VALUE, Double.MAX_VALUE)
+        .filter { point ->
+            val power = point.value
+            point.timeMs in bounds && power != null && power.isFinite()
+        }
+    if (rows.isEmpty()) return AndroidRidePowerStats(null, null)
+    val maxW = rows.mapNotNull { it.value }.filter { it > 0.0 }.maxOrNull()
+    if (rows.size == 1) return AndroidRidePowerStats(maxW, rows.first().value?.coerceAtLeast(0.0))
+    var weighted = 0.0
+    var duration = 0L
+    rows.zipWithNext().forEach { (before, after) ->
+        val dt = after.timeMs - before.timeMs
+        val power = before.value ?: return@forEach
+        if (dt > 0L) {
+            weighted += power.coerceAtLeast(0.0) * dt
+            duration += dt
+        }
+    }
+    val average = if (duration > 0L) weighted / duration else rows.mapNotNull { it.value?.coerceAtLeast(0.0) }.average()
+    return AndroidRidePowerStats(maxW, average.takeIf { it.isFinite() && it >= 0.0 })
+}
 
 internal fun androidRideCarbon(trips: List<kotlinx.serialization.json.JsonObject>): Double? {
     if (trips.isEmpty()) return null

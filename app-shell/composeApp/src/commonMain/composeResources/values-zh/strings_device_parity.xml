@@ -44,6 +44,10 @@
     <string name="device_parity_cext_poll_hint">默认 20 秒，可填写 5 到 300 秒。间隔越短越耗电。</string>
     <string name="device_parity_cext_poll_invalid">请填写 5 到 300 之间的整数秒</string>
     <string name="device_parity_cext_poll_save">保存采样间隔</string>
+    <string name="device_parity_cext_rssi_title">车机重连信号门槛</string>
+    <string name="device_parity_cext_rssi_hint">默认 -70 dBm。车机信号达到或强于该值才重连保护板。数值越小，离得更远也可以连；数值越大，要更靠近才连。可填写 -100 到 -30，也可省略负号。</string>
+    <string name="device_parity_cext_rssi_invalid">请填写 -100 到 -30 之间的整数，单位 dBm</string>
+    <string name="device_parity_cext_rssi_save">保存信号门槛</string>
     <string name="device_parity_cext_scan_hint">仅显示有名称的设备；每轮扫描约 8 秒，间隔至少 30 秒。扫描结果不代表已连接。</string>
     <string name="device_parity_cext_scan_stopped">扫描已停止</string>
     <string name="device_parity_cext_scan_title">附近蓝牙设备</string>
