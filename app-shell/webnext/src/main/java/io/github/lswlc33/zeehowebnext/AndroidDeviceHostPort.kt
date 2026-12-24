@@ -974,6 +974,8 @@ private class AndroidDeviceHostSession(
         val source = packageFile ?: throw AppFailure("DEVICE_INVALID_DATA")
         if (command.params["packageId"] != packageId || state.value.meter["packageReady"] != JsonPrimitive(true)) throw AppFailure("STALE_RESULT")
         if (command.action == DeviceHostAction.MeterBluetoothPush) return pushBluetooth(source, command.params)
+        val port = (command.params["port"] ?: MeterPackPusher.PORT.toString()).toIntOrNull()?.takeIf { it in 1..65535 }
+            ?: throw AppFailure("DEVICE_INVALID_DATA")
         val flash = command.params["flash"] == "true"
         // 固定传完刷写：刷写标志必须为真，仅推包的旧命令视为过期。
         if (command.action == DeviceHostAction.MeterFlash && !flash) throw AppFailure("STALE_RESULT")
@@ -1058,7 +1060,7 @@ private class AndroidDeviceHostSession(
                             withOtaVersion(target, ::valid) { _, installed -> checkVersion(installed) }
                         }
                         offlinePhase = "pack_check"
-                        val outcome = MeterPackPusher.push(target.address, { valid(); target.socket().also { sockets.add(it) } }, pack, flash, object : MeterPackPusher.Callback {
+                        val outcome = MeterPackPusher.push(target.address, port, { valid(); target.socket().also { sockets.add(it) } }, pack, flash, object : MeterPackPusher.Callback {
                             override fun checkCurrent() = valid()
                             override fun onSocketClosed(socket: Socket) { sockets.remove(socket) }
                             override fun onLog(line: String) = trace(offlinePhase, line)

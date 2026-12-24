@@ -470,6 +470,9 @@ internal fun AndroidDeviceOtaPushPage(
     val session = LocalDeviceHostSession.current
     val showTransport = owned && wsFirmware
     var bluetooth by remember(identity, showTransport) { mutableStateOf(false) }
+    val defaultPort = (session?.defaultFlashPort ?: 10086).toString()
+    var port by remember(identity, defaultPort) { mutableStateOf(defaultPort) }
+    val validPort = (port.toIntOrNull() ?: 0) in 1..65535
     val sppAvailable = session?.supportsBluetoothOta == true
     val paired = (meter["pairedMeters"] as? JsonArray)?.mapNotNull { it as? JsonObject }
     var selected by remember(bluetooth, paired) { mutableStateOf("") }
@@ -513,10 +516,12 @@ internal fun AndroidDeviceOtaPushPage(
             return
         }
         // Wi-Fi 传完自动请求刷写。
+        if (action == DeviceHostAction.MeterFlash && !validPort) return
         val title = if (action == DeviceHostAction.MeterPhoneOta) Res.string.device_parity_cmota_phone_ota else Res.string.device_parity_cmota_flash
         val summary = if (action == DeviceHostAction.MeterPhoneOta) Res.string.device_wiring_phone_confirm else Res.string.device_parity_cmota_confirm_flash
         review = AndroidDeviceMeterReview(title, DeviceHostCommand(action, mapOf("packageId" to meter.text("packageId"),
-            "revision" to meter.text("revision"), "flash" to "true")), summary)
+            "revision" to meter.text("revision"), "flash" to "true") +
+            (if (action == DeviceHostAction.MeterFlash) mapOf("port" to port) else emptyMap())), summary)
     }
     CouiPage(title = stringResource(Res.string.ota_flash_title),
         onBack = ::back, modifier = modifier, listState = listState, snackbarHostState = feedback.snackbar,
@@ -723,8 +728,20 @@ internal fun AndroidDeviceOtaPushPage(
                     }
                     Text(stringResource(if (bluetooth) Res.string.ota_spp_warn else Res.string.device_parity_cmota_warn_lines),
                         style = COUITheme.textStyles.bodyM)
+                    if (!bluetooth && !busy) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InputView(value = port, onValueChange = { value ->
+                                if (value.length <= 5 && value.all { it in '0'..'9' }) port = value
+                            }, title = stringResource(Res.string.ota_flash_port), modifier = Modifier.weight(1f))
+                            Button(onClick = { port = defaultPort }, enabled = port != defaultPort, materialBackdrop = false) {
+                                Text(stringResource(Res.string.ota_port_reset))
+                            }
+                        }
+                        if (!validPort) Text(stringResource(Res.string.ota_port_invalid), color = COUITheme.colorScheme.error,
+                            style = COUITheme.textStyles.bodyS)
+                    }
                     Button(onClick = { offer(if (bluetooth) DeviceHostAction.MeterBluetoothPush else DeviceHostAction.MeterFlash) },
-                        enabled = canPush, modifier = Modifier.fillMaxWidth(),
+                        enabled = canPush && (bluetooth || validPort), modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
                         Text(stringResource(if (bluetooth) Res.string.ota_spp_send else Res.string.ota_flash_start))
                     }

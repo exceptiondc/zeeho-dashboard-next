@@ -16,6 +16,7 @@ public interface DeviceHostPort {
 
 public interface DeviceHostSession {
     public val state: StateFlow<DeviceHostSnapshot>
+    public val defaultFlashPort: Int get() = 10086
     public val supportsBluetoothOta: Boolean get() = false
     public suspend fun perform(command: DeviceHostCommand): DeviceHostResult
     public suspend fun loadFirmware(file: FirmwareFile, localOnly: Boolean = false): Boolean = false

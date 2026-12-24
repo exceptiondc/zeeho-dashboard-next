@@ -68,6 +68,7 @@ private class IosDeviceHostSession(
 
     private var discoveredMeters: List<IosMeterEndpoint> = emptyList()
     private var selectedMeterHost: String? = null
+    override val defaultFlashPort: Int get() = 10086
     private var selectedMeterPort: Int = IosMeterNetworkClient.DEFAULT_OTA_PORT
     private var selectedMeterName: String = ""
     private var meterRevision = 0
@@ -760,7 +761,9 @@ private class IosDeviceHostSession(
             payload.fill(0)
             return DeviceHostResult("DEVICE_PACKAGE_INVALID", false)
         }
-        appendMeterLog("[OTA] connect phone=$phoneOta bytes=$size port=$selectedMeterPort")
+        val port = if (phoneOta) selectedMeterPort else command.params["port"]?.toIntOrNull()?.takeIf { it in 1..65535 }
+            ?: return DeviceHostResult("DEVICE_INVALID_DATA", false)
+        appendMeterLog("[OTA] connect phone=$phoneOta bytes=$size port=$port")
         trace("started phone=$phoneOta bytes=$size")
         var milestone = -1
         updateMeterState(busy = true, phase = "data", progress = 0, result = "", error = "")
@@ -812,8 +815,8 @@ private class IosDeviceHostSession(
                 if (!meterOtaSendFrame(fd, 2, 0x80000004.toInt(), ByteArray(0), 5_000)) return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
             } else {
                 val header = "START OTA " + size
-                val reply = if (file != null) IosMeterNetworkClient.sendFirmware(host, selectedMeterPort, header, file, progress)
-                else IosMeterNetworkClient.sendBinary(host, selectedMeterPort, header, payload, onProgress = progress)
+                val reply = if (file != null) IosMeterNetworkClient.sendFirmware(host, port, header, file, progress)
+                else IosMeterNetworkClient.sendBinary(host, port, header, payload, onProgress = progress)
                 if (!reply.ok) {
                     trace("transfer-failed", true)
                     updateMeterState(error = "DEVICE_NOT_CONNECTED")
