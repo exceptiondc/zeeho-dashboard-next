@@ -34,11 +34,12 @@ import org.jetbrains.compose.resources.stringResource
 internal fun AndroidNotificationHistoryPage(state: AppState, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val feedback = rememberAndroidSystemFeedback()
     val session = rememberAndroidSystemSession("notification_history", state, feedback.snackbar)
+    val (pulling, pullRefresh) = rememberCouiPullRefresh(session.busy) { session.refresh() }
     var selectedFilter by rememberSaveable { mutableStateOf(0) }
     val projection = projectNotificationHistory(session.loaded, session.data)
     CouiPage(
         title = stringResource(Res.string.asp_cs_notify_history), modifier = modifier, onBack = onBack,
-        snackbarHostState = feedback.snackbar, onRefresh = { session.refresh() },
+        snackbarHostState = feedback.snackbar, refreshing = pulling, onRefresh = pullRefresh,
     ) {
         item("history_filter") {
             SegmentButton(

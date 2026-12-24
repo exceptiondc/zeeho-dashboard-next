@@ -55,6 +55,7 @@ private struct LiveActivityPresentation {
         isGauge ? snapshot?.gauge?.speedKph : ride?.speedKph
     }
     var elapsedText: String { WidgetValueText.elapsed(ride?.elapsedSeconds) }
+    var chargeProgress: Double? { kind == .charging ? vehicle.chargeProgress : nil }
     // 固定最后一次确认的时长；停更后系统不再把未知的充电进度继续走表。
     var chargeElapsedText: String? {
         guard kind == .charging, let snapshot = snapshot,
@@ -126,48 +127,43 @@ private struct LiveActivityBanner: View {
                     .font(.headline)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Text(presentation.status).font(.caption).lineLimit(1)
+                Text(presentation.status).font(.caption2).foregroundColor(.secondary).lineLimit(1)
             }
             if presentation.speedDisplay {
-                HStack(alignment: .firstTextBaseline, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(WidgetStrings.speed).font(.caption).foregroundColor(.secondary)
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(presentation.primaryText).font(.title2.monospacedDigit())
-                            Text(WidgetStrings.speedUnit).font(.caption)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(WidgetStrings.speed).font(.caption2).foregroundColor(.secondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Text(presentation.primaryText).font(.title2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.72)
+                            Text(WidgetStrings.speedUnit).font(.caption).foregroundColor(.secondary)
                         }
                     }
                     Spacer(minLength: 0)
                     if !presentation.isGauge {
-                        VStack(alignment: .trailing, spacing: 3) {
-                            Text(WidgetStrings.elapsed).font(.caption).foregroundColor(.secondary)
-                            Text(presentation.elapsedText).font(.title2.monospacedDigit())
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(WidgetStrings.elapsed).font(.caption2).foregroundColor(.secondary)
+                            Text(presentation.elapsedText).font(.title2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.72)
                         }
                     }
                 }
             } else {
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(WidgetStrings.soc).font(.caption).foregroundColor(.secondary)
-                        Text(presentation.primaryText).font(.title2.monospacedDigit())
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(WidgetStrings.soc).font(.caption2).foregroundColor(.secondary)
+                        Text(presentation.primaryText).font(.title.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.72)
                     }
                     Spacer(minLength: 0)
-                    Label(WidgetValueText.charging(presentation.vehicle.charging),
-                          systemImage: WidgetValueText.chargingSymbol(presentation.vehicle.charging))
-                        .font(.subheadline)
-                }
-                if let elapsed = presentation.chargeElapsedText {
-                    HStack(spacing: 6) {
-                        Text(WidgetStrings.chargeElapsed).font(.caption).foregroundColor(.secondary)
-                        Text(elapsed)
-                            .font(.caption.monospacedDigit())
+                    if let elapsed = presentation.chargeElapsedText {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(WidgetStrings.chargeElapsed).font(.caption2).foregroundColor(.secondary)
+                            Text(elapsed).font(.caption.monospacedDigit()).foregroundColor(.secondary)
+                        }
                     }
                 }
-                if let progress = presentation.vehicle.chargeProgress {
+                if let progress = presentation.chargeProgress {
                     HStack(spacing: 8) {
-                        Text(WidgetStrings.chargeProgress).font(.caption)
-                        ProgressView(value: progress, total: 100)
-                        Text(WidgetValueText.percent(progress)).font(.caption.monospacedDigit())
+                        Text(WidgetStrings.chargeProgress).font(.caption2).foregroundColor(.secondary)
+                        ProgressView(value: progress, total: 100).tint(.accentColor)
                     }
                 }
             }
@@ -184,7 +180,6 @@ private struct LiveActivityBanner: View {
                     }
                 }
             }
-            // 日期 Text 在 iOS 16.1 也会自动显示增长的同步年龄.
             WidgetUpdatedAt(timestamp: presentation.updatedAt, stale: presentation.isStale,
                             annotatesStale: true, relativeAge: true)
         }
@@ -198,11 +193,11 @@ private struct LiveActivityExpandedLeading: View {
 
     var body: some View {
         let presentation = LiveActivityPresentation(context: context, date: Date())
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             Label(presentation.name, systemImage: presentation.icon)
                 .font(.caption)
                 .lineLimit(1)
-            Text(presentation.status).font(.caption2).lineLimit(2)
+            Text(presentation.status).font(.caption2).foregroundColor(.secondary).lineLimit(1)
         }
     }
 }
@@ -213,12 +208,14 @@ private struct LiveActivityExpandedTrailing: View {
 
     var body: some View {
         let presentation = LiveActivityPresentation(context: context, date: Date())
-        VStack(alignment: .trailing, spacing: 3) {
-            Text(presentation.primaryLabel).font(.caption2)
-            Text(presentation.primaryText).font(.title2.monospacedDigit()).lineLimit(1)
-            if presentation.speedDisplay {
-                Text(WidgetStrings.speedUnit).font(.caption2)
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(presentation.primaryText).font(.title2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                if presentation.speedDisplay {
+                    Text(WidgetStrings.speedUnit).font(.caption2).foregroundColor(.secondary)
+                }
             }
+            Text(presentation.primaryLabel).font(.caption2).foregroundColor(.secondary).lineLimit(1)
         }
     }
 }
@@ -229,29 +226,27 @@ private struct LiveActivityExpandedBottom: View {
 
     var body: some View {
         let presentation = LiveActivityPresentation(context: context, date: Date())
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             if presentation.kind == .ride {
-                HStack {
-                    Text(WidgetStrings.elapsed).font(.caption)
-                    Spacer(minLength: 0)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(WidgetStrings.elapsed).font(.caption2).foregroundColor(.secondary)
+                    Spacer(minLength: 8)
                     Text(presentation.elapsedText).font(.headline.monospacedDigit())
                 }
-            } else if let progress = presentation.vehicle.chargeProgress {
-                HStack {
-                    Text(WidgetStrings.chargeProgress).font(.caption)
-                    ProgressView(value: progress, total: 100)
-                    Text(WidgetValueText.percent(progress)).font(.caption.monospacedDigit())
+            } else if let progress = presentation.chargeProgress {
+                HStack(spacing: 8) {
+                    Text(WidgetStrings.chargeProgress).font(.caption2).foregroundColor(.secondary)
+                    ProgressView(value: progress, total: 100).tint(.accentColor)
+                    Text(WidgetValueText.percent(progress)).font(.caption2.monospacedDigit())
                 }
             }
             if let elapsed = presentation.chargeElapsedText {
-                HStack {
-                    Text(WidgetStrings.chargeElapsed).font(.caption)
-                    Spacer(minLength: 0)
-                    Text(elapsed)
-                        .font(.headline.monospacedDigit())
+                HStack(alignment: .firstTextBaseline) {
+                    Text(WidgetStrings.chargeElapsed).font(.caption2).foregroundColor(.secondary)
+                    Spacer(minLength: 8)
+                    Text(elapsed).font(.caption.monospacedDigit())
                 }
             }
-            // 同 banner：最后同步年龄由系统日期 Text 持续更新。
             WidgetUpdatedAt(timestamp: presentation.updatedAt, stale: presentation.isStale,
                             annotatesStale: true, relativeAge: true)
         }

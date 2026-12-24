@@ -30,4 +30,9 @@
     <string name="home_dashboard_location_altitude">Altitude %1$s m</string>
     <string name="home_dashboard_location_missing_hint">The vehicle has not reported valid coordinates. Refresh to try again.</string>
     <string name="home_dashboard_map_unavailable_hint">The map renderer is unavailable. The reported position remains below.</string>
+    <string name="home_dashboard_data_stale_label">Data not updated</string>
+    <string name="home_dashboard_data_stale_title">Vehicle data</string>
+    <string name="home_dashboard_data_stale_detail">The vehicle has not reported fresh data recently. Values shown may be old. Last successful report: %1$s.</string>
+    <string name="home_dashboard_data_stale_refresh">Refresh data</string>
+    <string name="home_dashboard_data_time_unknown">Unknown</string>
 </resources>

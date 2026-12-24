@@ -25,6 +25,29 @@ class AppFeedbackLoadingTest {
         assertTrue(repo.state.value.responses.getValue("profile:analyse:2026-12").ok)
     }
 
+    @Test fun profileUsesViewerCalendarOnlyWhenCountIsMissing() = runTest {
+        val clock = SyntheticPlatform()
+        val wire = SyntheticTransport(clock)
+        val repo = AppRepository(SyntheticStore(AppSnapshotCodec.encode(syntheticState())), clock, wire)
+        wire.handler = { request -> when (request.endpointId) {
+            "signin_count" -> AppReply(ok = true, data = buildJsonObject { put("signStatus", 1) })
+            "signin_info" -> AppReply(ok = true, data = buildJsonObject { put("signCount", 12) })
+            else -> wire.reply(request)
+        } }
+        repo.load()
+        repo.refreshProfile("2026-12")
+        val detail = wire.requests.single { it.endpointId == "signin_info" }
+        assertEquals(SYNTHETIC_TOKEN_A, detail.token)
+        assertEquals("2026-12", detail.query["month"])
+        assertEquals("12", repo.state.value.profileSignDays())
+        wire.handler = { AppReply(code = "TIMEOUT") }
+        repo.refreshProfile("2026-12")
+        assertEquals("12", repo.state.value.profileSignDays())
+        wire.handler = { AppReply(auth = true) }
+        repo.refreshProfile("2026-12")
+        assertEquals("—", repo.state.value.profileSignDays())
+    }
+
     @Test fun transientProfileFailureRetainsAcceptedSummaryAndSuccessfulRetryReplacesIt() = runTest {
         val clock = SyntheticPlatform(); val wire = SyntheticTransport(clock)
         val repo = AppRepository(SyntheticStore(AppSnapshotCodec.encode(syntheticState(false))), clock, wire)

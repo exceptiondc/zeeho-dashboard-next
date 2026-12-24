@@ -118,9 +118,9 @@ internal class CouiSoundSession(
     fun scan() { if (!closed.get()) actor.post { beginScan() } }
 
     /** 用户确认了这个设备地址、这档音效号与这份载荷之后才调用。 */
-    fun send(deviceAddress: String, soundNo: Int, payload: ByteArray) {
+    fun send(deviceAddress: String, soundNo: Int, payload: ByteArray, deviceName: String = "") {
         if (closed.get() || !sendPending.compareAndSet(false, true)) return
-        if (!actor.post { beginSend(deviceAddress, soundNo, payload) }) sendPending.set(false)
+        if (!actor.post { beginSend(deviceAddress, deviceName, soundNo, payload) }) sendPending.set(false)
     }
 
     private fun current(): Boolean = try {
@@ -251,13 +251,17 @@ internal class CouiSoundSession(
         catch (_: RuntimeException) { fail("scan_failed") }
     }
 
-    private fun beginSend(raw: String, soundNo: Int, payload: ByteArray) {
+    private fun beginSend(raw: String, suppliedName: String, soundNo: Int, payload: ByteArray) {
         if (!identity()) { sendPending.set(false); return }
         if (busy()) { sendPending.set(false); reason = "operation_busy"; publish(); return }
         val mac = CouiControllerProtocol.address(raw)
         if (mac.isEmpty()) { sendPending.set(false); reason = "invalid_address"; publish(); return }
-        if (devices[mac] == null || mac in rejectedK2) {
+        val targetName = suppliedName.trim()
+        if (targetName.isBlank() && devices[mac] == null) {
             sendPending.set(false); reason = "selection_unavailable"; publish(); return
+        }
+        if (mac in rejectedK2 || CouiControllerProtocol.nameKind(targetName) == CouiControllerProtocol.DeviceKind.K2) {
+            fail("unsupported_device"); return
         }
         if (soundNo !in 1..CouiSoundFrame.MAX_AUDIO_NO) { sendPending.set(false); reason = "invalid_audio_no"; publish(); return }
         if (payload.isEmpty() || payload.size > CouiSoundFrame.MAX_PAYLOAD) {
@@ -266,7 +270,7 @@ internal class CouiSoundSession(
         if (!stopScan()) { sendPending.set(false); fail("scan_stop_failed"); return }
         disconnect(); write = null; notify = null; mtu = 0
         target = payload; audioNo = soundNo; chunks = emptyList(); nextChunk = 0; ackResult = -1
-        address = mac; name = devices[mac]?.name.orEmpty()
+        address = mac; name = targetName
         if (!environment(false) || !reserve()) { sendPending.set(false); return }
         try {
             val device = adapter!!.getRemoteDevice(mac)
@@ -274,7 +278,7 @@ internal class CouiSoundSession(
             if (CouiControllerProtocol.nameKind(cached) == CouiControllerProtocol.DeviceKind.K2) {
                 devices.remove(mac); rejectedK2.add(mac); fail("unsupported_device"); return
             }
-            name = devices[mac]?.name?.takeIf { it.isNotBlank() } ?: cached.orEmpty()
+            name = targetName.ifBlank { devices[mac]?.name?.takeIf { it.isNotBlank() } ?: cached.orEmpty() }
             phase("connecting", "", CONNECT_MS)
             if (!active(false)) { sendPending.set(false); return }
             gatt = device.connectGatt(app, false, callbacks, BluetoothDevice.TRANSPORT_LE,

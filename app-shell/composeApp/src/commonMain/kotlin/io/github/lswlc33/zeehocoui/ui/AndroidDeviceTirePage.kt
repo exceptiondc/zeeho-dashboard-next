@@ -68,8 +68,9 @@ internal fun AndroidDeviceTirePage(state: AppState?, onBack: () -> Unit, modifie
         catch (_: Exception) { if (page.active()) { failed = true; wheels = null } }
         finally { if (page.active()) busy = false }
     }
+    val (pulling, pullRefresh) = rememberCouiPullRefresh(busy) { if (handle != null && !busy) refresh++ }
     CouiPage(title = stringResource(Res.string.device_parity_tire_title), onBack = onBack, modifier = modifier,
-        snackbarHostState = feedback.snackbar, onRefresh = { if (!busy) refresh++ }, actions = {
+        snackbarHostState = feedback.snackbar, refreshing = pulling, onRefresh = pullRefresh, actions = {
             IconButton(onClick = { refresh++ }, enabled = handle != null && !busy) { Icon(COUIIcons.Refresh, stringResource(Res.string.device_parity_ch_refresh)) }
         }) {
         if (state?.vehicle == null) item("read_status") {

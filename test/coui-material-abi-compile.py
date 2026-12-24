@@ -44,14 +44,14 @@ with tempfile.TemporaryDirectory(prefix='coui-material-abi-') as folder:
     subprocess.run([str(JAVA), '-cp', os.pathsep.join(map(str, [pure_out, stdlib])),
         'io.github.lswlc33.zeehowebnext.CouiMaterialProbeSignalContractKt'], check=True, timeout=15)
     for artifact in ['coui-ui-android', 'coui-blur-android', 'coui-shader-android']:
-        aar = next((CACHE / 'io.github.suqi8.coui.kmp' / artifact / '2.1.0').glob('*/*.aar'))
-        print(artifact, '2.1.0', 'sha256=' + hashlib.sha256(aar.read_bytes()).hexdigest())
+        aar = next((CACHE / 'io.github.suqi8.coui.kmp' / artifact / '2.3.0').glob('*/*.aar'))
+        print(artifact, '2.3.0', 'sha256=' + hashlib.sha256(aar.read_bytes()).hexdigest())
     classpath = [android, stdlib, annotations, coroutines]
     for group in CACHE.iterdir():
         if not group.name.startswith(('androidx.', 'org.jetbrains.androidx.', 'io.github.suqi8.coui.kmp', 'org.jetbrains.compose.')):
             continue
         for artifact in group.iterdir():
-            versions = [artifact / '2.1.0'] if group.name == 'io.github.suqi8.coui.kmp' else sorted(artifact.iterdir(), key=lambda p: version_key(p.name), reverse=True)
+            versions = [artifact / '2.3.0'] if group.name == 'io.github.suqi8.coui.kmp' else sorted(artifact.iterdir(), key=lambda p: version_key(p.name), reverse=True)
             for version in versions:
                 files = list(version.glob('*/*.aar')) + list(version.glob('*/*.jar'))
                 if not files:
@@ -89,4 +89,4 @@ const val coui_back = 5
     print(result.stdout, end='')
     print(result.stderr, end='')
     assert result.returncode == 0, 'COUI material ABI compile failed'
-    print('PASS: real COUI 2.1.0 / Android / Compose ABI; production blur/page/dialog/theme + isolated probe/runner. Only five R ids stubbed. No Gradle/APK/device action.')
+    print('PASS: real COUI 2.3.0 / Android / Compose ABI; production blur/page/dialog/theme + isolated probe/runner. Only five R ids stubbed. No Gradle/APK/device action.')

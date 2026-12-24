@@ -410,7 +410,7 @@ private fun AndroidSystemMessageInbox(
         customContent = {
             key(message) {
                 Text(body, style = COUITheme.textStyles.bodyM,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()))
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = 340.dp).verticalScroll(rememberScrollState()))
             }
         }) {
         DialogButtonBar(
@@ -475,17 +475,20 @@ private fun AndroidSystemServicesPage(state: AppState, onBack: () -> Unit, modif
     val scope = rememberCoroutineScope()
     val identity = remember(repository, state.accountEpoch, state.vehicleEpoch) { repository?.captureFeatureIdentity() }
     var busy by remember { mutableStateOf(false) }
-    fun refresh() { if (!busy) scope.launch {
-        if (repository == null || identity == null || state.vehicle == null) return@launch
+    fun refresh() {
+        if (busy || repository == null || identity == null || state.vehicle == null) return
         busy = true
-        try { repository.callFeature(identity, "service_recharge") }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { feedback.snackbar.showSnackbar(getString(Res.string.sys_failed)) }
-        finally { busy = false }
-    } }
+        scope.launch {
+            try { repository.callFeature(identity, "service_recharge") }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { feedback.snackbar.showSnackbar(getString(Res.string.sys_failed)) }
+            finally { busy = false }
+        }
+    }
     LaunchedEffect(identity) { refresh() }
+    val (pulling, pullRefresh) = rememberCouiPullRefresh(busy, ::refresh)
     CouiPage(title = stringResource(Res.string.asp_cf_services), onBack = onBack, modifier = modifier,
-        snackbarHostState = feedback.snackbar, onRefresh = { refresh() }, actions = {
+        snackbarHostState = feedback.snackbar, refreshing = pulling, onRefresh = pullRefresh, actions = {
             IconButton(enabled = !busy, onClick = { refresh() }) { Icon(COUIIcons.Refresh, stringResource(Res.string.asp_cms_refresh), Modifier.size(24.dp)) }
         }) {
         item("services") {

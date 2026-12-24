@@ -45,8 +45,7 @@ fun vehicleSettingsInductiveGeneration(home: JsonObject?, settings: JsonObject?)
     val v3 = merged(home, settings, "inductiveUnlocking3Flag")
     val v2 = merged(home, settings, "inductiveUnlocking2")
     val v1 = merged(home, settings, "inductiveUnlocking")
-    val hmi = merged(home?.optJSONObject("bleStatusVO"), settings?.optJSONObject("bleStatusVO"), "hmiBleMacEnable")
-    return if (v3 == 1 && hmi == 1) 3 else if (v2 == 1) 2 else if (v1 == 1) 1 else if (v3 == 0 && v2 == 0 && v1 == 0) 0 else -1
+    return if (v3 == 1) 3 else if (v2 == 1) 2 else if (v1 == 1) 1 else if (v3 == 0 && v2 == 0 && v1 == 0) 0 else -1
 }
 
 fun vehicleSettingsConfirmation(write: PendingVehicleWrite, values: JsonObject?, text: (Int, List<Any>) -> String): String {

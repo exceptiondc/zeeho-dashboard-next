@@ -191,7 +191,7 @@ fun BatteryChargeRecordsSection(state: BatteryHistoryState, onOpen: (String) -> 
     val visible = if (state.localAnalysisAvailable) state.analysis.sessions.filterNot { it.hidden } else emptyList()
     Column(modifier) {
         Text(stringResource(Res.string.bsh_records), style = COUITheme.textStyles.headlineS, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             CardListGroup {
                 if (visible.isEmpty()) item { BasicComponent(summary = stringResource(
                     if (!state.localAnalysisAvailable) Res.string.bsh_records_unavailable
@@ -219,7 +219,7 @@ fun BatteryChargeRecordsSection(state: BatteryHistoryState, onOpen: (String) -> 
 
 @Composable
 internal fun BatteryCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+    Card(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }

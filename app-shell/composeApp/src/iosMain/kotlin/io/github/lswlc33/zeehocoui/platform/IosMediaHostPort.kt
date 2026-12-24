@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,7 @@ public class IosMediaHostPort(
     private val repository: AppRepository,
     private val client: HttpClient,
     private val presenter: () -> UIViewController? = { null },
+    private val screenCast: IosScreenCastDelegate? = null,
 ) : MediaHostPort {
     override val capabilities: Set<MediaCapability> = setOf(
         MediaCapability.Files,
@@ -74,7 +76,7 @@ public class IosMediaHostPort(
         MediaCapability.VehicleArtwork,
         MediaCapability.SoundTransfer,
         MediaCapability.WallpaperTransfer,
-    )
+    ) + if (screenCast?.targetAvailable == true) setOf(MediaCapability.ScreenCast) else emptySet()
 
     private val bleSound = IosBleTransport()
     private val documentPicker = IosMediaDocumentPicker(presenter)
@@ -91,6 +93,21 @@ public class IosMediaHostPort(
     private var carWithinOutput = false
     private var carWithinPort = IosMeterNetworkClient.DEFAULT_PXC_PORT
     private var carWithinError = ""
+    private var castNetwork = IosCastNetwork("192.168.0.1", "", "", "ZEEHO")
+    private var castWifiVerified = false
+    private var castBroadcastProbed = false
+    private val castLogs = mutableListOf<String>()
+
+    private data class IosCastNetwork(
+        val host: String,
+        val ssid: String,
+        val password: String,
+        val modelId: String,
+    ) {
+        val profileReady: Boolean get() =
+            ssid.encodeToByteArray().size in 1..32 && password.encodeToByteArray().size in 8..63 &&
+                '\u0000' !in ssid && '\u0000' !in password
+    }
 
     private data class CarWithinProfile(
         val id: String,
@@ -132,6 +149,14 @@ public class IosMediaHostPort(
 
     private val defaults = NSUserDefaults.standardUserDefaults
     private val json = Json { ignoreUnknownKeys = true }
+
+    override val usesSystemScreenCastPicker: Boolean get() = screenCast?.targetAvailable == true
+
+    @Composable
+    override fun ScreenCastPicker(modifier: Modifier) {
+        val delegate = screenCast ?: return
+        UIKitView(modifier = modifier, factory = { delegate.pickerView }, update = {})
+    }
     private val mutable = MutableStateFlow(MediaHostSnapshot())
     override val snapshot: StateFlow<MediaHostSnapshot> = mutable.asStateFlow()
 
@@ -173,6 +198,7 @@ public class IosMediaHostPort(
     }
 
     override fun createResourceClient(): HttpClient = createIosHttpClient()
+    override fun createFirmwareClient(): HttpClient = createIosHttpClient(resourceSeconds = 900)
 
     override suspend fun pick(kind: MediaAssetKind): MediaAsset? = withContext(Dispatchers.Default) {
         val types = when (kind) {
@@ -492,6 +518,7 @@ public class IosMediaHostPort(
     override suspend fun sendSound(
         identity: AppFeatureIdentity,
         address: String,
+        deviceName: String,
         audioNo: Int,
         payload: ByteArray,
     ): Boolean {
@@ -590,6 +617,142 @@ public class IosMediaHostPort(
                 if (continuation.isActive) continuation.resume(error == null)
             }
         }
+
+    private fun parseCastNetwork(home: JsonObject): IosCastNetwork {
+        val raw = home.text("wifiAddress")
+        val query = raw.substringAfter('?', raw)
+        val params = query.split('&', ';', '\n').mapNotNull { part ->
+            val at = part.indexOf('=')
+            if (at <= 0) null else decodeCastValue(part.substring(0, at)).trim().lowercase() to decodeCastValue(part.substring(at + 1)).trim()
+        }.toMap()
+        val host = home.text("wifiHost", "instrumentIp", "ipAddress", "localIp", "mmiWifiIp").ifBlank {
+            params["host"] ?: params["ip"] ?: "192.168.0.1"
+        }
+        val ssid = home.text("wifiSsid", "ssid").ifBlank { params["ssid"] ?: params["name"] ?: "" }
+        val password = home.text("wifiPassword", "password", "wifiPwd").ifBlank {
+            params["pwd"] ?: params["password"] ?: params["pass"] ?: params["psk"] ?: ""
+        }
+        val model = params["modelid"] ?: params["channel"] ?: "ZEEHO"
+        return IosCastNetwork(host, ssid, password, model.ifBlank { "ZEEHO" })
+    }
+
+    private fun decodeCastValue(value: String): String {
+        if ('%' !in value && '+' !in value) return value
+        val out = mutableListOf<Byte>()
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c == '+') {
+                out.add(' '.code.toByte()); i++
+            } else if (c == '%' && i + 2 < value.length &&
+                value[i + 1].digitToIntOrNull(16) != null && value[i + 2].digitToIntOrNull(16) != null) {
+                out.add(((value[i + 1].digitToInt(16) shl 4) or value[i + 2].digitToInt(16)).toByte()); i += 3
+            } else {
+                out.add(c.code.toByte()); i++
+            }
+        }
+        return out.toByteArray().decodeToString()
+    }
+
+    private fun addCastLog(line: String) {
+        IosAppLog.event("screen-cast", "投屏", line)
+        castLogs.add(line)
+        while (castLogs.size > 30) castLogs.removeAt(0)
+    }
+
+    private suspend fun probeCast(network: IosCastNetwork, displayMode: String): Boolean {
+        val hosts = listOf(network.host, "192.168.0.1", "192.168.49.1", "192.168.1.1").filter { it.isNotBlank() }.distinct()
+        for (host in hosts) {
+            if (IosMeterNetworkClient.probeCastStatus(host, displayMode)) return true
+        }
+        return false
+    }
+
+    private fun openCastWifiSettings(): Boolean {
+        val wifi = NSURL.URLWithString("App-Prefs:root=WIFI")
+        if (wifi != null) {
+            UIApplication.sharedApplication.openURL(wifi, options = emptyMap<Any?, Any?>(), completionHandler = null)
+            return true
+        }
+        val settings = NSURL.URLWithString(UIApplicationOpenSettingsURLString)
+        if (settings != null) UIApplication.sharedApplication.openURL(settings, options = emptyMap<Any?, Any?>(), completionHandler = null)
+        return settings != null
+    }
+
+    override suspend fun cast(identity: AppFeatureIdentity, action: String, home: JsonObject, tier: String, displayMode: String, fps: Int, bitrate: Int): Boolean {
+        val delegate = screenCast ?: return false
+        if (!repository.featureIdentityCurrent(identity)) return false
+        val network = parseCastNetwork(home)
+        if (network != castNetwork) {
+            castNetwork = network
+            castWifiVerified = false
+            castBroadcastProbed = false
+        }
+        val ok = when (action) {
+            "status" -> true
+            "connect" -> {
+                if (!network.profileReady) {
+                    addCastLog("Cast Wi-Fi profile is incomplete")
+                    false
+                } else {
+                    addCastLog("Cast Wi-Fi connect requested")
+                    joinCarWithinHotspot(network.ssid, network.password)
+                    castWifiVerified = probeCast(network, displayMode)
+                    addCastLog(if (castWifiVerified) "Vehicle cast probe succeeded" else "Vehicle cast probe did not answer")
+                    castWifiVerified
+                }
+            }
+            "check" -> {
+                castWifiVerified = network.profileReady && probeCast(network, displayMode)
+                addCastLog(if (castWifiVerified) "Vehicle cast probe succeeded" else "Vehicle cast probe did not answer")
+                castWifiVerified
+            }
+            "wifi-settings" -> {
+                addCastLog("System Wi-Fi settings requested")
+                openCastWifiSettings()
+            }
+            "start", "prepare" -> {
+                val started = delegate.start()
+                if (started) addCastLog("ReplayKit broadcast picker requested")
+                started
+            }
+            "stop" -> {
+                val stopped = delegate.stop()
+                if (stopped) addCastLog("Screen broadcast stop requested")
+                stopped
+            }
+            else -> false
+        }
+        val state = delegate.status()
+        if (state == 3 && !castBroadcastProbed) {
+            castBroadcastProbed = true
+            castWifiVerified = probeCast(network, displayMode)
+            addCastLog(if (castWifiVerified) "Broadcast is live; vehicle cast probe succeeded" else "Broadcast is live; vehicle cast probe did not answer")
+        }
+        if (state !in setOf(3, 4, 5)) castBroadcastProbed = false
+        val phase = when (state) {
+            2 -> "starting"
+            3 -> "active"
+            4 -> "paused"
+            5 -> "stopping"
+            6 -> "stopped"
+            7 -> "failed"
+            else -> "idle"
+        }
+        mutable.update { it.copy(cast = buildJsonObject {
+            put("phase", phase)
+            put("sessionActive", state in setOf(2, 3, 4, 5))
+            put("targetAvailable", delegate.targetAvailable)
+            put("wifiVerified", castWifiVerified)
+            put("profileAvailable", delegate.targetAvailable && network.profileReady)
+            put("ssid", network.ssid)
+            put("password", network.password)
+            put("model", network.modelId)
+            put("host", network.host)
+            put("logs", buildJsonArray { castLogs.forEach { line -> add(line) } })
+        }) }
+        return ok
+    }
 
     override suspend fun carLife(identity: AppFeatureIdentity, action: String, args: JsonObject): Boolean {
         if (!repository.featureIdentityCurrent(identity)) return false

@@ -3,6 +3,8 @@ package io.github.lswlc33.zeehocoui.platform
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 
+public enum class AppHostPlatform { Android, Ios, Other }
+
 /** Platform capabilities are independent of the diagnostics destination. */
 @Immutable
 public data class AppHostCapabilities(
@@ -18,20 +20,27 @@ public data class AppHostCapabilities(
     val tasks: Boolean = false,
     /** Manual token paste/import can run without Android VPN capture services. */
     val captureManual: Boolean = false,
+    val platform: AppHostPlatform = AppHostPlatform.Other,
 ) {
-    public fun allowsRoute(path: String): Boolean = when (path.substringBefore('/').substringBefore('?')) {
-        "background", "notifications", "notification_history", "logs", "cache", "automation", "recovery" -> androidSystem
+    public fun allowsRoute(path: String): Boolean {
+        val metadata = io.github.lswlc33.zeehocoui.navigation.couiRouteMetadata(path)
+        if (metadata.isIosOnly && platform != AppHostPlatform.Other && platform != AppHostPlatform.Ios) return false
+        if (metadata.isAndroidOnly && platform != AppHostPlatform.Other && platform != AppHostPlatform.Android) return false
+        return when (path.substringBefore('/').substringBefore('?')) {
+        "background", "notifications", "notification_history", "cache", "automation", "recovery" -> androidSystem
+        "logs" -> androidSystem || platform == AppHostPlatform.Ios
         "capture" -> androidSystem || captureManual
         "tasks" -> androidSystem || tasks
         "widgets" -> widgets
         "system_surfaces" -> widgets && !androidSystem
-        // Keep the shared diagnostics/configuration page reachable without ReplayKit/Wi-Fi.
-        // Start controls still require MediaHostPort.ScreenCast inside the page.
-        "cast" -> androidProjection || diagnostics
-        "carlife" -> androidProjection || carWithin
+        // A diagnostic destination alone never grants access to an Android-native projection route.
+        "cast" -> androidProjection
+        "carlife" -> carWithin
         "carplay" -> carPlay
+        "vehicle_link" -> carWithin || carPlay
         "ios_diagnostics" -> diagnostics
         else -> true
+        }
     }
 }
 

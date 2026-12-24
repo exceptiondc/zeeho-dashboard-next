@@ -30,8 +30,9 @@ concurrency:
 jobs:
   build-ios:
     name: Release iphoneos (unsigned)
-    # Use Apple Silicon (M-series) runner for faster Kotlin/Native arm64 linking & Xcode builds.
-    runs-on: macos-15
+    # Intel x64 runner avoids the capacity-limited Apple Silicon macOS-15 queue;
+    # the image includes Xcode 26.2 (see DEVELOPER_DIR below).
+    runs-on: macos-15-intel
     timeout-minutes: 90
     env:
       # Compose UIKit native code references iOS 26 SDK symbols.
@@ -78,9 +79,32 @@ jobs:
       - name: Build and package unsigned IPA
         id: build
         run: |
+          set -euo pipefail
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          bash tools/ci-build-ios.sh
+          bash tools/ci-build-ios.sh 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Show first Xcode errors
+        if: failure() && steps.build.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/xcodebuild.log"
+          if [[ ! -f "$log" ]]; then
+            echo "xcodebuild log is missing: $log" >&2
+            exit 1
+          fi
+          grep -n -m 40 -E 'error:|BUILD FAILED|The following build commands failed|failed with a nonzero exit code' "$log" || tail -n 200 "$log"
+
+      - name: Upload Xcode build log
+        if: failure() && steps.build.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-xcodebuild-log-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/xcodebuild.log
+            ios-shell/build/ci/*/DerivedData/Logs
 
       - name: Publish source-repository ${{ env.RELEASE_CHANNEL }}
         env:

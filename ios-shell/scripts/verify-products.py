@@ -25,6 +25,19 @@ def plist(file):
     with file.open('rb') as stream:
         return plistlib.load(stream)
 
+def extension_binary(bundle, expected_id):
+    info = plist(bundle / 'Info.plist')
+    require(info['CFBundleIdentifier'] == expected_id, 'Unexpected extension bundle identity')
+    name = info['CFBundleExecutable']
+    require(Path(name).name == name, 'Extension executable must be a bundle filename')
+    executable = bundle / name
+    require(executable.is_file() and executable.stat().st_size > 0, 'Missing extension executable: ' + str(executable))
+    require('Mach-O' in run('/usr/bin/file', '-b', str(executable)), 'Expected a Mach-O extension executable')
+    require(run('xcrun', 'lipo', '-archs', str(executable)) == 'arm64', 'Expected arm64 extension product')
+    build_version = run('xcrun', 'vtool', '-show-build', str(executable))
+    require(any(line.split() == ['platform', require_sdk] for line in build_version.splitlines()), 'Extension Mach-O platform does not match selected SDK')
+    return info
+
 def binary(bundle, expected_id):
     info = plist(bundle / 'Info.plist')
     require(info['CFBundleIdentifier'] == expected_id, 'Unexpected bundle identity')
@@ -42,7 +55,7 @@ def binary(bundle, expected_id):
     return info
 
 settings = {item['target']: item['buildSettings'] for item in json.loads(Path(settings_file).read_text())}
-for target, minimum, entitlements in [('ZeehoCouiApp', '15.0', 'Entitlements/App.entitlements'), ('ZeehoCouiWidgets', '15.4', 'Entitlements/Widgets.entitlements')]:
+for target, minimum, entitlements in [('ZeehoCouiApp', '15.0', 'Entitlements/App.entitlements'), ('ZeehoCouiWidgets', '15.4', 'Entitlements/Widgets.entitlements'), ('BroadcastUpload', '15.0', 'BroadcastUpload/BroadcastUpload.entitlements')]:
     value = settings[target]
     require(value['IPHONEOS_DEPLOYMENT_TARGET'] == minimum, 'Unexpected deployment target: ' + target)
     require(value['CODE_SIGN_ENTITLEMENTS'] == entitlements, 'Missing scoped signing entitlements: ' + target)
@@ -66,6 +79,10 @@ host = binary(app, 'io.github.lswlc33.zeehocoui.ios')
 extension = app / 'PlugIns' / 'ZeehoCouiWidgets.appex'
 widget = binary(extension, 'io.github.lswlc33.zeehocoui.ios.widgets')
 require(widget['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.widgetkit-extension', 'Expected WidgetKit extension point')
+broadcast_extension = app / 'PlugIns' / 'BroadcastUpload.appex'
+broadcast = extension_binary(broadcast_extension, 'io.github.lswlc33.zeehocoui.ios.broadcast')
+require(broadcast['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.broadcast-services-upload', 'Expected Broadcast Upload extension point')
+require(broadcast['NSExtension']['NSExtensionPrincipalClass'].endswith('.SampleHandler'), 'Expected Broadcast Upload SampleHandler principal class')
 require(host.get('NSSupportsLiveActivities') is True, 'Host must declare Live Activities support')
 require(float(host['MinimumOSVersion']) == 15.0 and float(widget['MinimumOSVersion']) == 15.4, 'Unexpected packaged availability')
 for field in ['CFBundleShortVersionString', 'CFBundleVersion']:

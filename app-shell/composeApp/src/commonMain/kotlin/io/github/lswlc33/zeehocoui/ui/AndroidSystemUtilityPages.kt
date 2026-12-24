@@ -14,6 +14,7 @@ import io.github.lswlc33.zeehocoui.data.AppState
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Download
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
 import io.github.suqi8.coui.kmp.icon.extended.Search
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
@@ -24,6 +25,7 @@ import kotlinx.serialization.json.*
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.roundToInt
 
 @Composable
 internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: () -> Unit, modifier: Modifier, onOpen: (String) -> Unit = {}) {
@@ -44,6 +46,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
     var currentSession by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<JsonObject?>(null) }
     val searchState = rememberToolbarSearchState()
+    val detailedNetworkLogs = "logs.detail" in session.port.capabilities
     val title = stringResource(when (route) { "logs" -> Res.string.asp_cu_logs; "cache" -> Res.string.asp_cu_cache; else -> Res.string.asp_cu_automation })
     LaunchedEffect(session.data) {
         if (route == "logs") {
@@ -56,11 +59,16 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
     }
     LaunchedEffect(search) { if (route == "logs") { delay(250); session.refresh(systemArgs("search" to JsonPrimitive(search))) } }
     fun refresh() { session.refresh(systemArgs("search" to JsonPrimitive(search))) }
+    val (pulling, pullRefresh) = rememberCouiPullRefresh(session.busy, ::refresh)
     CouiPage(title = title, modifier = modifier, onBack = onBack, snackbarHostState = feedback.snackbar,
         actions = {
             if (route == "logs") IconButton(onClick = { searchState.expand() }, modifier = Modifier.toolbarSearchEntry(searchState)) { Icon(COUIIcons.Search, stringResource(Res.string.asp_cu_search_hint)) }
             IconButton(onClick = { refresh() }, modifier = if (route == "logs") Modifier.toolbarSearchItem(searchState) else Modifier) { Icon(COUIIcons.Refresh, stringResource(Res.string.asp_cu_refresh)) }
-        }, onRefresh = { refresh() }, topBarContainer = { topBar ->
+            if (route == "logs") IconButton(onClick = { session.run("logs.export") }, enabled = !session.busy,
+                modifier = Modifier.toolbarSearchItem(searchState)) {
+                Icon(COUIIcons.Download, stringResource(Res.string.asp_cu_export))
+            }
+        }, refreshing = pulling, onRefresh = pullRefresh, topBarContainer = { topBar ->
             if (route == "logs") Box {
                 ToolbarSearchAnchor(state = searchState) { topBar() }
                 ToolbarFloatingSearchBar(state = searchState, modifier = Modifier.padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())) {
@@ -100,7 +108,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                     val json = open
                     val request = json.systemText("kind") == "request" || json.systemText("method").isNotBlank() && json.systemText("url").isNotBlank()
                     var pretty by remember(open) { mutableStateOf(true) }
-                    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
                         CardListGroup { item { SwitchPreference(title = stringResource(Res.string.sys_panel_log_pretty), checked = pretty, onCheckedChange = { pretty = it }) } }
                     }
                     val reqRaw = json.systemText("reqBody")
@@ -134,15 +142,13 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                     val labels = listOf(stringResource(Res.string.asp_cu_all_accounts)) + state.accounts.map { it.name.ifBlank { it.confirmedName }.ifBlank { stringResource(Res.string.asp_cu_account) } }
                     AndroidSystemCard {
                         item { AndroidSystemDropdown(Res.string.asp_cu_account, labels, accountIndex, { accountIndex = it }) }
-                        item { BasicComponent(summary = stringResource(Res.string.asp_cu_log_notice)) }
-                        item { BasicComponent(summary = stringResource(Res.string.asp_clog_search_syntax)) }
                     }
                     ChipTabRow(tabs = listOf(Res.string.asp_cu_all_logs, Res.string.asp_cu_requests, Res.string.asp_cu_events, Res.string.asp_cu_errors).map { stringResource(it) },
-                        selectedTabIndex = kind, onTabSelected = { kind = it }, modifier = Modifier.padding(bottom = 16.dp))
+                        selectedTabIndex = kind, onTabSelected = { kind = it }, modifier = Modifier.padding(bottom = 4.dp))
                     ChipTabRow(tabs = listOf(Res.string.asp_cu_all_logs, Res.string.asp_cu_category_network, Res.string.asp_cu_category_task, Res.string.asp_cu_category_action,
                         Res.string.asp_cu_category_background, Res.string.asp_cu_category_notification, Res.string.asp_cu_category_battery, Res.string.asp_cu_category_lifecycle).map { stringResource(it) },
                         selectedTabIndex = category, onTabSelected = { category = it }, modifier = Modifier.padding(bottom = 16.dp))
-                    AndroidSystemCard {
+                    if (detailedNetworkLogs) AndroidSystemCard {
                         item { SwitchPreference(title = stringResource(Res.string.asp_cu_log_current_session), checked = currentSession, onCheckedChange = { currentSession = it }) }
                         item { SwitchPreference(title = stringResource(Res.string.asp_clog_detail_title),
                             summary = stringResource(if (session.data.systemFlag("detail")) Res.string.asp_clog_detail_on else Res.string.asp_clog_detail_off),
@@ -170,7 +176,6 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                 item("log_more") { AndroidSystemCard {
                     if (session.data.systemText("next").isNotEmpty()) item { AndroidSystemAction(Res.string.sys_load_more,
                         { session.refresh(systemArgs("after" to JsonPrimitive(session.data.systemText("next")), "search" to JsonPrimitive(search))) }, !session.busy) }
-                    item { AndroidSystemAction(Res.string.asp_cu_export, { session.run("logs.export") }, !session.busy) }
                     item { AndroidSystemAction(Res.string.asp_cu_clear_logs, { confirmation = "logs.clear" }, !session.busy) }
                 } }
             }
@@ -178,7 +183,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                 val rows = session.data.systemRows("categories")
                 val complete = rows.isNotEmpty() && rows.all { it["bytes"] is JsonPrimitive && it["bytes"] != JsonNull }
                 item("cache_overview") { AndroidSystemCard {
-                    item { BasicComponent(title = stringResource(Res.string.asp_cu_cache_total), summary = if (complete) rows.sumOf { it.systemLong("bytes") }.toString() else stringResource(Res.string.asp_unknown)) }
+                    item { BasicComponent(title = stringResource(Res.string.asp_cu_cache_total), summary = if (complete) systemByteSize(rows.sumOf { it.systemLong("bytes") }) else stringResource(Res.string.asp_unknown)) }
                     item { AndroidSystemAction(Res.string.asp_cu_cache_recount, { session.refresh() }, !session.busy) }
                 } }
                 item("cache_notice") { AndroidSystemCard { item { BasicComponent(summary = stringResource(Res.string.asp_cu_storage_notice)) } } }
@@ -195,7 +200,7 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
                 specs.forEach { (id, label, hint) -> item("cache_" + id) {
                     val row = rows.firstOrNull { it.systemText("id") == id }
                     val size = if (row?.get("bytes") is JsonPrimitive && row["bytes"] != JsonNull)
-                        stringResource(Res.string.sys_cache_size, row.systemText("bytes"), row.systemText("files")) else stringResource(Res.string.asp_cu_storage_incomplete)
+                        stringResource(Res.string.sys_cache_size, systemByteSize(row.systemLong("bytes")), row.systemText("files")) else stringResource(Res.string.asp_cu_storage_incomplete)
                     AndroidSystemCard { item { CheckboxPreference(title = stringResource(label), summary = size + "\n" + stringResource(hint),
                         checked = id in selected, enabled = row?.systemFlag("clearable") == true && !session.busy,
                         onCheckedChange = { selected = if (it) selected + id else selected - id }) } }
@@ -209,11 +214,24 @@ internal fun AndroidSystemUtilityPage(route: String, state: AppState, onBack: ()
 
 
 
+private fun systemByteSize(bytes: Long): String {
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var unit = 0
+    while (value >= 1024.0 && unit < units.lastIndex) {
+        value /= 1024.0
+        unit++
+    }
+    val shown = if (unit == 0) value.toLong().toString() else (((value * 10.0).roundToInt() / 10.0).toString().removeSuffix(".0"))
+    return "$shown ${units[unit]}"
+}
+
+
 @Composable
 private fun SystemLogDetailSection(title: String, raw: String, pretty: Boolean, truncated: Boolean = false, copyable: Boolean = false) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val shown = if (pretty) systemLogFormat(raw) else raw
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp)) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)

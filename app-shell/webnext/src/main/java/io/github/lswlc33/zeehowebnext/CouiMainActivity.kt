@@ -1,5 +1,6 @@
 package io.github.lswlc33.zeehowebnext
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +23,8 @@ import kotlinx.coroutines.*
 
 /** Lifecycle, permissions, intents and native services only; all screens live in commonMain. */
 class CouiMainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.withCouiAppLocale())
+
     private lateinit var runtime: AndroidKmpRuntime
     private lateinit var nativeBridge: AndroidKmpNativeBridge
     private lateinit var archiveBridge: AndroidSystemArchiveBridge
@@ -80,8 +83,14 @@ class CouiMainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 // The launch request covers the first resume. Later resumes still poll immediately.
                 while (isActive) {
-                    if (!firstResume && initialRefresh.isCompleted && foregroundRoute !in setOf("big_map", "location") &&
-                        runtime.repository.state.value.accountsLoaded && runtime.repository.state.value.account != null) {
+                    val snapshot = runtime.repository.state.value
+                    if (!firstResume && initialRefresh.isCompleted && !snapshot.accountsLoaded && !snapshot.busy &&
+                        snapshot.error.startsWith("STORAGE_READ")) {
+                        try { withContext(Dispatchers.Default) { runtime.repository.loadAndRefresh() } }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { /* Keep current error state until next resume or explicit retry. */ }
+                    } else if (!firstResume && initialRefresh.isCompleted && foregroundRoute !in setOf("big_map", "location") &&
+                        snapshot.accountsLoaded && snapshot.account != null) {
                         try { withContext(Dispatchers.Default) { runtime.repository.refreshForeground() } }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { /* Silent polling keeps existing UI state; explicit refresh exposes retry feedback. */ }
@@ -95,6 +104,7 @@ class CouiMainActivity : ComponentActivity() {
         setContent {
             val device = rememberAndroidDeviceHostPort(runtime.repository)
             val media = rememberAndroidMediaHostPort(runtime.repository)
+            val currentMedia = rememberAndroidCurrentMediaHostPort()
             val mall = rememberAndroidMallHostPort()
             val profile = rememberAndroidProfileHostPort(runtime.repository)
             val phoneLogin = remember(runtime.repository) { AndroidPhoneLoginHostPort(this, runtime.repository) }
@@ -115,6 +125,7 @@ class CouiMainActivity : ComponentActivity() {
                 LocalStartupTiming provides startup,
                 LocalDeviceHostPort provides device,
                 LocalMediaHostPort provides media,
+                LocalCurrentMediaHostPort provides currentMedia,
                 LocalMallHostPort provides mall,
                 LocalProfileHostPort provides profile,
                 LocalPhoneLoginHostPort provides phoneLogin,
@@ -127,7 +138,7 @@ class CouiMainActivity : ComponentActivity() {
                     files = runtime.files,
                     initialRefresh = initialRefresh,
                     iosDiagnosticsEnabled = false,
-                    capabilities = AppHostCapabilities(androidSystem = true, widgets = true, androidProjection = true, carWithin = true, tasks = true),
+                    capabilities = AppHostCapabilities(androidSystem = true, widgets = true, androidProjection = true, carWithin = true, tasks = true, platform = AppHostPlatform.Android),
                     onDarkChanged = ::systemBars,
                     onActiveRouteChanged = { foregroundRoute = it.substringBefore('/').substringBefore('?') },
                     hostRequest = pendingHost,

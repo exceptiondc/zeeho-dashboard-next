@@ -1,6 +1,6 @@
 # Agent Guide
 
-本文件是 `zeeho-dashboard-next` 的开发者与编码代理工作指南。用户向产品介绍见 [README.md](README.md)。项目是独立 Android 原生迁移工程；旧工程（若另行检出）只能作为只读参考，除非用户另行要求，不得修改旧项目。
+本文件是 `zeeho-dashboard-next` 的开发者与编码代理工作指南。用户向产品介绍见 [README.md](README.md)。项目是 Android 与 iOS 共用 Compose Multiplatform UI 的跨平台工程；`app-shell` 提供 Android 与共享 KMP 实现，`ios-shell` 提供 iOS 宿主和系统扩展。旧工程（若另行检出）只能作为只读参考，除非用户另行要求，不得修改旧项目。
 
 ## 开始工作
 
@@ -21,7 +21,7 @@
 - `docs/verification/`：历史 UI 取证目录仅在外部证据工作区按需生成，不是当前仓库入口；不把本机归档或未提交截图当作当前验收依据。
 - 车辆设置集中在 `app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/vehicle/settings/`；先查[车辆设置](docs/架构与维护/05-车辆设置.md)与[生产目录生成的条目索引](docs/架构与维护/A-车辆设置条目索引.md)，新增条目从 Catalog 登记，不另写页面白名单或手工计数。
 
-应用显示名为“几何面板”，`applicationId=io.github.lswlc33.zeehocoui`，与旧面板并装。工程使用 Kotlin、Jetpack Compose、COUI 2.1.0；COUI skill 固定自 `suqi8/coui` 的 `coui17` commit `550c1c51a18ca97eec7b706cdafb2a8fb6da4ff0`。Android `minSdk=26`、`targetSdk=35`、`compileSdk=37`，JVM target 17。
+应用显示名为“几何面板”，`applicationId=io.github.lswlc33.zeehocoui`，与旧面板并装。工程使用 Kotlin、Jetpack Compose、COUI 2.3.0；COUI skill 对应 `suqi8/coui` 的 `v2.3.0` commit `4b87ffbfca58a8d5faa3952a9c34304c3afc0bf5`。Android `minSdk=26`、`targetSdk=35`、`compileSdk=37`，JVM target 17。
 
 ## 架构与修改边界
 
@@ -80,6 +80,16 @@ node test/run-coui-runtime-regressions.mjs
 ```
 
 只运行与改动相关的测试；若改动影响跨模块契约，再扩展回归范围。电池算法输入为合成数据。迁移契约不覆盖真实 su 授权、旧包文件读取和硬件历史回放。Android instrumentation 仅在隔离包运行；需要真实设备/车辆的路径须明确标注未验。
+
+## 维护治理（每批必读）
+
+- 共享 Compose UI 是默认实现层。平台差异必须在能力元数据或清晰的 isIosOnly / isAndroidOnly 边界中表达；页面、按钮和宿主的显示与执行必须读取同一能力来源，当前共享来源是 [AppHostCapabilities.kt](app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/platform/AppHostCapabilities.kt) 的 `AppHostCapabilities`。不得在页面、按钮、宿主各自维护隐含白名单。
+- 产品功能默认目标是实现。遇到一端缺口，先复用另一端的共享实现或补原生适配；“当前平台不支持”只能描述经过能力门控且确有底层依赖的边界，不能替代页面、按钮或业务实现。
+- 删除 webnext、旧 WebView 资源或 Java 能力前，先用 `rg` 审计源码、资源、路由、Intent、构建脚本、文档和测试引用；若环境没有 `rg`，使用 Node.js FS 递归脚本或等效静态搜索完成同等审计；旧 WebView 仅在真实底层依赖仍存在时保留，删除/迁移后同步目录、注释、README、索引与许可证。
+- 星穹铁道 iOS 外部 scheme 的产品契约是 starrailmihoyo://；发现实现、测试或文档仍使用其他 scheme 时，必须在同一批登记缺口并同步相关契约，不能默认为等价。
+- 地图模式的产品默认是“两个都看”（中英文资源为 map_mode_both / parking_mode_both）；它与 zeeho.map-visibility.v1 的定位隐私开关分开。隐私默认隐藏时不得渲染地址/坐标、发逆地理请求或构建轨迹几何。图例只保留一个语义来源，缺测/未知必须显式标记，不用猜测色值或把未知当 0。
+- iOS 改动先在同一提交里固定跨语言接口（Kotlin delegate、Swift adapter、ComposeView 调用点与 Swift import）：先让 Host target 编译通过，再接 Broadcast Upload target、Embed App Extensions 与 scheme；不要把 PBX、ReplayKit、协议与桥接改动累积到一次 CI 构建。推送前按 `03-iOS构建.md` 的 PBX 接线清单检查；CI 失败先读 `Show first Xcode errors` 与 `ios-xcodebuild-log-*` artifact，先区分源码/PBX/签名/Runner 错误，同一失败最多重跑一次，没有新日志不连续重跑。
+- 每批改动由主代理复读受影响代码与契约，运行相关契约测试和静态检查，并在 CI 前审阅差异、文档索引、目录/注释同步和未验证项；静态通过不等于真机、真实账号或实车验收。
 
 ## 版本与发布
 

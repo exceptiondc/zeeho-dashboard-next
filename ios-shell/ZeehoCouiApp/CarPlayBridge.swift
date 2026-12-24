@@ -12,6 +12,7 @@ final class NativeCarPlayDelegate: NSObject, IosCarPlayDelegate {
     var previewView: UIView { controller.previewView }
     var onState: ((String, String) -> Void)?
     var onLog: ((String) -> Void)?
+    var onPreviewState: ((String) -> Void)?
 
     private override init() {
         super.init()
@@ -20,6 +21,9 @@ final class NativeCarPlayDelegate: NSObject, IosCarPlayDelegate {
         }
         controller.onLog = { [weak self] message in
             self?.onLog?(message)
+        }
+        controller.onPreviewState = { [weak self] ready in
+            self?.onPreviewState?(ready ? "true" : "false")
         }
     }
 
@@ -36,5 +40,20 @@ final class NativeCarPlayDelegate: NSObject, IosCarPlayDelegate {
     @discardableResult
     func action(action: String) -> Bool {
         controller.action(action)
+    }
+
+    func wifiPassword(ssid: String) -> String {
+        guard let password = try? WiFiCredentials.password(for: ssid) else { return "" }
+        return password ?? ""
+    }
+
+    @discardableResult
+    func saveWifiPassword(ssid: String, password: String) -> Bool {
+        do {
+            try WiFiCredentials.save(password, for: ssid)
+            return true
+        } catch {
+            return false
+        }
     }
 }

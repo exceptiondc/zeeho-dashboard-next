@@ -37,6 +37,9 @@ private fun map() {
     check(mapBasemapAvailability(4, 0, 4, true, false) == Available)
     check(CouiMapProvider.normalize("tianditu") == CouiMapProvider.AMAP)
     check(CouiMapProvider.normalize(CouiMapProvider.AMAP2) == CouiMapProvider.AMAP2)
+    check(CouiMapProvider.normalize(CouiMapProvider.AMAP3) == CouiMapProvider.AMAP3)
+    check(CouiMapProvider.usesStaticMap(CouiMapProvider.AMAP3))
+    check(!CouiMapProvider.usesStaticMap(CouiMapProvider.AMAP))
     check(CouiMapProvider.normalize(null) == CouiMapProvider.AMAP)
     println("PASS basemap state: pending, full outage, retry, fallback, legacy provider")
 }

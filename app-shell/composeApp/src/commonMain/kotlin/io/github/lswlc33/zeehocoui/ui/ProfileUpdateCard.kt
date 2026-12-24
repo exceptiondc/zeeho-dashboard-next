@@ -3,10 +3,13 @@ package io.github.lswlc33.zeehocoui.profile
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.ui.CouiOverlayDialog
-import io.github.lswlc33.zeehocoui.ui.LocalCouiAppFeedback
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
@@ -40,7 +43,6 @@ internal fun ProfileUpdateCard(
     cardSurface: @Composable (Modifier, @Composable () -> Unit) -> Unit,
 ) {
     val downloading = model.phase == ProfileUpdatePhase.DOWNLOADING
-    val inlineFallback = LocalCouiAppFeedback.current == null
     val available = model.phase == ProfileUpdatePhase.AVAILABLE && !readOnly && actions.download != null
     fun invoke(action: (() -> Unit)?) { if (action != null) action() else overlays.unavailable = true }
     Column {
@@ -62,27 +64,32 @@ internal fun ProfileUpdateCard(
                 item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // 可用版本是后续动作的依据；纯检查反馈只在缺少根宿主时保留。
                         val status = when {
                             model.phase == ProfileUpdatePhase.AVAILABLE -> stringResource(Res.string.profile_update_cuu_available, model.availableVersion)
-                            inlineFallback && model.phase == ProfileUpdatePhase.LATEST -> stringResource(Res.string.profile_update_cuu_latest)
-                            inlineFallback && model.phase == ProfileUpdatePhase.FAILED -> stringResource(Res.string.profile_update_cuu_failed)
+                            model.phase == ProfileUpdatePhase.LATEST -> stringResource(Res.string.profile_update_cuu_latest)
+                            model.phase == ProfileUpdatePhase.FAILED -> stringResource(Res.string.profile_update_cuu_failed)
                             else -> null
                         }
                         if (status != null) Text(status, style = COUITheme.textStyles.bodyS,
                             color = COUITheme.colorScheme.labelSecondary)
-                        // AVAILABLE 的附注包含测试包只读更新说明，属于持续提示。
-                        if (model.error.isNotBlank() && (model.phase == ProfileUpdatePhase.AVAILABLE ||
-                                inlineFallback && model.phase != ProfileUpdatePhase.FAILED)) {
+                        if (model.error.isNotBlank() && model.phase != ProfileUpdatePhase.FAILED) {
                             Text(model.error, style = COUITheme.textStyles.bodyS,
                                 color = COUITheme.colorScheme.error)
                         }
                         if (downloading) {
                             val progress = model.progressFraction
-                            CircularProgressIndicator(size = 24.dp)
-                            if (progress != null) Text(stringResource(Res.string.profile_update_cuu_download_percent,
-                                (progress * 100).toInt()), style = COUITheme.textStyles.bodyS,
-                                color = COUITheme.colorScheme.labelSecondary)
+                            val label = progress?.let {
+                                stringResource(Res.string.profile_update_cuu_download_percent, (it * 100).toInt())
+                            } ?: stringResource(Res.string.profile_update_cuu_downloading)
+                            InstallLoadProgress(
+                                text = label, onClick = {}, state = InstallLoadState.Loading, progress = progress ?: 0f,
+                                style = InstallLoadStyle.Large,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clearAndSetSemantics {
+                                    contentDescription = label
+                                    progressBarRangeInfo = progress?.let { ProgressBarRangeInfo(it, 0f..1f) }
+                                        ?: ProgressBarRangeInfo.Indeterminate
+                                },
+                            )
                             Button(onClick = { invoke(actions.cancel) }, modifier = Modifier.fillMaxWidth(),
                                 enabled = !readOnly, colors = ButtonDefaults.buttonColorsPrimary()) {
                                 Text(stringResource(Res.string.profile_update_cuu_cancel_download))

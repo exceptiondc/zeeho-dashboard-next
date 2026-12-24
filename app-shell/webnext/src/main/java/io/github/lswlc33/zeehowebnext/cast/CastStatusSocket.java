@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.net.NoRouteToHostException;
 import java.util.LinkedHashSet;
-import java.util.Iterator;
+import java.util.ArrayDeque;
 
 public final class CastStatusSocket {
     private CastStatusSocket() { }
@@ -31,8 +33,10 @@ public final class CastStatusSocket {
         if (zeeho && isAnnouncementPort(advertisedPort)) ports.add(advertisedPort);
         // EasyConn firmware tries ten consecutive ports if the default bind fails.
         for (int port = first; port <= (zeeho ? first + 9 : first); port++) ports.add(port);
-        for (Iterator<Integer> remaining = ports.iterator(); remaining.hasNext();) {
-            int port = remaining.next();
+        ArrayDeque<Integer> remaining = new ArrayDeque<>(ports);
+        boolean retried = false;
+        while (!remaining.isEmpty()) {
+            int port = remaining.removeFirst();
             long start = System.nanoTime();
             Socket socket = null;
             Exception failure = null;
@@ -45,7 +49,12 @@ public final class CastStatusSocket {
                 if (socket != null) {
                     try { socket.close(); } catch (IOException closeError) { error.addSuppressed(closeError); }
                 }
-                if (socket == null || !(error instanceof ConnectException) || !remaining.hasNext()) throw error;
+                if (socket == null) throw error;
+                // The first P2P route can become usable just after group formation.
+                if (zeeho && !retried && (error instanceof SocketTimeoutException || error instanceof NoRouteToHostException)) {
+                    retried = true;
+                    remaining.addFirst(port);
+                } else if (!(error instanceof ConnectException) || remaining.isEmpty()) throw error;
             } finally {
                 attempt.finished(port, socket, failure, (System.nanoTime() - start) / 1_000_000L);
             }

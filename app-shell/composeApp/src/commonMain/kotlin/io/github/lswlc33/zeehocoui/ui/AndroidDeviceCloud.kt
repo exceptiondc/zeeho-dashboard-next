@@ -43,7 +43,7 @@ private class RepositoryDeviceFeatureClient(
     }
 }
 
-internal class AndroidDeviceCloudHandle(repository: AppRepository, identity: AppFeatureIdentity) {
+internal class AndroidDeviceCloudHandle(repository: AppRepository, val identity: AppFeatureIdentity) {
     private val client = RepositoryDeviceFeatureClient(repository, identity)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val shares = AndroidDeviceShareAccess(client)

@@ -11,6 +11,9 @@
             <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
                 <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="D20000000000000000000002" BuildableName="ZeehoSystemShared.framework" BlueprintName="ZeehoSystemShared" ReferencedContainer="container:ZeehoCouiApp.xcodeproj"/>
             </BuildActionEntry>
+            <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+                <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="D30000000000000000000004" BuildableName="BroadcastUpload.appex" BlueprintName="BroadcastUpload" ReferencedContainer="container:ZeehoCouiApp.xcodeproj"/>
+            </BuildActionEntry>
         </BuildActionEntries>
     </BuildAction>
     <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"><Testables/></TestAction>

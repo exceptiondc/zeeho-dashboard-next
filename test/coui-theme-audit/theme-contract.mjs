@@ -1,46 +1,49 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 
-// Run from repository root. --home-root optionally checks the independently owned Home integration.
-const source = 'app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext';
+// Run from repository root; the Compose commonMain sources are the current shared UI.
 const root = resolve(process.cwd());
-const files = (await readdir(join(root, source))).filter(name => name.endsWith('.kt'));
-const rows = await Promise.all(files.map(async name => ({ name, text: await readFile(join(root, source, name), 'utf8') })));
+const uiRoot = 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui';
+const themeRoot = 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/theme';
+const read = (base, name) => readFile(join(root, base, name), 'utf8');
+const [dashboard, topbar, device, connections, system, tasks, widgets, preview, theme, preferences, app] = await Promise.all([
+  read(uiRoot, 'DashboardPages.kt'), read(uiRoot, 'SharedCommonTopBar.kt'), read(uiRoot, 'AndroidDeviceGaugePages.kt'),
+  read(uiRoot, 'AndroidDeviceConnectionPages.kt'), read(uiRoot, 'AndroidSystemPage.kt'),
+  read(uiRoot, 'AndroidSystemTaskCapturePages.kt'), read(uiRoot, 'AndroidSystemWidgetPage.kt'),
+  read(uiRoot, 'HomePreview.kt'), read(themeRoot, 'CouiTheme.kt'), read(themeRoot, 'CouiThemePreferences.kt'),
+  read(uiRoot, 'ZeehoCouiApp.kt'),
+]);
+const ordinaryUi = [dashboard, topbar, connections, system, tasks, widgets, preview];
 const literal = /Color\s*\(\s*0x|Color\.(?:Red|Green|Blue|Yellow|Cyan|Magenta|White|Black)\b/;
-for (const name of ['CouiSocialSignin.kt', 'CouiSocialSheet.kt', 'CouiBatteryPage.kt', 'CouiChargeCards.kt', 'CouiSystemPage.kt', 'CouiDashboard.kt', 'CouiTasksPage.kt', 'CouiCapturePage.kt']) {
-  const text = rows.find(row => row.name === name).text;
-  assert.equal(literal.test(text), false, `${name}: ordinary surfaces must use official semantic colors`);
+for (const [name, text] of [['DashboardPages.kt', dashboard], ['SharedCommonTopBar.kt', topbar],
+  ['AndroidDeviceConnectionPages.kt', connections], ['AndroidSystemPage.kt', system],
+  ['AndroidSystemTaskCapturePages.kt', tasks], ['AndroidSystemWidgetPage.kt', widgets], ['HomePreview.kt', preview]]) {
+  assert.equal(literal.test(text), false, name + ': ordinary surfaces must use COUI semantic colors');
 }
-const signin = rows.find(row => row.name === 'CouiSocialSignin.kt').text;
-assert.equal(/colorScheme\.onPrimary/.test(signin), false, 'calendar text must remain readable on light tonal containers, including unknown numeric states');
-const theme = rows.find(row => row.name === 'CouiTheme.kt').text;
-const accentOnly = theme.split('if (!monetEnabled) {')[1]?.split('} else if (system != null) {')[0];
-assert(accentOnly, 'Monet must be independent from the saved accent key');
+assert.match(device, /GAUGE_LAMP_(?:GREEN|BLUE|RED)_(?:LIGHT|DARK)/, 'instrument telltales retain status colors');
+assert.match(app, /val themeStore = rememberCouiThemePreferenceStore\(\)/);
+assert.match(app, /val preferences by themeStore\.preferences\.collectAsState\(\)/);
+assert.match(app, /rememberSharedCouiThemeController\(preferences\)/);
+assert.match(app, /COUITheme\(controller = theme\)/);
+assert.match(theme, /remember\(preferences, system\) \{ createCouiThemeController\(preferences, system\) \}/);
+assert.match(theme, /preferences\.accent == CouiAccent\.Monet/);
+assert.match(theme, /CouiThemeMode\.Light -> ColorSchemeMode\.MonetLight/);
+assert.match(theme, /CouiThemeMode\.Dark -> ColorSchemeMode\.MonetDark/);
+assert.match(theme, /CouiThemeMode\.System -> ColorSchemeMode\.MonetSystem/);
+assert.match(theme, /keyColor = couiAccentColor\(preferences\.accent\.key\)/);
+assert.match(theme, /themeColor = COUIThemeColor\.fromColor\(lightAccent, darkAccent\)/);
+const accentOnly = theme.slice(theme.indexOf('if (!preferences.monetEnabled) {'), theme.indexOf('} else if (system != null) {'));
 assert.match(accentOnly, /lightColors = accentBaseColors\(lightColorScheme\(\), lightAccent\)/);
 assert.match(accentOnly, /darkColors = accentBaseColors\(darkColorScheme\(\), darkAccent\)/);
-assert.match(accentOnly, /themeColor = COUIThemeColor\.fromColor\(lightAccent, darkAccent\)/);
-assert.match(accentOnly, /system\?\.light\?\.primary/);
-assert.match(accentOnly, /system\?\.dark\?\.primary/);
 assert.doesNotMatch(accentOnly, /Colors = system\.|MonetLight|MonetDark|MonetSystem/);
-const foregroundCopy = theme.split('return base.copy(')[1]?.split(')\n}')[0]?.split(')\r\n}')[0] ?? '';
-const copiedRoles = [...foregroundCopy.matchAll(/^\s*(\w+) =/gm)].map(([, role]) => role);
-assert.deepEqual(copiedRoles, ['onPrimary', 'labelOnColor', 'disabledOnPrimaryButton'], 'accent-only mode must preserve stock surfaces, neutrals, and semantic colors');
-assert.match(theme, /accent\.luminance\(\)/);
-assert.match(theme, /onAccent\.copy\(alpha = base\.disabledOnPrimaryButton\.alpha\)/);
-assert.match(theme, /remember\(themeMode, accentKey, monetEnabled, system\)/);
-assert.match(theme, /keyColor\s*=\s*accentColor/);
-const palette = rows.find(row => row.name === 'CouiSystemPalette.kt').text;
-assert(palette.indexOf('cached(revision)?.let { return it }') < palette.indexOf('light = platformDynamicColors'), 'system palette cache must short circuit platform reads');
-const homeFlag = process.argv.indexOf('--home-root');
-if (homeFlag >= 0) {
-  assert(process.argv[homeFlag + 1], '--home-root requires a repository path');
-  const home = await readFile(join(resolve(process.argv[homeFlag + 1]), source, 'CouiHomePage.kt'), 'utf8');
-  assert.equal(/colors\.(greenVariant|azureVariant)/.test(home), false, 'ordinary home battery/status colors must follow theme');
-  assert.equal(/Color\(0xFFE5484D\)/.test(home), false, 'unread badge must not hardcode red');
-  assert.match(home, /containerThemeHalftone/);
-  assert.match(home, /colors\.error/);
-}
-const compose = rows.filter(row => row.text.includes('@Composable'));
-const hits = rows.flatMap(row => row.text.split(/\r?\n/).flatMap((line, i) => literal.test(line) ? [{ file: row.name, line: i + 1, text: line.trim() }] : []));
-console.log(JSON.stringify({ result: 'PASS', kotlinFiles: rows.length, composableFiles: compose.length, literalFindingsOutsideScopedPages: hits }, null, 2));
+const foregroundCopy = theme.split('return base.copy(')[1]?.split(')\n}')[0] ?? '';
+assert.deepEqual([...foregroundCopy.matchAll(/^\s*(\w+) =/gm)].map(([, role]) => role),
+  ['onPrimary', 'labelOnColor', 'disabledOnPrimaryButton'], 'accent-only mode preserves stock surfaces and semantic colors');
+assert(theme.indexOf('SharedSystemPaletteCache.palette?.let { return it }') < theme.indexOf('light = platformDynamicColors'),
+  'cached system palette must short circuit platform color reads');
+assert.match(preferences, /public const val DEFAULT_COUI_ACCENT: String = "cyan"/);
+assert.match(preferences, /accent = CouiAccent\.fromKey\(accentKey\)/);
+assert.match(preferences, /monetEnabled = monetEnabled/);
+assert.match(topbar, /onOpen\(\"app_settings\"\)/);
+console.log(JSON.stringify({ result: 'PASS', auditedComposeFiles: ordinaryUi.length, scope: 'commonMain host and semantic surfaces', exceptions: ['instrument telltales', 'media artwork overlays'] }, null, 2));

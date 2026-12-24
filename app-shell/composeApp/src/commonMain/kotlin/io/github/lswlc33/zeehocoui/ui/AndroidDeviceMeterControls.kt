@@ -52,10 +52,14 @@ internal fun AndroidDeviceMeterReviewDialog(review: AndroidDeviceMeterReview?, f
     val host = deviceHostSnapshot()
     val valid = review != null && host.foreground && host.meter["busy"] != JsonPrimitive(true) &&
         review.command.params["revision"] == host.meter.text("revision")
+    val confirm = when (review?.command?.action) {
+        DeviceHostAction.MeterFlash, DeviceHostAction.MeterPhoneOta -> Res.string.ota_flash_start
+        else -> Res.string.device_parity_cap_confirm
+    }
     CouiOverlayDialog(show = review != null, title = review?.let { stringResource(it.title) }.orEmpty(),
         summary = review?.let { stringResource(it.summary) }, onDismissRequest = dismiss) {
         DialogButtonBar(negative = DialogButtonBarAction(stringResource(Res.string.device_parity_cap_cancel)) { dismiss() },
-            positive = DialogButtonBarAction(stringResource(Res.string.device_parity_cap_confirm), enabled = valid, recommended = true) {
+            positive = DialogButtonBarAction(stringResource(confirm), enabled = valid, recommended = true) {
                 val request = review; dismiss()
                 if (request != null) feedback.host(request.command.action, request.command.params)
             })

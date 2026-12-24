@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.lswlc33.zeehocoui.data.AppRepository
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import platform.Foundation.NSBundle
 import platform.Foundation.NSUserDefaults
 
 /**
@@ -13,7 +16,37 @@ import platform.Foundation.NSUserDefaults
  * Provides account-scoped message inbox access, persistent local read state,
  * and persistent multi-account vehicle aggregation toggle.
  */
-public class IosSystemHostPort(repository: AppRepository) : RepositorySystemHostPort(repository) {
+public class IosSystemHostPort(
+    repository: AppRepository,
+    private val files: IosPlatformFileExchange,
+    appGroupIdentifier: String?,
+) : RepositorySystemHostPort(repository) {
+    private val group = appGroupIdentifier?.takeIf { it.startsWith("group.") }?.let { NSUserDefaults(suiteName = it) }
+    override val capabilities = super.capabilities + "logs"
+
+    override suspend fun read(section: String, identity: SystemHostIdentity, args: JsonObject): JsonObject {
+        if (section != "logs") return super.read(section, identity, args)
+        check(repository?.state?.value?.let(identity::matches) == true)
+        return IosAppLog.page(group, (args["search"] as? JsonPrimitive)?.content.orEmpty())
+    }
+
+    override suspend fun perform(action: String, identity: SystemHostIdentity, args: JsonObject): JsonObject {
+        check(repository?.state?.value?.let(identity::matches) == true)
+        when (action) {
+            "logs.clear" -> IosAppLog.clear()
+            "logs.export" -> {
+                val bundle = NSBundle.mainBundle
+                val version = (bundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String)
+                    ?.takeIf { it.matches(Regex("[0-9.]{1,32}")) } ?: "unknown"
+                val build = bundle.objectForInfoDictionaryKey("CFBundleVersion") as? String ?: ""
+                files.exportLog(version, IosAppPlatform().nowMillis(),
+                    "App v$version ($build)\n" + IosAppLog.export(group))
+            }
+            else -> return super.perform(action, identity, args)
+        }
+        return JsonObject(emptyMap())
+    }
+
     private val defaults = NSUserDefaults.standardUserDefaults
     private var persistedAggregate by mutableStateOf(defaults.boolForKey(KEY_AGGREGATE_VEHICLES))
     private val persistedReads = mutableStateMapOf<String, Set<String>>()

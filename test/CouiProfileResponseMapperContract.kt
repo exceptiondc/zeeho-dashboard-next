@@ -22,6 +22,10 @@ fun main() {
     expect(missing.ride == ProfileRideModel(), "Missing ride response has no month, zero or duration")
     expect(missing.knownUser().serviceDaysLeft == null && missing.knownUser().serviceEndDate == "", "Missing service is unknown")
     expect(missing.knownUser().signDays == "—" && missing.knownUser().points == "—" && missing.knownUser().green == "—", "Missing statistics stay unknown")
+    expect(map("signin_count" to reply("""{"data":{"signCount":"13"}}""")).knownUser().signDays == "13", "Wrapped sign count")
+    expect(map("signin_info" to reply("""{"signCount":11}""")).knownUser().signDays == "11", "Calendar sign count")
+    expect(map("signin_count" to reply("""{"count":0}"""), "signin_info" to reply("""{"signCount":11}""")).knownUser().signDays == "0", "Zero is authoritative")
+    expect(map("signin_info" to reply("""{"uid":"other","signCount":11}""")).knownUser().signDays == "—", "Other user ignored")
     val full = map(
         "user_info" to reply("""{"uid":"fixture-user","nickName":"Remote name","avatar":"fixture-avatar","signature":"signature","score":12,"postsNum":3,"followCount":4,"fansCount":5}"""),
         "integral_total" to reply("""{"integralTotal":99}"""),

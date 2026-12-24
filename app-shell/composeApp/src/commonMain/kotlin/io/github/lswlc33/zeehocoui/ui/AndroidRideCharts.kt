@@ -93,7 +93,9 @@ internal fun AndroidRideDualChart(title: String, first: List<AndroidRidePoint>, 
             return "$value $unit"
         }
         val values = rows.mapNotNull { it.value?.takeIf { value -> value.isFinite() } }
-        return if (values.isEmpty()) "—" else androidRideNumber(values.min()) + "–" + androidRideNumber(values.max()) + " " + unit
+        return if (values.isEmpty()) "—"
+            else if (unit == "%") androidRideNumber(values.max()) + "–" + androidRideNumber(values.min()) + " " + unit
+            else androidRideNumber(values.min()) + "–" + androidRideNumber(values.max()) + " " + unit
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = COUITheme.textStyles.headlineXS)

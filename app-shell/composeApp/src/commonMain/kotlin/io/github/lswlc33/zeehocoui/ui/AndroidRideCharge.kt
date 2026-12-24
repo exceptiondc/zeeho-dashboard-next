@@ -114,7 +114,7 @@ private fun BatteryChargeBackToRecords(onBack: () -> Unit) {
 @Composable
 private fun BatteryChargeRecords(sessions: List<JsonObject>?, loading: Boolean, error: Boolean, onOpen: (JsonObject) -> Unit) {
     val visible = batteryChargeVisibleSessions(sessions)
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) { CardListGroup {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) { CardListGroup {
         if (visible.isEmpty()) item { BasicComponent(summary = stringResource(when {
             loading -> Res.string.bsh_loading
             error -> Res.string.bsh_read_error
@@ -171,7 +171,7 @@ private fun BatteryChargeCurrent(current: JsonObject?, live: JsonObject?, onOpen
     if (metrics.isNotEmpty()) AndroidRideMetrics(metrics)
     if (current != null) {
         BatteryChargeCurve(current)
-        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) { BasicComponent(
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) { BasicComponent(
             title = stringResource(Res.string.battery_charge_samples), summary = stringResource(Res.string.battery_charge_samples_value,
                 samples, batteryChargeDurationShort(androidRideSessionMinutes(current)))) }
     }

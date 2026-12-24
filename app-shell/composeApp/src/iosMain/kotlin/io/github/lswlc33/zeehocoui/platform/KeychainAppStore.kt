@@ -43,29 +43,50 @@ class KeychainAppStore : SecureAppStore {
         try { currentCoroutineContext().ensureActive(); writeLocked(value) } finally { snapshotLock.unlock() }
     }
 
-    private fun directory(): NSURL {
-        val parent = NSFileManager.defaultManager.URLsForDirectory(NSApplicationSupportDirectory,
+    private fun parentDirectory(): NSURL =
+        NSFileManager.defaultManager.URLsForDirectory(NSApplicationSupportDirectory,
             inDomains = NSUserDomainMask).firstOrNull() as? NSURL ?: throw AppFailure("SECURE_STORE_DIRECTORY")
-        return iosProtectedDirectory(parent, "coui-secure-snapshots-v1")
-    }
+
+    private fun directory(): NSURL = iosProtectedDirectory(parentDirectory(), "coui-secure-snapshots-v1")
+
+    private fun existingDirectoryForRead(): NSURL? = iosExistingProtectedDirectoryOrNull(parentDirectory(), "coui-secure-snapshots-v1")
 
     private fun readLocked(): String? {
-        val dir = directory()
+        val dir = existingDirectoryForRead()
         val manifest = readManifestOrMigrate()
         if (manifest == null) {
-            // A surviving encrypted file with a lost Keychain item is not an empty first launch.
-            if (files(dir).isNotEmpty()) throw AppFailure("SECURE_STORE_MANIFEST_MISSING")
+            if (dir == null) return null
+            val entries = snapshotFiles(dir)
+            if (entries.isEmpty()) return null
+            // Keychain returned errSecItemNotFound across active and all legacy groups, so
+            // surviving ciphertext blobs in Application Support are cryptographically
+            // unrecoverable (e.g. after re-signing, certificate renewal or device restore).
+            // Quarantine the orphaned blobs out of the active directory so the app can recover.
+            quarantineOrphanedBlobs(dir, entries)
             return null
         }
         try {
-            val blobUrl = blobUrl(dir, manifest.generation)
+            val activeDir = dir ?: run {
+                if (iosCanRecoverOrphanedManifest(blobExists = false, directoryEntries = 0)) {
+                    deleteManifest(keychainQuery())
+                    return null
+                }
+                throw AppFailure("SECURE_STORE_DIRECTORY")
+            }
+            val blobUrl = blobUrl(activeDir, manifest.generation)
             val blobPath = blobUrl.path ?: throw AppFailure("SECURE_STORE_PATH")
-            if (!NSFileManager.defaultManager.fileExistsAtPath(blobPath) &&
-                iosCanRecoverOrphanedManifest(blobExists = false, directoryEntries = files(dir).size)
-            ) {
-                // Re-signing or uninstalling can delete Application Support while Keychain survives.
-                // Clear only the active manifest after proving that no snapshot file remains; a
-                // present sibling file or an unreadable expected file remains fail-closed.
+            val blobExists = NSFileManager.defaultManager.fileExistsAtPath(blobPath)
+            if (!blobExists) {
+                val entries = snapshotFiles(activeDir)
+                if (iosCanRecoverOrphanedManifest(blobExists = false, directoryEntries = entries.size)) {
+                    // Re-signing or uninstalling can delete Application Support while Keychain survives.
+                    // Clear only the active manifest after proving that no snapshot file remains.
+                    deleteManifest(keychainQuery())
+                    return null
+                }
+                // Active generation blob is gone while stale sibling blobs remain; none can be
+                // decrypted with this manifest key. Quarantine them and clear the active manifest.
+                quarantineOrphanedBlobs(activeDir, entries)
                 deleteManifest(keychainQuery())
                 return null
             }
@@ -93,7 +114,10 @@ class KeychainAppStore : SecureAppStore {
         try {
             val dir = directory()
             old = readManifestOrMigrate()
-            if (old == null && files(dir).isNotEmpty()) throw AppFailure("SECURE_STORE_MANIFEST_MISSING")
+            if (old == null) {
+                val orphaned = snapshotFiles(dir)
+                if (orphaned.isNotEmpty()) quarantineOrphanedBlobs(dir, orphaned)
+            }
             // A missing/corrupt active generation must not be silently overwritten either.
             if (old != null) {
                 val active = iosReadBounded(blobUrl(dir, old.generation), MAX_ENCRYPTED_BYTES)
@@ -114,7 +138,7 @@ class KeychainAppStore : SecureAppStore {
             try { commitManifest(manifestBytes, replacing = old != null) } finally { manifestBytes.fill(0) }
             committed = true // sole transaction commit point: SecItemUpdate / first SecItemAdd succeeded
             // Nothing below this point is allowed to turn success into an apparent rollback.
-            try { files(dir).filter { it.lastPathComponent != newUrl.lastPathComponent }.forEach(::iosRemoveBestEffort) }
+            try { snapshotFiles(dir).filter { it.lastPathComponent != newUrl.lastPathComponent }.forEach(::iosRemoveBestEffort) }
             catch (_: Exception) { }
         } finally {
             if (!committed) newUrl?.let(::iosRemoveBestEffort)
@@ -124,9 +148,28 @@ class KeychainAppStore : SecureAppStore {
         }
     }
 
+    /** Only .bin generation blobs participate in snapshot accounting; ignore OS hidden files such as .DS_Store. */
+    private fun snapshotFiles(dir: NSURL): List<NSURL> =
+        files(dir).filter { it.lastPathComponent?.endsWith(".bin") == true }
+
+    private fun quarantineOrphanedBlobs(dir: NSURL, entries: List<NSURL>) {
+        val manager = NSFileManager.defaultManager
+        val archive = try { iosProtectedDirectory(parentDirectory(), "coui-secure-snapshots-quarantine-v1") } catch (_: Exception) { null }
+        for (entry in entries) {
+            val name = entry.lastPathComponent ?: continue
+            val destination = archive?.URLByAppendingPathComponent(name, isDirectory = false)
+            val moved = destination != null && runCatching {
+                iosRemoveBestEffort(destination)
+                manager.moveItemAtURL(entry, toURL = destination, error = null)
+            }.getOrDefault(false)
+            if (!moved) iosRemoveBestEffort(entry)
+        }
+        try { iosSync(dir) } catch (_: Exception) { }
+    }
+
     private fun files(dir: NSURL): List<NSURL> =
         NSFileManager.defaultManager.contentsOfDirectoryAtURL(dir, includingPropertiesForKeys = null,
-            options = 0u, error = null)?.map { it as? NSURL ?: throw AppFailure("SECURE_STORE_DIRECTORY") }
+            options = NSDirectoryEnumerationSkipsHiddenFiles, error = null)?.map { it as? NSURL ?: throw AppFailure("SECURE_STORE_DIRECTORY") }
             ?: throw AppFailure("SECURE_STORE_DIRECTORY")
 
     private fun blobUrl(dir: NSURL, generation: ByteArray): NSURL =
@@ -168,7 +211,7 @@ class KeychainAppStore : SecureAppStore {
     private fun readManifestOrMigrate(): Manifest? {
         readManifest()?.let { return it }
         migrateLegacyManifest(legacyPrivateKeychainQueryOrNull())?.let { return it }
-        return migrateLegacyManifest(legacyWidgetKeychainQuery())
+        return migrateLegacyManifest(legacyWidgetKeychainQueryOrNull())
     }
 
     private fun migrateLegacyManifest(query: Map<String, Any>?): Manifest? {
@@ -193,7 +236,8 @@ class KeychainAppStore : SecureAppStore {
                 throw AppFailure("SECURE_STORE_MIGRATION_VERIFY")
             }
             verified = true
-            deleteManifest(query)
+            // Active default-group manifest is already committed and verified; legacy cleanup failure must not fail the read.
+            deleteManifestBestEffort(query)
             return migrated
         } finally {
             // Only remove an item this migration successfully added. A duplicate/add
@@ -251,6 +295,10 @@ class KeychainAppStore : SecureAppStore {
 
     private fun legacyWidgetKeychainQuery(): Map<String, Any> = legacyKeychainQuery(infoKeychainAccessGroup(
         "ZeehoWidgetKeychainAccessGroup", "io.github.lswlc33.zeehocoui.widgets", "SECURE_STORE_LEGACY_GROUP"))
+
+    private fun legacyWidgetKeychainQueryOrNull(): Map<String, Any>? =
+        infoKeychainAccessGroupOrNull("ZeehoWidgetKeychainAccessGroup", "io.github.lswlc33.zeehocoui.widgets")
+            ?.let(::legacyKeychainQuery)
 
     /** Build a query for a legacy explicit access group only. Never use this for active data. */
     private fun legacyKeychainQuery(accessGroup: String): Map<String, Any> = mapOf(

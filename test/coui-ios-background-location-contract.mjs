@@ -61,11 +61,12 @@ assert.match(controller, /keepAliveStatus/);
 assert.match(controller, /keepAliveActive=keepAliveActive/);
 
 // Remove old EasyConn/CarPlay-specific local-network and capture/voice usage strings.
-for (const key of ['NSBonjourServices', 'NSLocalNetworkUsageDescription', 'NSCameraUsageDescription', 'NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription']) {
+for (const key of ['NSBonjourServices', 'NSCameraUsageDescription', 'NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription']) {
   assert.doesNotMatch(plist, new RegExp('<key>' + key + '</key>'), 'obsolete CarPlay-only Info.plist key removed: ' + key);
 }
 assert.match(plist, /<key>UIBackgroundModes<\/key>[\s\S]*?<string>bluetooth-central<\/string>[\s\S]*?<string>audio<\/string>[\s\S]*?<string>location<\/string>/, 'shared Bluetooth/audio and location background modes remain');
 assert.match(plist, /<key>NSBluetoothAlwaysUsageDescription<\/key>/, 'shared paired Bluetooth permission remains');
+assert.match(plist, /<key>NSLocalNetworkUsageDescription<\/key>/, 'ReplayKit sender local-network purpose remains declared');
 assert.match(plist, /<key>NSLocationWhenInUseUsageDescription<\/key>/, 'foreground map/location usage remains declared');
 assert.match(plist, /<key>NSLocationAlwaysAndWhenInUseUsageDescription<\/key>/, 'opt-in background location purpose remains declared');
 

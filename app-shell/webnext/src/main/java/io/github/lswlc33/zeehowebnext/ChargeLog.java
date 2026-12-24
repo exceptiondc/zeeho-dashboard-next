@@ -109,12 +109,14 @@ final class ChargeLog {
         final Context context;
         final MonitorIdentity.VehicleTicket ticket;
         final HistoryClear.Mark clear;
-        final long requestAt;
+        final long requestAt, chargedAt;
+        final int chargedMin;
         PendingHistory(int state, long stateAt, AppLog.Scope scope, NativeStore.Session session, Context context,
-                       MonitorIdentity.VehicleTicket ticket, HistoryClear.Mark clear, long requestAt) {
+                       MonitorIdentity.VehicleTicket ticket, HistoryClear.Mark clear, long requestAt,
+                       int chargedMin, long chargedAt) {
             this.state = state; this.stateAt = stateAt; this.scope = scope;
             this.session = session; this.context = context; this.ticket = ticket;
-            this.clear = clear; this.requestAt = requestAt;
+            this.clear = clear; this.requestAt = requestAt; this.chargedMin = chargedMin; this.chargedAt = chargedAt;
         }
     }
 
@@ -298,20 +300,23 @@ final class ChargeLog {
         synchronized (NativeStore.LOCK) {
             if (!selected(c, session)) return false;
             String scopeKey = CouiAccountRetention.vehicleKey(c, session.vin);
-            return scopeKey != null && enqueueHistory(c, session, null, scopeKey, state, stateAt, requestAt, scope);
+            long chargedAt = chargedMin >= 0 ? System.currentTimeMillis() : 0L;
+            return scopeKey != null && enqueueHistory(c, session, null, scopeKey, state, stateAt, requestAt, chargedMin, chargedAt, scope);
         }
     }
 
     static boolean recordHistory(Context c, MonitorIdentity.VehicleTicket ticket, JSONObject sample, int chargedMin,
                                  int state, long stateAt, long requestAt, AppLog.Scope scope) {
         final boolean[] accepted = {false};
+        long chargedAt = chargedMin >= 0 ? System.currentTimeMillis() : 0L;
         MonitorIdentity.commitIfAuthorized(c, ticket, () -> accepted[0] = enqueueHistory(c,
-            MonitorIdentity.session(ticket), ticket, ticket.vehicleKey, state, stateAt, requestAt, scope));
+            MonitorIdentity.session(ticket), ticket, ticket.vehicleKey, state, stateAt, requestAt, chargedMin, chargedAt, scope));
         return accepted[0];
     }
 
     private static boolean enqueueHistory(Context c, NativeStore.Session session, MonitorIdentity.VehicleTicket ticket,
-                                          String scopeKey, int state, long stateAt, long requestAt, AppLog.Scope scope) {
+                                          String scopeKey, int state, long stateAt, long requestAt, int chargedMin,
+                                          long chargedAt, AppLog.Scope scope) {
         if (stateAt <= 0 || stateAt > System.currentTimeMillis() || state < 0 || state > 2) return false;
         synchronized (ChargeLog.class) {
             HistoryClear.Mark clear = HistoryClear.captureCharge(c, scopeKey, requestAt, stateAt);
@@ -320,7 +325,7 @@ final class ChargeLog {
             int queued = pendingHistory.size() + (activeHistoryClear == null ? 0 : activeHistoryClear.items.size());
             if (queued >= MAX_PENDING_HISTORY && !pendingHistory.containsKey(key)) return false;
             pendingHistory.putIfAbsent(key, new PendingHistory(state, stateAt, scope, session,
-                c.getApplicationContext(), ticket, clear, requestAt));
+                c.getApplicationContext(), ticket, clear, requestAt, chargedMin, chargedAt));
             scheduleHistoryLocked(c.getApplicationContext());
             return true;
         }
@@ -388,6 +393,8 @@ final class ChargeLog {
         NativeStore.Session session = item.session;
         int state = item.state;
         long stateAt = item.stateAt;
+        int chargedMin = item.chargedMin;
+        long chargedAt = item.chargedAt;
         MonitorIdentity.VehicleTicket ticket = item.ticket;
         // 只能由受理 FIFO 的 worker 调用；凭据/frame 已在受理时强验。
         // 后续只保存冻结 owner 的本地历史，仍受同作用域墓碑与 HISTORY_IO 串行提交约束。
@@ -402,16 +409,24 @@ final class ChargeLog {
             if (stateAt <= clearAt || stateAt <= previousAt || (clearAt > 0 && item.requestAt <= clearAt)) return true;
             if (stateAt > System.currentTimeMillis() || state < 0 || state > 2) return false;
             int before = ledger.optInt("state", -1); boolean changed = false;
-            if (state == 1 && before != 1) {
-                ledger.put("current", new JSONObject().put("id", UUID.randomUUID().toString()).put("from", stateAt)); changed = true;
-            } else if (state != 1 && before == 1) { endCurrent(ledger, stateAt); changed = true; }
+            if (state == 1) {
+                JSONObject current = ledger.optJSONObject("current");
+                long from = chargedMin >= 0 ? chargedAt - chargedMin * 60_000L : stateAt;
+                if (before != 1) {
+                    ledger.put("current", new JSONObject().put("id", UUID.randomUUID().toString()).put("from", from));
+                    changed = true;
+                } else if (current != null && chargedMin >= 0 && current.optLong("from", 0) != from) {
+                    current.put("from", from);
+                    changed = true;
+                }
+            } else if (before == 1) { endCurrent(ledger, stateAt); changed = true; }
             ledger.put("at", stateAt).put("state", state).put("revision", nextRevision(ledger));
             File staged = new File(file.getPath() + ".monitor-stage");
             if (!writeLedger(staged, ledger)) return false;
             // HISTORY_IO is held through this check and rename, the same lock used by both clears.
             if (!HistoryClear.chargeCurrent(c, item.clear)) { staged.delete(); return true; }
             if (!MonitorFiles.publish(c, ticket, staged, file)) return ticket != null && !MonitorIdentity.historyAuthorized(c, ticket);
-            if (changed) NativeStore.journal(item.scope, "charge", state == 1 ? "充电记录开始" : "充电记录已结束",
+            if (changed && (state != 1 || before != 1)) NativeStore.journal(item.scope, "charge", state == 1 ? "充电记录开始" : "充电记录已结束",
                 state == 1 ? "history_started" : "history_ended", "ok", NativeStore.journalVehicle(session.vin)
                     + "；sampleAt=" + stateAt + "；revision=" + ledger.optLong("revision", 0));
             return true;

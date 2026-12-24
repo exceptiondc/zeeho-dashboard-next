@@ -3,6 +3,7 @@ package io.github.lswlc33.zeehocoui.profile
 import io.github.lswlc33.zeehocoui.data.AppReply
 import io.github.lswlc33.zeehocoui.data.AppState
 import io.github.lswlc33.zeehocoui.data.text
+import io.github.lswlc33.zeehocoui.data.profileSignDays
 import kotlinx.serialization.json.*
 import kotlin.math.round
 
@@ -62,8 +63,7 @@ public fun profileModelFromResponses(
             points = social.text("score").ifBlank {
                 integral.text("integralTotal", "availableIntegralTotal", fallback = "—")
             },
-            signDays = source("signin_count").profileNumber("signCount", "count")
-                ?.takeIf { it >= 0 && it % 1.0 == 0.0 && it <= Int.MAX_VALUE }?.toInt()?.toString() ?: "—",
+            signDays = state.profileSignDays(),
             green = home.text("greenContribution", "green", fallback = "—"),
             posts = socialValue("postsNum", "postCount"),
             // Vendor profile contract: followersNum is following; fansNum is fans.

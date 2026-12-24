@@ -40,5 +40,4 @@
     <methods>;
 }
 # 隔离验证包通过 Intent 显式拉起这两个探针并读它们的公开字段/方法。
--keep class io.github.lswlc33.zeehowebnext.CouiUiProbeActivity { *; }
 -keep class io.github.lswlc33.zeehowebnext.CouiMaterialProbeActivity { *; }

@@ -19,6 +19,8 @@
 
 - **获取安装包**：Android 可通过正式分发渠道或本仓库 GitHub Releases 获取；iOS 可从本仓库 GitHub Releases 下载 unsigned IPA 后自签安装。应用内「我的」页面支持检查更新：iOS 测试通道读本仓库 GitHub Releases，正式版读产物仓库 `app/version2.json`。
 - **首次使用**：安装后为空状态，按引导添加或导入账号即可。
+- **自定义爱车页**　选车后长按卡片或页面空白处，拖动手柄排序，点减号移除，也可添加车机互联与投屏卡片、电池、骑行和胎压快捷按钮。布局保存在本机，所有车辆共用。
+- **选择固件版本**　点爱车页左上角车名，按当前车辆选择官方（默认）或第三方 WS。Android 上的 WS 模式提供全屏投屏选项和把件按键设置入口。此选择不会安装固件。
 
 ## 投屏设置
 
@@ -26,7 +28,7 @@
 
 Android 普通投屏默认使用原版尺寸，可在设置中切换全屏。CarLife 默认优先全屏，仪表拒绝或握手失败时回退原版。AE5i 高清目标码率为 6.29 Mbps，实际输出受仪表协商与手机编码能力限制。全屏与新增返回键转发需配套仪表固件支持。
 
-iOS CarPlay 提供本机接收预览、帧率与画质设置，60 FPS 会话失败或启动超时后重试 30 FPS，仪表 TCP 输出与车把按键链路尚未接入。以上改动已进行离线回归，真机与实车效果待验证。
+iOS CarPlay 提供本机接收预览、帧率与画质设置，60 FPS 会话失败或启动超时后重试 30 FPS，仪表 TCP 输出与车把按键链路尚未接入。MFi 身份文件随宿主 target 直接打包进应用，启动时自动读取，用户无需导入，构建时也不下载。以上改动已进行离线回归，真机与实车效果待验证。
 
 ## 隐私与权限
 
@@ -72,7 +74,7 @@ bash tools/ci-build-ios.sh
 | [Android Gradle Plugin](https://developer.android.com/build) | Android 打包与资源处理 | 9.3.1 | 构建时 |
 | [Kotlin](https://github.com/JetBrains/kotlin) | 编译器与序列化插件 | 2.4.20 | 构建时 |
 | [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) | 跨平台 Compose UI 与资源 | 1.11.1 | 构建时 / 运行时 |
-| [COUI](https://github.com/suqi8/coui) | 原生界面控件、图标、模糊与导航 | 2.1.0 | 运行时 |
+| [COUI](https://github.com/suqi8/coui) | 原生界面控件、图标、模糊与导航 | 2.3.0 | 运行时 |
 | [AndroidX](https://github.com/androidx/androidx) | Activity Compose / Navigation 3 | 1.13.0 / 1.1.4 | 运行时 |
 | [Kotlinx Coroutines](https://github.com/Kotlin/kotlinx.coroutines) | 协程并发 | 1.11.0 | 运行时 / 测试时 |
 | [Kotlinx Serialization](https://github.com/Kotlin/kotlinx.serialization) | JSON 编解码 | 1.12.0 | 运行时 |

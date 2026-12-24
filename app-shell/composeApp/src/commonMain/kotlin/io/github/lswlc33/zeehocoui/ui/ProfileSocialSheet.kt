@@ -27,6 +27,7 @@ import io.github.lswlc33.zeehocoui.data.AppState
 import io.github.lswlc33.zeehocoui.data.PROFILE_SOCIAL_PAGE_SIZE
 import io.github.lswlc33.zeehocoui.data.profileSocialResponseKey
 import io.github.lswlc33.zeehocoui.data.text
+import io.github.lswlc33.zeehocoui.data.profileSignDays
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.platform.LocalProfileHostPort
 import io.github.lswlc33.zeehocoui.ui.CouiBottomSheet
@@ -96,12 +97,12 @@ internal fun profileSocialFromResponses(
     return when (kind) {
         "signin" -> {
             val signin = source("signin_info") as? JsonObject
-            val count = source("signin_count") as? JsonObject
+            val count = state.profileSignDays()
             ProfileSocialSnapshot(
                 hasAccount = true,
                 available = signin?.text("integral", fallback = "—") != "—" && signin != null &&
-                    profileSigninMonth(signin) != null && count?.text("signCount", "count", fallback = "—") != "—" && count != null,
-                signCount = count?.text("signCount", "count", fallback = "—") ?: "—",
+                    profileSigninMonth(signin) != null && count != "—",
+                signCount = count,
                 signScore = signin?.text("integral", fallback = "—") ?: "—",
                 month = profileSigninMonth(signin),
                 days = profileSigninDays(signin),
@@ -415,6 +416,10 @@ public fun SharedProfileSocialSheet(
                 ProfileSocialFeedState.Empty -> Res.string.profile_social_no_data
                 ProfileSocialFeedState.Content -> Res.string.profile_social_row_count
             }, snapshot.rows.size)
+            kind == "signin" && requestAuthRequired -> stringResource(Res.string.profile_social_auth_required)
+            kind == "signin" && loading && snapshot.month == null && snapshot.signScore == "—" ->
+                stringResource(Res.string.profile_social_loading)
+            kind == "signin" && requestFailed -> stringResource(Res.string.profile_social_error)
             !snapshot.available -> stringResource(Res.string.profile_social_missing)
             else -> stringResource(Res.string.profile_social_readonly)
         }
@@ -435,7 +440,9 @@ public fun SharedProfileSocialSheet(
             when {
                 !snapshot.hasAccount -> Text(stringResource(Res.string.profile_social_no_account),
                     Modifier.fillMaxWidth().padding(20.dp), style = COUITheme.textStyles.bodyM)
-                kind == "signin" -> ProfileSigninSection(snapshot)
+                kind == "signin" -> ProfileSigninSection(
+                    snapshot, loading, requestFailed, requestAuthRequired, onRetry,
+                )
                 kind == "green" -> ProfileGreenSection(snapshot)
                 else -> ProfileSocialFeed(state, kind, snapshot, loading, loadingPage, onRetry, onLoadMore, shown)
             }
@@ -444,9 +451,32 @@ public fun SharedProfileSocialSheet(
 }
 
 @Composable
-private fun ProfileSigninSection(snapshot: ProfileSocialSnapshot) {
+private fun ProfileSigninSection(
+    snapshot: ProfileSocialSnapshot,
+    loading: Boolean,
+    requestFailed: Boolean,
+    requestAuthRequired: Boolean,
+    onRetry: (() -> Unit)?,
+) {
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        when {
+            requestAuthRequired -> ProfileSocialHint(stringResource(Res.string.profile_social_auth_required))
+            requestFailed -> {
+                ProfileSocialHint(stringResource(Res.string.profile_social_error))
+                if (onRetry != null) BasicComponent(title = stringResource(Res.string.profile_social_retry), onClick = onRetry)
+            }
+            loading && snapshot.month == null && snapshot.signScore == "—" -> {
+                Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(24.dp))
+                }
+                ProfileSocialHint(stringResource(Res.string.profile_social_loading))
+            }
+            !snapshot.available && snapshot.month == null && snapshot.signScore == "—" -> {
+                ProfileSocialHint(stringResource(Res.string.profile_social_missing))
+                if (onRetry != null) BasicComponent(title = stringResource(Res.string.profile_social_retry), onClick = onRetry)
+            }
+        }
         Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             CardListGroup {
                 item { BasicComponent(title = stringResource(Res.string.profile_social_signin_streak),
@@ -535,7 +565,7 @@ private fun profileSigninLabel(status: Int?): String = stringResource(when (stat
 
 @Composable
 private fun ProfileSigninCalendar(days: List<ProfileSigninDay>) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             days.chunked(7).forEach { week ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -141,8 +141,9 @@
     <string name="media_cs_write_failed">写入失败</string>
     <string name="media_cs_connection">第二步：连接车机</string>
     <string name="media_cs_vehicle">当前车辆</string>
+    <string name="media_cs_target_missing">当前车辆首页未提供音效蓝牙信息</string>
     <string name="media_cs_environment">BLE 环境未就绪</string>
-    <string name="media_cs_permission_note">缺少蓝牙扫描/连接或定位权限</string>
+    <string name="media_cs_permission_note">缺少蓝牙连接权限</string>
     <string name="media_cs_bluetooth_off">蓝牙未开启</string>
     <string name="media_cs_location_off">定位服务未开启（安卓 11 及以下扫描需要）</string>
     <string name="media_cs_scan">扫描车机</string>
@@ -379,6 +380,14 @@
     <string name="media_cl_protocol_honor">荣耀车联（实验）</string>
     <string name="media_cl_logs_title">运行日志</string>
     <string name="media_cl_logs_empty">暂无运行日志</string>
+    <string name="vehicle_link_start_category">启动 CarPlay / CarLife</string>
+    <string name="vehicle_link_launch_method">启动方式</string>
+    <string name="vehicle_link_try_start">尝试启动</string>
+    <string name="vehicle_link_preview_window">预览窗口</string>
+    <string name="vehicle_link_preview_empty">等待仪表画面</string>
+    <string name="vehicle_link_projection_category">投屏到车机</string>
+    <string name="vehicle_link_dynamic_test">动态图投送测试</string>
+    <string name="vehicle_link_logs_category">日志区</string>
     <string name="media_cl_instrument">仪表</string>
     <string name="media_cl_connect">连接仪表</string>
     <string name="media_cl_disconnect">断开仪表</string>
@@ -817,4 +826,20 @@
     <string name="media_vm_paint_save">保存改色</string>
     <string name="media_vm_paint_saved">车模改色已保存</string>
     <string name="media_vm_paint_unavailable">仅支持对车辆 3D 模型进行改色。</string>
+    <string name="media_cm_local_test_section">测试入口</string>
+    <string name="media_cm_local_test_entry">本机画面投屏测试</string>
+    <string name="media_cm_local_test_entry_summary">通过 CarLife 仪表输出链发送本机画面，单独验证车机输出。</string>
+    <string name="media_cm_local_test_title">本机画面测试</string>
+    <string name="media_cm_local_test_target_hint">请选择目标仪表车型；本次建议测试 AE5i Pro（1024×600）。</string>
+    <string name="media_cm_local_test_scan">扫描仪表</string>
+    <string name="media_cm_local_test_connecting">正在连接仪表</string>
+    <string name="media_cm_local_test_waiting">请先扫描并连接目标仪表。</string>
+    <string name="media_cm_local_test_ready">仪表已连接；开始后会申请系统屏幕共享权限。</string>
+    <string name="media_cm_local_test_active">本机画面正在通过 CarLife 仪表输出链发送。</string>
+    <string name="media_cm_local_test_blocked">请先停止其他投屏会话，再启动本机画面测试。</string>
+    <string name="media_cm_local_test_capture">屏幕采集测试</string>
+    <string name="media_cm_local_test_start">开始本机画面投屏</string>
+    <string name="media_cm_local_test_stop">停止本机画面投屏</string>
+    <string name="media_mk_upload_to_mine">上传到我的</string>
+    <string name="media_mk_offline_use">离线使用</string>
 </resources>

@@ -38,7 +38,8 @@
     <string name="parking_map_source">Map source</string>
     <string name="parking_source_apple">Apple Maps</string>
     <string name="parking_source_amap">AMap tiles</string>
-    <string name="parking_source_amap2">AMap static map</string>
+    <string name="parking_source_amap2">Jihe source</string>
+    <string name="parking_source_amap3">Jiucai source</string>
     <string name="parking_refresh">Refresh vehicle location</string>
     <string name="parking_map_description">Vehicle and current location map</string>
     <string name="parking_return_vehicle">Return to vehicle location</string>

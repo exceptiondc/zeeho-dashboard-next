@@ -8,12 +8,12 @@ import io.ktor.client.plugins.HttpTimeout
 import platform.Foundation.NSURLRequestReloadIgnoringLocalCacheData
 
 /** Transport owns bounded streaming and cancellation; this factory adds no retries or body buffering. */
-fun createIosHttpClient(): HttpClient = HttpClient(Darwin) {
+fun createIosHttpClient(resourceSeconds: Long = 20): HttpClient = HttpClient(Darwin) {
     expectSuccess = false
     followRedirects = false
     // Deliberately no HttpRequestRetry, HttpCookies, HttpCache, or Logging plugins.
     install(HttpTimeout) {
-        requestTimeoutMillis = 20_000
+        requestTimeoutMillis = resourceSeconds * 1000
         connectTimeoutMillis = 10_000
         socketTimeoutMillis = 20_000
     }
@@ -27,7 +27,7 @@ fun createIosHttpClient(): HttpClient = HttpClient(Darwin) {
             URLCache = null
             requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData
             timeoutIntervalForRequest = 20.0
-            timeoutIntervalForResource = 20.0
+            timeoutIntervalForResource = resourceSeconds.toDouble()
         }
     }
 }

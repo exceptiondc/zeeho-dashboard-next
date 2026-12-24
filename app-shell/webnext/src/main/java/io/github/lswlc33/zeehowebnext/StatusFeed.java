@@ -85,7 +85,9 @@ final class StatusFeed {
                 if (m.battery) {
                     if (validSample(point, m.batteryAt)) BatteryHistory.record(c, ticket, s, accepted, scope);
                 }
-                if (charge >= 0) ChargeLog.recordHistory(c, ticket, point, -1, charge, m.batteryAt, chargeRequestAt(point, m), scope);
+                if (charge >= 0) ChargeLog.recordHistory(c, ticket, point,
+                    m.vehicle && j.has("chargedMin") ? j.optInt("chargedMin", -1) : -1,
+                    charge, m.batteryAt, chargeRequestAt(point, m), scope);
                 else if (m.vehicle && m.batteryAt <= 0 && m.json.has("charging") && !m.json.isNull("charging")) {
                     int homeCharge = m.json.optInt("charging", -1);
                     if (homeCharge == 0 || homeCharge == 2) ChargeLog.recordHistory(c, ticket, null, -1, homeCharge, m.vehicleAt, m.vehicleRequestAt, scope);

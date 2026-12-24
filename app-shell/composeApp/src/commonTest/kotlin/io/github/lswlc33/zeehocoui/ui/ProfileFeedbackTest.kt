@@ -44,6 +44,10 @@ class ProfileFeedbackTest {
         assertEquals("7", snapshot.points)
         assertNull(profileTaskSnapshot(obj("""{"count":{"ok":true,"data":{"count":-1,"signStatus":true}}}""")).signStatus)
     }
+    @Test fun taskAcceptsSignCountAliasAndKeepsZero() {
+        assertEquals(8, profileTaskSnapshot(obj("""{"count":{"ok":true,"data":{"signCount":"8"}}}""")).days)
+        assertEquals(0, profileTaskSnapshot(obj("""{"count":{"ok":true,"data":{"count":0,"signCount":9}}}""")).days)
+    }
     @Test fun blindBoxCandidatesDoNotRunActions() {
         fun count(days: Int, status: Int, claimed: Boolean = false) = profileTaskSnapshot(obj("""{"claimed":$claimed,"count":{"ok":true,"data":{"count":$days,"signStatus":$status}}}"""))
         assertEquals(ProfileBlindState.Ready, count(30, 1).blind)

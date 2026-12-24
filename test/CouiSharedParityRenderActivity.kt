@@ -7,10 +7,8 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.LaunchedEffect
 import io.github.lswlc33.zeehocoui.data.AppFailure
 import io.github.lswlc33.zeehocoui.data.AppPlatform
 import io.github.lswlc33.zeehocoui.data.AppRepository
@@ -37,9 +35,9 @@ class CouiSharedParityRenderApplication : Application() {
 
 /**
  * Renders the unchanged production roots with empty accounts and rejecting transports.
- * Launch with --es host shared or --es host native; no fixture accounts or vehicles exist.
- * The native repository requires filesystem-backed storage, so it gets a fresh private
- * cache subtree and memory-only preferences on every Activity instance.
+ * Launch with --es host shared; no fixture accounts or vehicles exist.
+ * Storage is redirected to a fresh private cache subtree and memory-only preferences
+ * on every Activity instance.
  */
 class CouiSharedParityRenderActivity : ComponentActivity() {
     override fun attachBaseContext(base: Context) = super.attachBaseContext(FreshParityContext(base))
@@ -50,42 +48,27 @@ class CouiSharedParityRenderActivity : ComponentActivity() {
         check(packageName == PARITY_PACKAGE)
         check(checkSelfPermission("android.permission.INTERNET") == PackageManager.PERMISSION_DENIED)
         val host = intent.getStringExtra("host") ?: "shared"
-        require(host == "shared" || host == "native") { "host must be shared or native" }
-        title = "OFFLINE TEST - Shared parity ($host)"
+        require(host == "shared") { "host must be shared" }
+        title = "OFFLINE TEST - Shared parity"
         enableEdgeToEdge()
-        when (host) {
-            "shared" -> {
-                val repository = AppRepository(
-                    store = object : SecureAppStore {
-                        override suspend fun read(): String? = null
-                        override suspend fun write(value: String) = Unit
-                    },
-                    platform = object : AppPlatform {
-                        override fun nowMillis(): Long = System.currentTimeMillis()
-                        override fun randomId(): String = UUID.randomUUID().toString()
-                        override fun digest(algorithm: String, bytes: ByteArray): ByteArray =
-                            MessageDigest.getInstance(algorithm).digest(bytes)
-                    },
-                    transport = AppTransport { throw AppFailure("OFFLINE") },
-                )
-                val files = object : PlatformFileExchange {
-                    override suspend fun importJson(): String? = null
-                    override suspend fun exportJson(suggestedName: String, json: String): Boolean = false
-                }
-                setContent { ZeehoCouiApp(repository = repository, files = files) }
-            }
-            "native" -> {
-                val repository = CouiRepository(this, CouiTransport { throw IllegalStateException("OFFLINE") })
-                setContent {
-                    LaunchedEffect(repository) { repository.initialize() }
-                    CouiDashboard(repository = repository, onDarkChanged = { dark ->
-                        val bars = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                            else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
-                    })
-                }
-            }
+        val repository = AppRepository(
+            store = object : SecureAppStore {
+                override suspend fun read(): String? = null
+                override suspend fun write(value: String) = Unit
+            },
+            platform = object : AppPlatform {
+                override fun nowMillis(): Long = System.currentTimeMillis()
+                override fun randomId(): String = UUID.randomUUID().toString()
+                override fun digest(algorithm: String, bytes: ByteArray): ByteArray =
+                    MessageDigest.getInstance(algorithm).digest(bytes)
+            },
+            transport = AppTransport { throw AppFailure("OFFLINE") },
+        )
+        val files = object : PlatformFileExchange {
+            override suspend fun importJson(): String? = null
+            override suspend fun exportJson(suggestedName: String, json: String): Boolean = false
         }
+        setContent { ZeehoCouiApp(repository = repository, files = files) }
     }
 }
 

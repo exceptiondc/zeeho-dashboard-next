@@ -1083,7 +1083,7 @@ public final class AppLog {
          * 0 告警/错误 —— 永远最后丢；
          * 1 对账依据 —— 电池采样与监控心跳（「电池样本」「电池历史写入」「采样唤醒」、
          *   kind=monitor、标题含 monitor）。这些行数少、字节小，但只有它们能回答
-         *   「那天为什么没有采样」；
+         *   「那天为什么没有采样」。带运行号的原生离线 OTA 记录也保留在这一层；
          * 2 普通事件与网络请求 —— 网络行一天上千条，只用于排障；
          * 3 纯噪声 —— 小组件重绘、Inductive 心跳。
          *
@@ -1091,9 +1091,11 @@ public final class AppLog {
          * 最先被挤掉的正是采样记录——用户导出的 591 条日志里 589 条是网络请求，
          * 「电池样本」一条不剩，等于把唯一的取证线索优先删掉了。
          */
-        private static int rank(String level, String kind, String title) {
+        private static int rank(JSONObject row) {
+            String level = row.optString("level"), kind = row.optString("kind"), text = row.optString("title");
             if ("warn".equals(level) || "err".equals(level)) return 0;
-            String text = title == null ? "" : title;
+            if ("native".equals(row.optString("producer")) && "meter-pack-push".equals(row.optString("source"))
+                && !row.optString("runId").isEmpty()) return 1;
             if ("monitor".equals(kind) || text.contains("monitor")
                 || text.contains("电池样本") || text.contains("电池历史写入")
                 || text.contains("采样唤醒")) return 1;
@@ -1106,7 +1108,7 @@ public final class AppLog {
         Row(JSONObject row, int logical) {
             id = row.optString("id"); producer = row.optString("producer"); at = row.optLong("at");
             generation = row.optLong("generation"); revision = row.optLong("revision"); updatedAt = row.optLong("updatedAt", at);
-            priority = rank(row.optString("level"), row.optString("kind"), row.optString("title"));
+            priority = rank(row);
 
             json = row.toString(); bytes = json.getBytes(StandardCharsets.UTF_8).length;
             if (logical >= 0) { logicalBytes = logical; return; }

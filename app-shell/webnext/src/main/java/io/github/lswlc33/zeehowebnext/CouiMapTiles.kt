@@ -40,10 +40,10 @@ fun MapTiles(latitude: Double, longitude: Double, modifier: Modifier = Modifier,
     LaunchedEffect(latitude, longitude, z, dark, provider, sizePx) {
         if (sizePx.width <= 0 || sizePx.height <= 0) return@LaunchedEffect
         frame = withContext(Dispatchers.IO) {
-            // 「高德地图 2」用一张静态整图：预览卡很小，逐块瓦片既慢又会在卡里重复水印。
-            val shot = if (provider == CouiMapProvider.AMAP2) {
+            // 「几何源」「韭菜源」各用一张静态整图：预览卡很小，逐块瓦片既慢又会在卡里重复水印。
+            val shot = if (CouiMapProvider.usesStaticMap(provider)) {
                 val request = AmapStaticMap.request(z.toFloat(), sizePx.width, sizePx.height)
-                AmapStaticMap.shot(latitude, longitude, request.zoom, request.widthPx, request.heightPx, dark)
+                AmapStaticMap.shot(provider, latitude, longitude, request.zoom, request.widthPx, request.heightPx, dark)
             } else null
             shot?.let { it.bitmap to true }
                 ?: TileLoader.grid(provider, latitude, longitude, z, sizePx, dark)?.let { it to false }
@@ -77,18 +77,24 @@ fun MapTiles(latitude: Double, longitude: Double, modifier: Modifier = Modifier,
  * 为什么单独搞一层：设置页只负责把值写进 SharedPreferences，而地图渲染必须**订阅**这个值，
  * 否则切换后要等页面重建才生效（用户反馈的「换了地图源没反应」就是这个）。
  *
- * 取值约定：`amap` = 高德免 key 瓦片（默认）、`amap2` = 高德静态地图。
+ * 取值约定：`amap` = 高德免 key 瓦片（默认）、`amap2` = 几何源、`amap3` = 韭菜源。
+ * 后两者都是高德静态地图，只是构建期身份不同。
  * 旧值 `tianditu` 实际也走高德瓦片，读取时回退为 `amap`，不再作为独立来源显示。
  */
 object CouiMapProvider {
     const val KEY = "map_provider"
     const val AMAP = "amap"
     const val AMAP2 = "amap2"
+    const val AMAP3 = "amap3"
     /** 未知或过期的值回退为默认高德瓦片，不改写用户设置。 */
     fun normalize(value: String?): String = when (value) {
         AMAP2 -> AMAP2
+        AMAP3 -> AMAP3
         else -> AMAP
     }
+
+    /** 静态整图源；每个来源各自绑定一套构建期高德身份。 */
+    fun usesStaticMap(value: String): Boolean = value == AMAP2 || value == AMAP3
 }
 
 /**

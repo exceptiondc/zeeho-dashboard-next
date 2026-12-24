@@ -37,13 +37,18 @@ import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
+
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jetbrains.compose.resources.stringResource
+
+private const val HOME_DATA_STALE_AFTER_MS = 15 * 60 * 1000L
+
 
 /** Debug host only. Time the draw of the actual page, including the skeleton when present. */
 public val LocalStartupTiming = staticCompositionLocalOf<StartupTiming?> { null }
@@ -117,6 +122,7 @@ internal fun HomePage(
     onOpen: (AppRoute) -> Unit,
     iosDiagnosticsEnabled: Boolean = false,
     pageActive: Boolean = true,
+    onFirmwareChanged: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
     overlays: @Composable () -> Unit = {},
 ) {
@@ -132,6 +138,7 @@ internal fun HomePage(
     var vehiclePicker by remember { mutableStateOf(false) }
     var chargeSheet by remember(state.historyIdentity()) { mutableStateOf(false) }
     var chargeRecords by remember(state.historyIdentity()) { mutableStateOf(false) }
+    var staleDataSheet by remember(state.historyIdentity()) { mutableStateOf(false) }
     var primaryMetric by remember(readOnlyPreview) { mutableStateOf(if (readOnlyPreview) "range" else "voltage") }
     val previewStartedAt = remember(readOnlyPreview) { Clock.System.now().toEpochMilliseconds() }
     val displayUpdatedAt = if (readOnlyPreview) previewStartedAt else state.updatedAt.takeIf { it > 0 }
@@ -149,6 +156,14 @@ internal fun HomePage(
     val historyHost = LocalHistoryHostPort.current
     val parkingIdentity = state.historyIdentity()
     val homeWindowFocused = LocalWindowInfo.current.isWindowFocused
+    var nowMs by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
+    LaunchedEffect(homeWindowFocused, pageActive, readOnlyPreview) {
+        if (!homeWindowFocused || !pageActive || readOnlyPreview) return@LaunchedEffect
+        while (true) {
+            nowMs = Clock.System.now().toEpochMilliseconds()
+            delay(60_000L)
+        }
+    }
     val external = rememberHomeExternal(repository, state, parkingIdentity,
         active = pageActive && homeWindowFocused && !readOnlyPreview && !busy && !selectionTask.busy,
         initialTask = initialTask)
@@ -224,8 +239,11 @@ internal fun HomePage(
     val shownPrimary = if (primaryMetric == "range") {
         if (readOnlyPreview) null else homeRangeKmForHero(heroRangeReadout, parkingIdentity)
     } else voltage
-    val vehicleName = if (readOnlyPreview) stringResource(Res.string.home_dashboard_preview_vehicle)
-        else state.vehicle?.name?.ifBlank { null } ?: stringResource(Res.string.ios_no_vehicle)
+    val vehicleName = when {
+        readOnlyPreview -> stringResource(Res.string.home_dashboard_preview_vehicle)
+        !state.accountsLoaded -> stringResource(Res.string.ios_app_name)
+        else -> state.vehicle?.name?.ifBlank { null } ?: stringResource(Res.string.ios_no_vehicle)
+    }
     val vehicleModel = HomePageModel(
         identity = if (readOnlyPreview) null else state.vehicle?.let {
             HomePageIdentity(state.currentAccountId, it.ownerAccountId, it.vin)
@@ -292,11 +310,21 @@ internal fun HomePage(
     val seatVisibilityKey = if (readOnlyPreview || seatSnapshot == null) "off"
         else seatSnapshot.local["local-seat-visibility"].orEmpty()
     val seatVisibility = io.github.lswlc33.zeehocoui.vehicle.settings.CouiVehicleSettingPolicy.SeatVisibility.fromKey(seatVisibilityKey)
+    val lastVehicleDataAt = state.status?.observedAt?.takeIf { it > 0 } ?: state.updatedAt.takeIf { it > 0 }
+    val retainedCloudData = listOf("vehicle_home", "battery_info").any { key ->
+        state.responses[key]?.let { it.retained || it.stale } == true
+    }
+    // Fifteen minutes is the home page freshness policy for cloud vehicle data.
+    val staleData = !readOnlyPreview && state.vehicle != null &&
+        (state.status?.stale == true || retainedCloudData ||
+            (lastVehicleDataAt != null && nowMs - lastVehicleDataAt >= HOME_DATA_STALE_AFTER_MS))
+    val staleDataLabel = if (staleData) stringResource(Res.string.home_dashboard_data_stale_label) else null
     val dashboard = HomeDashboardModel(
         vehicle = vehicleModel, vehicleName = vehicleName,
         hideSeatStatus = seatVisibility.hidesStatus,
         hideSeatAction = seatVisibility.hidesOpenAction,
         previewNotice = if (readOnlyPreview) stringResource(Res.string.home_dashboard_preview_notice) else null,
+        anomalyLabel = staleDataLabel,
         frontTire = tire(1), rearTire = tire(2), charging = charging,
         locationTitle = stringResource(Res.string.home_dashboard_location),
         footer = updatedClock?.let { stringResource(Res.string.home_dashboard_updated_at, it) },
@@ -330,6 +358,7 @@ internal fun HomePage(
         onRide = if (readOnlyPreview) null else ({ onOpen(AppRoute.Ride) }),
         onCharging = if (readOnlyPreview) null else ({ chargeRecords = false; chargeSheet = true }),
         onTire = if (readOnlyPreview) null else ({ onOpen(AppRoute.Tire) }),
+        onAnomaly = if (staleData) ({ staleDataSheet = true }) else null,
     )
     val latestArtActive = rememberUpdatedState(homeWindowFocused && !readOnlyPreview &&
         parkingIdentity != null && repository.featureIdentityCurrent(parkingIdentity))
@@ -372,8 +401,21 @@ internal fun HomePage(
             if (liveHome && liveBattery) startup.mark(StartupTiming.Stage.COMPLETE_DRAW)
         }
     }
+    val preferences = LocalCouiThemePreferences.current
+    val updatePreferences = LocalCouiThemePreferencesUpdater.current
+    val order = remember(preferences.homeLayout) { homeOrder(preferences.homeLayout) }
+    val vehicleKey = vehicleModeKey(repository, state.selectedVin)
+    val wsKeys = preferences.wsVehicles.split(',').filter(String::isNotEmpty).toSet()
+    val ws = vehicleKey in wsKeys
+    var editing by remember(state.accountEpoch, state.vehicleEpoch) { mutableStateOf(false) }
+    var modeChanged by remember(vehicleKey) { mutableStateOf(false) }
+    val editable = !readOnlyPreview && state.vehicle != null && pageActive
+    val pageModifier = if (!editable || vehiclePicker) homeModifier else homeModifier.homeLongPress {
+        haptic(CouiHapticEffect.Switch)
+        editing = true
+    }
     HomeSharedPage(
-        title = "", modifier = homeModifier, topBarStyle = CouiTopBarStyle.Small,
+        title = "", modifier = pageModifier, topBarStyle = CouiTopBarStyle.Small,
         topBarContainer = { topBar -> BoxWithConstraints(Modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
             val origin = coordinates.positionInRoot()
             topBarLeftPx = origin.x.roundToInt()
@@ -423,9 +465,40 @@ internal fun HomePage(
         refreshing = pulling && !readOnlyPreview, onRefresh = pull.takeUnless { readOnlyPreview },
         overlays = {
             overlays()
+            CouiBottomSheet(
+                show = staleDataSheet && staleData,
+                title = stringResource(Res.string.home_dashboard_data_stale_title),
+                onDismiss = { staleDataSheet = false },
+            ) {
+                Text(
+                    stringResource(
+                        Res.string.home_dashboard_data_stale_detail,
+                        updatedClock ?: stringResource(Res.string.home_dashboard_data_time_unknown),
+                    ),
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                    color = COUITheme.colorScheme.labelSecondary,
+                )
+                BasicComponent(
+                    title = stringResource(Res.string.home_dashboard_data_stale_refresh),
+                    enabled = !busy,
+                    onClick = {
+                        staleDataSheet = false
+                        task.run { repository.refreshForUi() }
+                    },
+                )
+            }
             HomeChargePanels(repository, state, chargeSheet && !readOnlyPreview, initialRecords = chargeRecords) { chargeSheet = false }
+            HomeEditor(editing, order, { editing = false }) {
+                updatePreferences(preferences.copy(homeLayout = it.joinToString(",")))
+            }
             CouiBottomSheet(show = vehiclePicker && !readOnlyPreview, title = stringResource(Res.string.ios_vehicles),
                 onDismiss = { vehiclePicker = false },
+                onDismissFinished = {
+                    if (modeChanged) {
+                        modeChanged = false
+                        onFirmwareChanged()
+                    }
+                },
                 // Match the compact vehicle picker toolbar: refresh left, add (+) right.
                 startAction = {
                     IconButton(
@@ -443,6 +516,23 @@ internal fun HomePage(
                         Icon(COUIIcons.Add, stringResource(Res.string.vman_add_vehicle), Modifier.size(24.dp))
                     }
                 }) {
+                if (vehicleKey != null && state.vehicle != null) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(Res.string.home_firmware, vehicleName), style = COUITheme.textStyles.bodyM)
+                        SegmentButton(items = listOf(stringResource(Res.string.home_stock), stringResource(Res.string.home_ws)),
+                            selectedIndex = if (ws) 1 else 0, modifier = Modifier.fillMaxWidth(),
+                            onSelectedIndexChange = { index ->
+                                if (!selectionTask.busy && (index == 1) != ws && repository.state.value.selectedVin == state.selectedVin) {
+                                    val keys = if (index == 1) wsKeys + vehicleKey else wsKeys - vehicleKey
+                                    updatePreferences(preferences.copy(wsVehicles = keys.joinToString(",")))
+                                    haptic(CouiHapticEffect.Switch)
+                                    modeChanged = true
+                                    vehiclePicker = false
+                                }
+                            })
+                        Text(stringResource(Res.string.home_ws_hint), color = COUITheme.colorScheme.labelSecondary, style = COUITheme.textStyles.bodyS)
+                    }
+                }
                 VehiclePickerContent(state, selectionTask.busy, onSelect = { vehicle ->
                     vehiclePicker = false; control = null
                     if (vehicle.ownerAccountId != state.selectedVehicleAccountId || vehicle.vin != state.selectedVin)
@@ -474,7 +564,9 @@ internal fun HomePage(
         }
         if (!state.accountsLoaded) {
             if (!busy && state.error.isNotBlank()) item(key = "home_loading_error") {
+                val diagnostic = safeStorageDiagnostic(state.error)
                 EmptyState(title = stringResource(errorResource(state.error)),
+                    subtitle = diagnostic?.let { stringResource(Res.string.ios_storage_diagnostic, it) },
                     actionText = stringResource(Res.string.ios_retry), onActionClick = { initialTask.run { repository.refreshForUi() } },
                     modifier = Modifier.fillMaxWidth().height(260.dp))
             } else item(key = "home_loading_skeleton") {
@@ -492,7 +584,9 @@ internal fun HomePage(
                 parkingIdentity, Modifier.fillMaxSize(), onDoubleTap = openGaugeFromArt,
             ) { fallback -> HomeOriginalVehicleArtwork(
                 fallback.homeArtworkDoubleTap(homeArtGestureIdentity, openGaugeFromArt), contentDescription = dashboard.vehicleName) }
-        }, platform = HomeDashboardPlatformSlots(afterControls = {
+        }, order = if (readOnlyPreview) homeOrder("default") - "links" else order.map {
+            if (it == "charging" && !vehicleModel.charging) "last_charge" else it
+        }, shortcut = { HomeShortcut(it, ws, onOpen) }, platform = HomeDashboardPlatformSlots(afterControls = {
             if (!readOnlyPreview && external != null && showExternal && parkingIdentity != null) item(key = "external_device") {
                 val snapshot = external.value
                 if (snapshot.hasHomeTelemetry) AndroidDeviceExternalTelemetry(snapshot, onClick = {
@@ -508,6 +602,11 @@ internal fun HomePage(
                 HomeRecentChargeCard(repository, state, onOpenHistory = { chargeRecords = true; chargeSheet = true })
             }
         }))
+        if (!readOnlyPreview && state.vehicle != null) item("edit_home") {
+            Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
+                Button(onClick = { editing = true }) { Text(stringResource(Res.string.home_edit_cards)) }
+            }
+        }
         if (state.control?.phase == "OUTCOME_UNKNOWN" && !readOnlyPreview) item(key = "vehicle_control_result") {
             RowsCard { item { BasicComponent(title = stringResource(Res.string.ios_control_unknown)) } }
         }

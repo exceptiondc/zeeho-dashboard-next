@@ -57,7 +57,7 @@ internal fun BatteryChargePlot(series: List<BatteryChargeSeries>, modifier: Modi
         val high = item.fixedMax ?: if (peak == low) low + 1.0 else peak + (peak - low) * 0.12
         low to (high - low).takeIf { it > 0 }!!.coerceAtLeast(0.0001)
     }
-    val labelStyle = TextStyle(fontSize = COUITheme.textStyles.bodyS.fontSize, color = colors.labelSecondary)
+    val labelStyle = TextStyle(fontSize = COUITheme.textStyles.bodyS.fontSize, color = colors.labelSecondary, fontFamily = COUITheme.fontFamily)
     val measurer = rememberTextMeasurer()
     val density = androidx.compose.ui.platform.LocalDensity.current
     fun ticks(index: Int): List<String> = ranges.getOrNull(index)?.let { (low, delta) ->

@@ -1,4 +1,4 @@
-// 离线编译并执行 Profile 实际使用的 Kotlin 纯策略；不运行 Gradle、不访问设备和真实账号。
+// Profile summary contract against the current shared page and Android host port.
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -6,56 +6,39 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const sharedDir = path.join(root, 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui');
 const sourceDir = path.join(root, 'app-shell/webnext/src/main');
-const dashboard = readFileSync(path.join(sourceDir, 'java/io/github/lswlc33/zeehowebnext/CouiDashboard.kt'), 'utf8');
-const reader = dashboard.slice(dashboard.indexOf('private fun readProfileBackgroundSnapshot'), dashboard.indexOf('private fun daysBetween'));
-const sharedProfile = readFileSync(path.join(root, 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/ProfilePage.kt'), 'utf8');
-assert.ok(sharedProfile.includes('item("background_card") { backgroundContent() }') &&
-  dashboard.includes('SharedProfilePage(') && dashboard.includes('backgroundContent = {') &&
-  dashboard.includes('CouiProfileBackgroundCard('), 'The Profile tab must render the real Android background status card through the shared page');
-for (const source of ['NativeStore.autoTime(context)', 'NativeStore.autoTaskPool(context)', 'NativeStore.autoTaskSettings(context, it.id)',
-  'NativeStore.notifyGroupIds()', 'NativeStore.notifyOn(context, group)', 'BackgroundProtection.snapshot(context)',
-  'RootSupervisor.status(context)', 'root?.opt("rootGranted") as? Boolean', 'Notify.allowed(context)',
-  'isIgnoringBatteryOptimizations(context.packageName)', 'AlarmScheduler.exactAllowed(context)',
-  'it.enabled && it.granted && it.attached', 'NativeStore.sameAccount(context, session)', 'NativeStore.sameVehicle(context, session)']) {
-  assert.ok(reader.includes(source), 'Production adapter lost real source: ' + source);
-}
-assert.ok(reader.includes('root?.optString("state") == "checking") null'), 'Pending root checks must remain unverified');
-assert.ok(!reader.includes('RootSupervisor.request'), 'Reading a summary must not request root');
-const card = readFileSync(path.join(sourceDir, 'java/io/github/lswlc33/zeehowebnext/CouiProfileBackgroundCard.kt'), 'utf8');
-assert.ok(card.includes('CardListGroup'), 'Use existing COUI grouped preferences');
-assert.equal((card.match(/BackgroundPreference\(/g) || []).length - 1, 3, 'Keep three background entry rows');
-assert.ok(card.includes('endActions = { BackgroundStatusTag(status, label) }'), 'Each row needs its right-aligned status');
-assert.ok(card.includes('Icon(icon, null, Modifier.size(24.dp), tint = COUITheme.colorScheme.labelPrimary)'), 'Use bare, theme-tinted feature icons');
-assert.ok(!card.includes('.background('), 'Do not draw a background behind feature icons');
-for (const expected of ['R.drawable.ic_background_sync', 'COUIIcons.Tasks', 'COUIIcons.Alarm',
-  'guardIndicator(guard)', 'taskIndicator(tasks)', 'notificationIndicator(notifications, notificationsAllowed)',
-  'onOpen("background")', 'onOpen("automation")', 'onOpen("notifications")']) {
-  assert.ok(card.includes(expected), 'Background card lost: ' + expected);
-}
-const localeStrings = ['values', 'values-en'].map(locale => {
-  const xml = readFileSync(path.join(sourceDir, 'res', locale, 'strings_coui_profile_summary.xml'), 'utf8');
-  return new Map([...xml.matchAll(/<string name="([^"]+)">([\s\S]*?)<\/string>/g)].map(match => [match[1], match[2]]));
-});
-assert.deepEqual([...localeStrings[0].keys()].sort(), [...localeStrings[1].keys()].sort(), 'Bilingual resource keys must match');
-for (const key of localeStrings[0].keys()) {
-  const formats = localeStrings.map(strings => (strings.get(key).match(/%[1-9]\$[ds]/g) || []).sort());
-  assert.deepEqual(formats[0], formats[1], 'Bilingual format arguments must match: ' + key);
-}
-assert.equal(localeStrings[0].get('cps_guard_root'), 'ROOT');
-assert.equal(localeStrings[1].get('cps_guard_root'), 'ROOT');
-for (const key of ['cps_guard_unknown_short', 'cps_guard_running', 'cps_guard_scheduled']) {
-  assert.equal([...localeStrings[0].get(key)].length, 3, 'Compact Chinese guard status: ' + key);
-}
-for (const match of (dashboard + card).matchAll(/R\.string\.(cps_\w+)/g)) assert.ok(localeStrings[0].has(match[1]), 'Missing summary resource: ' + match[1]);
-for (const locale of ['values', 'values-en']) {
-  const dir = path.join(sourceDir, 'res', locale);
-  const resources = readdirSync(dir).filter(file => file.endsWith('.xml')).map(file => readFileSync(path.join(dir, file), 'utf8')).join('\n');
-  for (const match of card.matchAll(/R\.string\.(\w+)/g)) {
-    assert.ok(resources.includes(`name="${match[1]}"`), `Missing ${locale} label: ${match[1]}`);
-  }
-}
-console.log('PASS Profile 接线及中英资源契约');
+const read = relative => readFileSync(path.join(root, relative), 'utf8');
+const page = read('app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/ProfilePage.kt');
+const host = read('app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/ProfileHost.kt');
+const sections = read('app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/ProfileSections.kt');
+const models = read('app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/ProfileModels.kt');
+const androidHost = read('app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/AndroidProfileHostPort.kt');
+const checks = [
+  [page, 'public fun SharedProfilePage('],
+  [page, 'item("profile_notices")'],
+  [page, 'item("user_card")'],
+  [page, 'item("battery_card")'],
+  [page, 'item("vehicle_props")'],
+  [page, 'item("background_card")'],
+  [page, 'item("login_card")'],
+  [page, 'item("app_update")'],
+  [host, 'public fun SharedProfileHost('],
+  [host, 'val preview = profileFirstRunPreview('],
+  [host, 'val model = preview ?: profileModelFromResponses('],
+  [host, 'model = if (preview != null) model else model.copy(background = rememberProfileBackgroundModel(state))'],
+  [host, 'avatar = avatar ?: { avatarModifier -> ProfileRemoteAvatar('],
+  [host, 'repository.refreshProfile(month)'],
+  [host, 'repository.featureIdentityCurrent(identity)'],
+  [sections, 'internal fun ProfileBackgroundCard('],
+  [androidHost, 'rememberAndroidProfileHostPort(repository: AppRepository)'],
+  [androidHost, 'ProfileHostPort, ProfileSocialAvatarHost'],
+  [androidHost, 'HomeVehicleImageCache.loadAvatar(host, url)'],
+  [androidHost, 'repository.featureIdentityCurrent(identity)'],
+];
+for (const [source, expected] of checks) assert.ok(source.includes(expected), 'Missing shared profile contract: ' + expected);
+assert.doesNotMatch(host + page + sections, /CouiDashboard|CouiProfileBackgroundCard|readProfileBackgroundSnapshot/);
+console.log('PASS shared Profile page, Android host port and identity gated background wiring');
 const cache = path.join(process.env.GRADLE_USER_HOME || path.join(homedir(), '.gradle'), 'caches/modules-2/files-2.1');
 function jar(group, artifact, version) {
   const directory = path.join(cache, group, artifact);

@@ -43,7 +43,7 @@ internal fun CouiRideTrackBasemap(view: RideTrackViewport, size: IntSize, isCurr
     val current = rememberUpdatedState(isCurrent)
     val tiles = remember(view, size, provider, satellite) {
         RideTrackPolicy.tiles(view, size.width, size.height,
-            maxZoom = if (provider == CouiMapProvider.AMAP2 && !satellite) 17 else 18, minZoom = 3).sortedBy { tile ->
+            maxZoom = if (CouiMapProvider.usesStaticMap(provider) && !satellite) 17 else 18, minZoom = 3).sortedBy { tile ->
             val dx = tile.left + tile.width / 2.0 - size.width / 2.0
             val dy = tile.top + tile.height / 2.0 - size.height / 2.0
             dx * dx + dy * dy

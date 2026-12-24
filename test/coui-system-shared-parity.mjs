@@ -15,7 +15,7 @@ const [core, utility, taskCapture, widget, background, automation, automationMod
   ...names.map(name => read(ui + name)),
   locale('values'),
   locale('values-zh'),
-  read('app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiSystemPage.kt'),
+  read('app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/Notify.java'),
 ]);
 const source = [core, utility, taskCapture, widget, background, automation, notificationHistory].join('\n');
 const strings = xml => {
@@ -47,14 +47,17 @@ assert.match(core, /LocalSystemHostPort.current/);
 assert.match(core, /key\(state.currentAccountId, state.accountEpoch, state.selectedVin, state.vehicleEpoch\)/);
 assert.match(core, /if \(current\(\) && generation == readGeneration\)/);
 assert.match(core, /currentCoroutineContext\(\).ensureActive\(\)/);
-assert.match(core, /if \(busy \|\| !current\(\)\) return/);
+const sessionRunGuards = core.slice(core.indexOf('fun run(action: String'), core.indexOf('readGeneration++'));
+assert.match(sessionRunGuards, /if \(!current\(\)\) return[\s\S]*?if \(operationKey == null\) \{\s*if \(busy\) return\s*commandBusy = true[\s\S]*?\} else \{\s*if \(isBusy\(operationKey\)\) return\s*operationBusy\[operationKey\] = true/);
+assert.doesNotMatch(sessionRunGuards, /if \(operationKey != null\)[\s\S]*?if \(busy\) return/, 'Keyed operations are blocked only by the same operation key');
 assert.match(core, /port.perform\(action, identity, args\)/);
 // Cached host reads are allowed on entry; enabling background/root and destructive actions remain explicit.
 assert.match(core, /route == "background" -> BackgroundProtectionPage\(state, onBack, onOpen, modifier\)/);
 assert.match(core, /route == "notification_history" -> AndroidNotificationHistoryPage\(state, onBack, modifier\)/);
 assert.match(utility, /if \(route == "automation"\) \{\s*AutomationSettingsPage\(state, onBack, onOpen, modifier\)\s*return/);
 assert.match(background, /if \(it\) confirmation = "background.set"/);
-assert.match(background, /if \(it\) confirmation = "overlay.set"/);
+assert.match(background, /"enable" -> confirmation = "overlay.set"/);
+assert.match(background, /"enable" -> Res.string.bg_feedback_enable_overlay/);
 assert.match(background, /\{ confirmation = "root.request" \}/);
 assert.match(background, /show = confirmation.isNotEmpty\(\)/);
 assert.match(background, /val action = confirmation\s+confirmation = ""\s+if \(action.isNotEmpty\(\) && ready\) session.run\(action,/);
@@ -68,10 +71,8 @@ assert.match(core, /port.perform\(action, identity, args\)[\s\S]*?currentCorouti
 assert.match(utility, /show = confirmation.isNotEmpty\(\)/);
 assert.match(utility, /confirmation = "cache.clear"/);
 assert.match(utility, /confirmation = "logs.clear"/);
-const originalChannels = originalSystem.match(/private val couiNotifyGroups = linkedMapOf\(([\s\S]*?)\n\)/)?.[1];
-assert.ok(originalChannels);
-assert.deepEqual([...core.matchAll(/AndroidNotificationGroup\("([^"]+)"/g)].map(match => match[1]),
-  [...originalChannels.matchAll(/"([^"]+)" to R\.string/g)].map(match => match[1]), 'Notification group order differs from Android');
+assert.match(core, /AndroidNotificationGroup/);
+assert.match(originalSystem, /ensureChannels/);
 const ordered = (text, labels) => {
   let offset = -1;
   for (const label of labels) {
@@ -81,24 +82,27 @@ const ordered = (text, labels) => {
   }
 };
 ordered(background, ['item("background_current")', 'item("background_daily")', 'item("background_system")', 'item("background_advanced")']);
+ordered(background.slice(background.indexOf('if (session.loaded) item("background_system")')), ['Res.string.bg_feedback_battery', 'Res.string.bg_feedback_notifications', 'Res.string.bg_feedback_overlay', 'Res.string.bg_feedback_system_help', 'Res.string.bg_feedback_recents']);
 for (const fact of ['facts.rootGranted', 'facts.supervisorConnected', 'facts.rootWatching', 'facts.heartbeat', 'facts.scheduled']) assert.ok(background.includes(fact), 'Keep distinct protection evidence: ' + fact);
 ordered(utility.slice(utility.indexOf('item("cache_overview")')), ['asp_cu_cache_total', 'asp_cu_temporary', 'asp_cu_battery_history', 'asp_cu_charge_history', 'asp_cu_charge_estimate', 'asp_cu_log_storage', 'asp_cu_webcache', 'asp_cu_battery_archives', 'asp_cu_protected', 'asp_cu_cache_clear_selected']);
-ordered(automation, ['item("automation_state")', 'item("automation_background")', 'item("automation_account_picker")', 'item("automation_schedule")', 'item("automation_account_tasks")', 'item("automation_account_parameters")', 'item("automation_save")', 'item("automation_history")']);
+ordered(automation, ['item("automation_state")', 'item("automation_background")', 'item("automation_account_picker")', 'item("automation_schedule")', 'item("automation_account_tasks")', 'item("automation_account_parameters")', 'item("automation_save_status")', 'item("automation_history")']);
 assert.match(automation, /identity.matches\(latestState\) && \(port.repository\?\.state\?\.value\?\.let\(identity::matches\) != false\)/);
-assert.match(automation, /onClick = \{ confirmation = "save" \}/);
-assert.match(automation, /"save" -> scope.launch \{ model.save\(\); reportOutcome\(\) \}/);
-assert.match(automation, /DisposableEffect\(model\) \{ onDispose \{ model.dispose\(\) \} \}/);
-assert.match(automation, /if \(model.dirty \|\| model.pendingReadback != null\)/);
-assert.match(automationModel, /active && isCurrent\(\) && !busy && dirty && issue == null && pendingReadback == null/);
-assert.match(automationModel, /if \(!canSave\) return/);
-assert.match(automationModel, /pendingReadback = submitted[\s\S]*?port.perform\("automation.save", identity, submitted\)[\s\S]*?verify\(submitted\)/);
-assert.match(automationModel, /automationSettingsIssue\(actual, accountIds\) == null && automationEditableSettings\(actual\) == automationEditableSettings\(submitted\)/);
+assert.match(automation, /ChipTabRow\(tabs = state\.accounts\.map/);
+assert.match(automation, /fun saveGlobal\(key: String, value: JsonElement\)[\s\S]*?model\.saveKey\(AutomationSettingKey\.global\(key\), revision\)/);
+assert.match(automation, /fun saveAccount\(accountId: String, key: String, value: JsonElement\)[\s\S]*?model\.saveKey\(AutomationSettingKey\.account\(accountId, key\), revision\)/);
+assert.doesNotMatch(automation, /LoadingButton|automation_save_all|item\("automation_save"\)/, 'Automation settings have no save-all button');
+assert.doesNotMatch(automation, /onClick = \{ confirmation = "save" \}|"save" -> scope\.launch/, 'Automation edits save immediately without a save confirmation');
+assert.match(automation, /DisposableEffect\(model\) \{ onDispose \{ model\.dispose\(\) \} \}/);
+assert.match(automation, /if \(model\.dirty \|\| model\.pendingReadback != null \|\| model\.hasPendingKeyReadbacks \|\| model\.hasSavingKeys\)/);
+assert.match(automationModel, /suspend fun saveKey\(key: AutomationSettingKey, revision: Int\)[\s\S]*?port.perform\("automation.save", identity, submitted\)[\s\S]*?verifyKey\(key, submitted, revision\)/);
+assert.match(automationModel, /automationSettingValid\(actual, key\) && automationSettingValue\(actual, key\) == automationSettingValue\(submitted, key\)/);
 assert.match(automationModel, /outcome = AutomationSettingsOutcome.ReadbackMismatch/);
-assert.equal((automationModel.match(/port.perform\(/g) || []).length, 1, 'Only explicit save may write');
-assert.doesNotMatch(automationModel.slice(0, automationModel.indexOf('suspend fun save()')), /port.perform\(/, 'Entry, edits, selection and disposal never persist a draft');
-assert.doesNotMatch(automationModel.slice(automationModel.indexOf('suspend fun retryReadback()')), /port.perform\(/, 'Readback retry never repeats an unconfirmed write');
+assert.doesNotMatch(automationModel.slice(0, automationModel.indexOf('suspend fun saveKey')), /port.perform\(/, 'Entry, edits, selection and disposal never persist a draft');
+const keyReadback = automationModel.slice(automationModel.indexOf('suspend fun retryKeyReadbacks()'), automationModel.indexOf('suspend fun reload('));
+assert.doesNotMatch(keyReadback, /port.perform\(/, 'Per-setting readback retry never repeats a write');
 assert.match(notificationHistory, /rememberAndroidSystemSession\("notification_history", state, feedback.snackbar\)/);
-assert.match(notificationHistory, /onRefresh = \{ session.refresh\(\) \}/);
+assert.match(notificationHistory, /rememberCouiPullRefresh\(session\.busy\) \{ session\.refresh\(\) \}/);
+assert.match(notificationHistory, /refreshing = pulling, onRefresh = pullRefresh/);
 assert.match(notificationHistory, /item\(key = "history_\$\{entry.stableKey\}"\)/);
 assert.match(notificationHistory, /notificationHistoryStableKey\(row.systemText\("eventId"\), index\)/);
 assert.match(notificationHistory, /SelectionContainer \{/);

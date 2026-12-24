@@ -2,8 +2,13 @@ package io.github.lswlc33.zeehocoui.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -12,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -21,6 +27,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import io.github.suqi8.coui.kmp.utils.CouiHapticEffect
@@ -37,6 +44,7 @@ import io.github.lswlc33.zeehocoui.data.AppState
 import io.github.lswlc33.zeehocoui.data.text
 import io.github.lswlc33.zeehocoui.platform.*
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.launch
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
@@ -159,6 +167,7 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
     val power = metric("powerDeltaRaw")?.plus(1500)?.let { AndroidDeviceGaugeFormula.evaluate(host.powerFormula, it) }
     val current = AndroidDeviceGaugeFormula.currentAmps(power, metric("voltageV"))
     val maxPowerW = host.maxPowerW.coerceIn(500, 50_000).toDouble()
+    val maxInputPowerW = host.maxInputPowerW.coerceIn(500, 50_000).toDouble()
     val boostThresholdW = host.boostThresholdW.coerceIn(500, 50_000).toDouble()
     val boostStyle = host.boostStyle
     // Effective discharge power for the power arc & Boost detector (vehicle formula preferred; fallback external BMS positive discharge).
@@ -166,10 +175,71 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
     val boostState = rememberDeviceGaugeBoostState(effectivePowerW, boostThresholdW, boostStyle)
     val values = listOf(androidDeviceNumber(metric("socPercent"), 0, "%"), androidDeviceNumber(metric("tempC"), 1, "°C"),
         formatGaugeRideMode(metric("modeRaw")?.toInt()), androidDeviceNumber(metric("voltageV"), 1, "V"), androidDeviceNumber(current, 1, "A"), androidDeviceNumber(power, 0, "W"))
-    Box(modifier.fillMaxSize()) {
-    CouiPage(title = stringResource(Res.string.device_parity_cg_title), onBack = onBack, modifier = Modifier.fillMaxSize(),
+    val currentMediaHost = LocalCurrentMediaHostPort.current
+    val currentMediaSnapshot by currentMediaHost.snapshot.collectAsState()
+    val musicCardVisible = LocalCouiThemePreferences.current.musicCardVisible
+    var mediaAccessRequired by remember { mutableStateOf(currentMediaHost.accessRequired) }
+    var showCurrentMediaAccessDialog by remember { mutableStateOf(false) }
+    var currentMediaAccessPrompted by remember { mutableStateOf(false) }
+    val mediaPulseTransition = rememberInfiniteTransition(label = "current_media_page_beat")
+    val mediaPulse by mediaPulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "current_media_page_pulse",
+    )
+    val spectrumEnergy = currentMediaSnapshot?.spectrum
+        ?.takeIf { it.isNotEmpty() }
+        ?.maxOfOrNull { it.coerceIn(0f, 1f) }
+    val mediaPulseAmount = if (currentMediaSnapshot?.playing == true) {
+        spectrumEnergy ?: (0.18f + mediaPulse * 0.22f)
+    } else 0f
+    LaunchedEffect(currentMediaHost) {
+        while (true) {
+            currentMediaHost.refresh()
+            mediaAccessRequired = currentMediaHost.accessRequired
+            kotlinx.coroutines.delay(900L)
+        }
+    }
+    LaunchedEffect(mediaAccessRequired, musicCardVisible, showGen3UnsupportedDialog) {
+        if (currentMediaHost.supported && musicCardVisible && mediaAccessRequired &&
+            !currentMediaAccessPrompted && !showGen3UnsupportedDialog
+        ) {
+            currentMediaAccessPrompted = true
+            showCurrentMediaAccessDialog = true
+        }
+    }
+    CurrentMediaArtworkBackgroundHost(
+        enabled = true,
+        artwork = currentMediaSnapshot?.artwork,
+    ) {
+        Box(modifier.fillMaxSize().background(if (LocalMediaRootWallpaper.current) Color.Transparent else COUITheme.colorScheme.background)) {
+    CouiPage(title = stringResource(Res.string.device_parity_cg_title), onBack = onBack,
+        modifier = Modifier.fillMaxSize().graphicsLayer {
+            val scale = 1f + mediaPulseAmount * 0.004f
+            scaleX = scale
+            scaleY = scale
+        },
+        transparentBackground = LocalMediaRootWallpaper.current,
         wide = isWideWindow(), snackbarHostState = feedback.snackbar,
         overlays = {
+            CouiOverlayDialog(
+                show = showCurrentMediaAccessDialog,
+                title = stringResource(Res.string.current_media_access_prompt_title),
+                summary = stringResource(Res.string.current_media_access_prompt_body),
+                onDismissRequest = { showCurrentMediaAccessDialog = false },
+            ) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction(stringResource(Res.string.current_media_access_prompt_later)) {
+                        showCurrentMediaAccessDialog = false
+                    },
+                    positive = DialogButtonBarAction(stringResource(Res.string.current_media_open_settings), recommended = true) {
+                        showCurrentMediaAccessDialog = false
+                        currentMediaHost.openAccessSettings()
+                    },
+                )
+            }
+
             CouiOverlayDialog(
                 show = showGen3UnsupportedDialog,
                 title = stringResource(Res.string.device_parity_cg_gen3_unsupported_title),
@@ -224,7 +294,7 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
             val vehicleName = state?.vehicle?.name?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.device_parity_cg_vehicle)
             val isGps = live["gps"] == JsonPrimitive(true)
             val speedSource = stringResource(if (isGps) Res.string.device_wiring_gps_speed else Res.string.device_parity_cg_speed_vehicle)
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), cornerRadius = 18.dp) {
+            MediaHomeSurfaceCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = GAUGE_CARD_BOTTOM_SPACING), cornerRadius = 18.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -259,10 +329,26 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
                         hasSpeed = metric("speedKph") != null,
                         powerW = effectivePowerW,
                         maxPowerW = maxPowerW,
+                        maxInputPowerW = maxInputPowerW,
                         boosting = boostState.active,
                     )
                 }
             }
+        }
+        val hasCurrentMediaTrack = currentMediaSnapshot?.let {
+            it.title.isNotBlank() ||
+                it.artist.isNotBlank() ||
+                it.album.isNotBlank() ||
+                it.artworkUrl.isNotBlank() ||
+                it.artwork != null
+        } == true
+        if ((hasCurrentMediaTrack || mediaAccessRequired) && musicCardVisible) item("music") {
+            CurrentMediaCard(
+                host = currentMediaHost,
+                accessRequired = mediaAccessRequired,
+                snapshot = currentMediaSnapshot,
+                modifier = Modifier.fillMaxWidth().padding(bottom = GAUGE_CARD_BOTTOM_SPACING),
+            )
         }
         item("metrics") {
             val modeRawText = metric("modeRaw")?.let { androidDeviceNumber(it, 0) } ?: unknown
@@ -271,7 +357,7 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
                 stringResource(Res.string.device_parity_cg_current_calculated), stringResource(Res.string.device_parity_cg_power_calculated))
             val rawValues = listOf<String?>(null, null, modeRawText, null, null, null)
             val rows = labels.indices.map { i -> Triple(labels[i], values[i], rawValues[i]) }.chunked(3)
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), cornerRadius = 18.dp) {
+            MediaHomeSurfaceCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = GAUGE_CARD_BOTTOM_SPACING), cornerRadius = 18.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
                     rows.forEachIndexed { idx, row ->
                         Row(Modifier.fillMaxWidth()) {
@@ -290,7 +376,7 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
             }
         }
         item("tires") {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), cornerRadius = 18.dp) {
+            MediaHomeSurfaceCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = GAUGE_CARD_BOTTOM_SPACING), cornerRadius = 18.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -334,6 +420,294 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
             onFinished = boostState.onFinished,
         )
     }
+    }
+    }
+}
+
+private val GAUGE_CARD_BOTTOM_SPACING = 12.dp
+
+private const val CURRENT_MEDIA_PAGE_COUNT = 100_001
+private const val CURRENT_MEDIA_INITIAL_PAGE = 50_000
+
+private fun currentMediaTrackKey(snapshot: CurrentMediaSnapshot?): String? = snapshot?.let {
+    listOf(it.title, it.artist, it.album, it.artworkUrl, it.durationMs.toString()).joinToString("\u0000")
+}
+
+@Composable
+private fun CurrentMediaCard(
+    host: CurrentMediaHostPort,
+    accessRequired: Boolean,
+    snapshot: CurrentMediaSnapshot?,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = rememberCouiHaptic()
+    val pagerState = rememberPagerState(initialPage = CURRENT_MEDIA_INITIAL_PAGE) { CURRENT_MEDIA_PAGE_COUNT }
+    val latestSnapshot by rememberUpdatedState(snapshot)
+    var activePage by remember { mutableIntStateOf(CURRENT_MEDIA_INITIAL_PAGE) }
+    var loadingPage by remember { mutableStateOf<Int?>(null) }
+    var requestedTrackKey by remember { mutableStateOf<String?>(null) }
+    var seeking by remember(snapshot?.title, snapshot?.durationMs) { mutableStateOf(false) }
+    val currentActivePage by rememberUpdatedState(activePage)
+    val currentLoadingPage by rememberUpdatedState(loadingPage)
+
+    LaunchedEffect(pagerState, host, accessRequired) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (page == currentActivePage || currentLoadingPage != null || !host.supported || accessRequired) return@collect
+            val action = if (page < currentActivePage) CurrentMediaAction.Previous else CurrentMediaAction.Next
+            activePage = page
+            loadingPage = page
+            requestedTrackKey = currentMediaTrackKey(latestSnapshot)
+            haptic(CouiHapticEffect.Switch)
+            host.control(action)
+            host.refresh()
+        }
+    }
+
+    LaunchedEffect(host, loadingPage, requestedTrackKey) {
+        if (loadingPage == null) return@LaunchedEffect
+        while (true) {
+            val next = host.refresh()
+            if (currentMediaTrackKey(next) != requestedTrackKey) {
+                loadingPage = null
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(180L)
+        }
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        modifier = modifier.height(108.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        pageSpacing = 12.dp,
+        beyondViewportPageCount = 1,
+        userScrollEnabled = host.supported && !accessRequired && !seeking && loadingPage == null,
+        key = { it },
+    ) { page ->
+        val pageOffset = pagerState.currentPage - page + pagerState.currentPageOffsetFraction
+        val distance = abs(pageOffset).coerceIn(0f, 1f)
+        val isActivePage = page == activePage
+        val pageSnapshot = snapshot.takeIf { isActivePage && loadingPage == null }
+        CurrentMediaSurface(
+            host = host,
+            accessRequired = accessRequired,
+            snapshot = pageSnapshot,
+            showContent = isActivePage && loadingPage == null,
+            interactive = isActivePage && loadingPage == null && pageSnapshot != null,
+            modifier = Modifier.fillMaxWidth().graphicsLayer {
+                val scale = 1f - distance * 0.08f
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f - distance * 0.30f
+            },
+            onSeekingChanged = { seeking = it },
+            haptic = haptic,
+        )
+    }
+}
+
+@Composable
+private fun CurrentMediaSurface(
+    host: CurrentMediaHostPort,
+    accessRequired: Boolean,
+    snapshot: CurrentMediaSnapshot?,
+    showContent: Boolean,
+    interactive: Boolean,
+    modifier: Modifier,
+    onSeekingChanged: (Boolean) -> Unit,
+    haptic: (CouiHapticEffect) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val artwork = snapshot?.artwork
+    val durationMs = snapshot?.durationMs?.coerceAtLeast(0L) ?: 0L
+    var seekPositionMs by remember(snapshot?.title, durationMs) {
+        mutableStateOf(snapshot?.positionMs?.coerceIn(0L, durationMs) ?: 0L)
+    }
+    var seeking by remember(snapshot?.title, durationMs) { mutableStateOf(false) }
+    LaunchedEffect(snapshot?.positionMs, durationMs) {
+        if (!seeking) {
+            seekPositionMs = snapshot?.positionMs?.coerceIn(0L, durationMs) ?: 0L
+        }
+    }
+    val progressFraction = if (durationMs > 0L) {
+        (seekPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val cardShape = RoundedCornerShape(20.dp)
+    val mediaWallpaperActive = LocalMediaRootWallpaper.current
+    val surfaceModifier = (if (mediaWallpaperActive) modifier.mediaHomeSurfaceBackground(cardShape) else modifier.clip(cardShape))
+        .combinedClickable(
+            enabled = interactive && host.supported && !accessRequired,
+            onClick = {
+                scope.launch {
+                    host.control(CurrentMediaAction.TogglePlayPause)
+                    host.refresh()
+                }
+            },
+        )
+        .pointerInput(durationMs, snapshot?.title, interactive) {
+            var activeSeek = false
+            var lastHapticStep = -1
+            fun updateSeek(x: Float, width: Float) {
+                val fraction = (x / width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                seekPositionMs = (fraction * durationMs).toLong()
+                val step = (fraction * 20f).toInt()
+                if (step != lastHapticStep) {
+                    lastHapticStep = step
+                    haptic(CouiHapticEffect.SteppingShort)
+                }
+            }
+            fun finishSeek() {
+                if (!activeSeek) return
+                activeSeek = false
+                seeking = false
+                onSeekingChanged(false)
+                haptic(CouiHapticEffect.Switch)
+                val position = seekPositionMs.coerceIn(0L, durationMs)
+                scope.launch {
+                    host.control(CurrentMediaAction.Seek, position)
+                    host.refresh()
+                }
+            }
+            if (interactive) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { position ->
+                        if (durationMs > 0L) {
+                            activeSeek = true
+                            seeking = true
+                            onSeekingChanged(true)
+                            haptic(CouiHapticEffect.Switch)
+                            updateSeek(position.x, size.width.toFloat())
+                        }
+                    },
+                    onDrag = { change, _ ->
+                        if (activeSeek) {
+                            change.consume()
+                            updateSeek(change.position.x, size.width.toFloat())
+                        }
+                    },
+                    onDragEnd = { finishSeek() },
+                    onDragCancel = { finishSeek() },
+                )
+            }
+        }
+    Card(
+        surfaceModifier,
+        cornerRadius = 20.dp,
+        colors = CardDefaults.defaultColors().let { defaults ->
+            if (mediaWallpaperActive) defaults.copy(color = Color.Transparent) else defaults
+        },
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(108.dp).clip(cardShape),
+        ) {
+
+            if (snapshot != null && durationMs > 0L) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progressFraction)
+                        .align(Alignment.CenterStart)
+                        .background(
+                            COUITheme.colorScheme.primary.copy(alpha = if (seeking) 0.28f else 0.16f),
+                        ),
+                )
+            }
+            if (showContent) {
+                Column(
+                    Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    if (accessRequired) {
+                        CurrentMediaAccessPlaceholder(onOpenSettings = { host.openAccessSettings() })
+                    } else if (!host.supported) {
+                        Text(
+                            text = stringResource(Res.string.current_media_unavailable),
+                            style = COUITheme.textStyles.bodyM,
+                            color = COUITheme.colorScheme.labelSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                Modifier.size(76.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(COUITheme.colorScheme.labelTertiary.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (artwork != null) {
+                                    Image(
+                                        bitmap = artwork,
+                                        contentDescription = null,
+                                        modifier = Modifier.matchParentSize(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                } else {
+                                    Text(
+                                        text = "♪",
+                                        style = COUITheme.textStyles.displayS,
+                                        color = COUITheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = snapshot?.title?.takeIf { it.isNotBlank() }
+                                        ?: stringResource(Res.string.current_media_no_track),
+                                    style = COUITheme.textStyles.headlineXS.copy(fontWeight = FontWeight.SemiBold),
+                                    color = COUITheme.colorScheme.labelPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = snapshot?.artist?.takeIf { it.isNotBlank() }
+                                        ?: stringResource(Res.string.current_media_unknown_artist),
+                                    style = COUITheme.textStyles.bodyM,
+                                    color = COUITheme.colorScheme.labelSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurrentMediaAccessPlaceholder(onOpenSettings: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(Res.string.current_media_access_required),
+            style = COUITheme.textStyles.bodyM,
+            color = COUITheme.colorScheme.labelPrimary,
+            textAlign = TextAlign.Center,
+        )
+        Button(
+            onClick = onOpenSettings,
+            minWidth = 0.dp,
+            minHeight = 34.dp,
+            cornerRadius = 17.dp,
+            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
+            colors = ButtonDefaults.buttonColors(
+                color = COUITheme.colorScheme.primary.copy(alpha = 0.12f),
+                contentColor = COUITheme.colorScheme.primary,
+            ),
+        ) {
+            Text(stringResource(Res.string.current_media_open_settings), style = COUITheme.textStyles.bodyS)
+        }
     }
 }
 
@@ -467,6 +841,7 @@ private fun DeviceGaugeSpeedDial(
     hasSpeed: Boolean,
     powerW: Double?,
     maxPowerW: Double,
+    maxInputPowerW: Double,
     boosting: Boolean,
 ) {
     val track = COUITheme.colorScheme.labelTertiary.copy(alpha = 0.18f)
@@ -475,7 +850,7 @@ private fun DeviceGaugeSpeedDial(
     val isRegen = powerW != null && powerW < -50.0
     val targetFraction = when {
         powerW == null || !powerW.isFinite() -> 0f
-        isRegen -> (abs(powerW) / (maxPowerW * 0.5)).coerceIn(0.0, 1.0).toFloat()
+        isRegen -> (abs(powerW) / maxInputPowerW).coerceIn(0.0, 1.0).toFloat()
         else -> (powerW / maxPowerW).coerceIn(0.0, 1.0).toFloat()
     }
     val animatedFraction by animateFloatAsState(
@@ -491,7 +866,7 @@ private fun DeviceGaugeSpeedDial(
     }
     val powerLabel = powerW?.takeIf { it.isFinite() }?.let {
         val kw = androidDeviceNumber(it / 1000.0, 1)
-        val maxKw = androidDeviceNumber(maxPowerW / 1000.0, 1)
+        val maxKw = androidDeviceNumber((if (isRegen) maxInputPowerW else maxPowerW) / 1000.0, 1)
         "$kw / $maxKw kW"
     }
     // 240-deg power arc spanning 150..390 deg drawn inside a strict square so it stays a true circle.
@@ -506,7 +881,7 @@ private fun DeviceGaugeSpeedDial(
             if (animatedFraction > 0.004f) {
                 val sweep = 240f * animatedFraction
                 if (isRegen) {
-                    drawArc(regenColor, 150f, sweep, false, Offset(left, top), arc, style = Stroke(stroke, cap = StrokeCap.Round))
+                    drawArc(regenColor, 390f, -sweep, false, Offset(left, top), arc, style = Stroke(stroke, cap = StrokeCap.Round))
                 } else {
                     val brush = Brush.linearGradient(
                         colors = listOf(Color(0xFF00D2FF), arcColor, if (animatedFraction >= 0.72f) Color(0xFFFF2D55) else arcColor),
@@ -632,12 +1007,17 @@ private fun DeviceGaugeTireSlot(
 internal fun AndroidDeviceGaugeSettingsPage(onBack: () -> Unit, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     val feedback = rememberDevicePageFeedback()
     val host = deviceHostSnapshot()
+    val themePreferences = LocalCouiThemePreferences.current
+    val updateThemePreferences = LocalCouiThemePreferencesUpdater.current
     var formulaShown by remember { mutableStateOf(false) }
     var formula by remember { mutableStateOf(AndroidDeviceGaugeFormula.DEFAULT_POWER_FORMULA) }
     val validFormula = remember(formula) { AndroidDeviceGaugeFormula.isValidFormula(formula) }
     var maxPowerShown by remember { mutableStateOf(false) }
     var maxPowerInput by remember { mutableStateOf(host.maxPowerW.toString()) }
     val validMaxPower = remember(maxPowerInput) { maxPowerInput.trim().toIntOrNull()?.let { it in 500..50_000 } == true }
+    var maxInputPowerShown by remember { mutableStateOf(false) }
+    var maxInputPowerInput by remember { mutableStateOf(host.maxInputPowerW.toString()) }
+    val validMaxInputPower = remember(maxInputPowerInput) { maxInputPowerInput.trim().toIntOrNull()?.let { it in 500..50_000 } == true }
     var boostThresholdShown by remember { mutableStateOf(false) }
     var boostThresholdInput by remember { mutableStateOf(host.boostThresholdW.toString()) }
     val validBoostThreshold = remember(boostThresholdInput) { boostThresholdInput.trim().toIntOrNull()?.let { it in 500..50_000 } == true }
@@ -651,7 +1031,7 @@ internal fun AndroidDeviceGaugeSettingsPage(onBack: () -> Unit, onOpen: (String)
                 summary = (if (validFormula) "" else stringResource(Res.string.device_parity_cgs_formula_error) + "\n") +
                     stringResource(Res.string.device_parity_cgs_formula_summary) + "\n" + stringResource(Res.string.device_parity_cgs_current_summary),
                 onDismissRequest = { formulaShown = false }, customContent = {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
                         InputPreference(value = formula, onValueChange = { formula = it.take(AndroidDeviceGaugeFormula.MAX_FORMULA_LENGTH) },
                             title = stringResource(Res.string.device_parity_cgs_power_formula), hint = AndroidDeviceGaugeFormula.DEFAULT_POWER_FORMULA, maxCount = AndroidDeviceGaugeFormula.MAX_FORMULA_LENGTH)
                     }
@@ -666,7 +1046,7 @@ internal fun AndroidDeviceGaugeSettingsPage(onBack: () -> Unit, onOpen: (String)
                 summary = (if (validMaxPower) "" else stringResource(Res.string.device_parity_cgs_max_power_error) + "\n") +
                     stringResource(Res.string.device_parity_cgs_max_power_summary),
                 onDismissRequest = { maxPowerShown = false }, customContent = {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
                         InputPreference(
                             value = maxPowerInput,
                             onValueChange = { maxPowerInput = it.filter(Char::isDigit).take(5) },
@@ -683,11 +1063,32 @@ internal fun AndroidDeviceGaugeSettingsPage(onBack: () -> Unit, onOpen: (String)
                         feedback.host(DeviceHostAction.GaugeMaxPower, mapOf("watts" to maxPowerInput.trim()))
                     })
             }
+            CouiOverlayDialog(show = maxInputPowerShown, title = stringResource(Res.string.device_parity_cgs_input_power),
+                summary = (if (validMaxInputPower) "" else stringResource(Res.string.device_parity_cgs_max_power_error) + "\n") +
+                    stringResource(Res.string.device_parity_cgs_input_power_summary),
+                onDismissRequest = { maxInputPowerShown = false }, customContent = {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
+                        InputPreference(
+                            value = maxInputPowerInput,
+                            onValueChange = { maxInputPowerInput = it.filter(Char::isDigit).take(5) },
+                            title = stringResource(Res.string.device_parity_cgs_input_power),
+                            hint = "4000",
+                            maxCount = 5,
+                        )
+                    }
+                }) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction(stringResource(Res.string.device_parity_cgs_formula_cancel)) { maxInputPowerShown = false },
+                    positive = DialogButtonBarAction(stringResource(Res.string.device_parity_cgs_formula_save), enabled = validMaxInputPower, recommended = true) {
+                        maxInputPowerShown = false
+                        feedback.host(DeviceHostAction.GaugeMaxInputPower, mapOf("watts" to maxInputPowerInput.trim()))
+                    })
+            }
             CouiOverlayDialog(show = boostThresholdShown, title = stringResource(Res.string.device_parity_cgs_boost_threshold),
                 summary = (if (validBoostThreshold) "" else stringResource(Res.string.device_parity_cgs_max_power_error) + "\n") +
                     stringResource(Res.string.device_parity_cgs_boost_threshold_summary),
                 onDismissRequest = { boostThresholdShown = false }, customContent = {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
                         InputPreference(
                             value = boostThresholdInput,
                             onValueChange = { boostThresholdInput = it.filter(Char::isDigit).take(5) },
@@ -744,6 +1145,13 @@ internal fun AndroidDeviceGaugeSettingsPage(onBack: () -> Unit, onOpen: (String)
                         )
                     }
                     item {
+                        ArrowPreference(
+                            title = stringResource(Res.string.device_parity_cgs_input_power),
+                            summary = host.maxInputPowerW.toString() + " W",
+                            onClick = { maxInputPowerInput = host.maxInputPowerW.toString(); maxInputPowerShown = true },
+                        )
+                    }
+                    item {
                         val boostStyles = listOf("warp", "aurora", "sustained", "off")
                         val boostLabels = listOf(
                             stringResource(Res.string.device_parity_cgs_boost_warp),
@@ -785,6 +1193,33 @@ internal fun AndroidDeviceGaugeSettingsPage(onBack: () -> Unit, onOpen: (String)
                         ArrowPreference(
                             title = stringResource(Res.string.device_parity_cgs_power_formula),
                             onClick = { formula = host.powerFormula.ifBlank { AndroidDeviceGaugeFormula.DEFAULT_POWER_FORMULA }; formulaShown = true },
+                        )
+                    }
+                }
+            }
+        }
+        item("music") {
+            PreferenceCategory(title = stringResource(Res.string.device_parity_cgs_music_category))
+            Card(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                CardListGroup {
+                    item {
+                        SwitchPreference(
+                            title = stringResource(Res.string.device_parity_cgs_music_card_visible),
+                            summary = stringResource(Res.string.device_parity_cgs_music_card_visible_summary),
+                            checked = themePreferences.musicCardVisible,
+                            onCheckedChange = { checked ->
+                                updateThemePreferences(themePreferences.copy(musicCardVisible = checked))
+                            },
+                        )
+                    }
+                    item {
+                        SwitchPreference(
+                            title = stringResource(Res.string.device_parity_cgs_media_artwork_background),
+                            summary = stringResource(Res.string.device_parity_cgs_media_artwork_background_summary),
+                            checked = themePreferences.currentMediaArtworkBackgroundEnabled,
+                            onCheckedChange = { checked ->
+                                updateThemePreferences(themePreferences.copy(currentMediaArtworkBackgroundEnabled = checked))
+                            },
                         )
                     }
                 }

@@ -27,7 +27,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * 门控包装：主判据是仪表代际（新仪表 gen3 才显示），themeShopFlag 只作辅助（明确为 "0" 也隐藏）。
- * 代际取 meterInductiveGeneration（感应解锁 3.0 + hmiBleMacEnable），与壁纸/设备页同一口径。
+ * 代际取 meterInductiveGeneration（只看感应解锁 3.0 能力字段），与壁纸/设备页同一口径。
  */
 internal fun androidThemeShopEnabled(state: AppState, home: JsonObject = androidMediaVehicleHome(state)): Boolean =
     androidThemeShopGate(meterInductiveGeneration(home, state.vehicle?.raw), home.text("themeShopFlag"), state.vehicle != null)
@@ -345,7 +345,7 @@ internal fun AndroidMediaThemeDetailPage(
                 AndroidMediaNote(stringResource(Res.string.tshop_no_preview))
             } else {
                 val main = images.firstOrNull() ?: cover
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), insideMargin = PaddingValues(0.dp)) {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), insideMargin = PaddingValues(0.dp)) {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                         AndroidMediaRemoteImage(session, main.orEmpty(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
@@ -353,7 +353,7 @@ internal fun AndroidMediaThemeDetailPage(
             }
         }
         if (cover != null && video != null) item("video") {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), insideMargin = PaddingValues(0.dp)) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), insideMargin = PaddingValues(0.dp)) {
                 Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                         AndroidMediaRemoteImage(session, cover, stringResource(Res.string.tshop_video_cover), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

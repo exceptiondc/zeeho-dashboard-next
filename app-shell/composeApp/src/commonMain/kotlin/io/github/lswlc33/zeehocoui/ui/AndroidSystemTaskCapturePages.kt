@@ -302,7 +302,7 @@ internal fun AndroidSystemCapturePage(state: AppState, onBack: () -> Unit, modif
                     positive = DialogButtonBarAction(stringResource(Res.string.asp_ccap_diag_copy)) { session.run("capture.copy") })
             }
         }) {
-        item("intro") { Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+        item("intro") { Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             Text(stringResource(Res.string.asp_ccap_intro), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary, modifier = Modifier.padding(16.dp))
         } }
         if (native) {
@@ -345,7 +345,7 @@ internal fun AndroidSystemCapturePage(state: AppState, onBack: () -> Unit, modif
 
 @Composable
 private fun AndroidCaptureStep(index: Int, title: String, hint: String? = null, badge: String? = null, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(COUITheme.colorScheme.containerThemeHalftone), contentAlignment = Alignment.Center) {

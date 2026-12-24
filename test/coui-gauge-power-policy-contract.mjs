@@ -19,24 +19,24 @@ const keys = text => [...text.matchAll(/<string name="([^"]+)"/g)].map(match => 
 assert.deepEqual(keys(resources[0]), keys(resources[1]), 'gauge settings bilingual keys');
 for (const key of ['cgs_formula_cancel', 'cgs_formula_save']) assert.ok(keys(resources[0]).includes(key), key);
 for (const text of resources) for (const token of ['45', '5', '256', '+ - * /', '(x - 1500)*20']) assert.ok(text.includes(token), token);
-const settings = readFileSync(path.join(source, 'CouiGaugeSettingsPage.kt'), 'utf8');
-for (const api of ['CouiPage(', 'CardListGroup', 'SwitchPreference(', 'registerOnSharedPreferenceChangeListener', 'unregisterOnSharedPreferenceChangeListener']) assert.ok(settings.includes(api), api);
-assert.doesNotMatch(settings, /\bInputPreference\b/);
-const overlays = settings.slice(settings.indexOf('overlays = {'), settings.indexOf('item(key = "gauge_speed")'));
-const powerRow = settings.slice(settings.indexOf('item(key = "gauge_power")'), settings.indexOf('item(key = "gauge_external")'));
-assert.match(overlays, /CouiOverlayLifetime\s*\{\s*OverlayInputDialog\(/);
-assert.match(overlays, /summary = summary,/);
-for (const key of ['cgs_formula_summary', 'cgs_current_summary', 'cgs_formula_error']) {
-  assert.ok(overlays.includes(key), key + ' belongs in the dialog');
-  assert.equal(settings.split(key).length, 2, key + ' is not duplicated outside the dialog');
-}
-assert.match(powerRow, /ArrowPreference\([\s\S]*draftFormula = preferences\.powerFormula\s+showFormulaDialog = true/);
-assert.match(overlays, /value = draftFormula,\s+onValueChange = \{ draftFormula = it \}/);
-assert.match(overlays, /maxCount = CouiGaugePowerPolicy\.MAX_FORMULA_LENGTH/);
-assert.match(overlays, /negative = DialogButtonBarAction\([^\n]*onClick = dismissFormula\)/);
-assert.match(overlays, /positive = DialogButtonBarAction\([^\n]*enabled = validDraft\)\s*\{[\s\S]*if \(showFormulaDialog && CouiGaugePowerPolicy\.isValidFormula\(formula\)\) \{\s*store\.edit\(\)\.putString\(CouiGaugePowerPolicy\.KEY_POWER_FORMULA, formula\)\.apply\(\)/);
-assert.equal(settings.match(/\.putString\(/g)?.length, 1, 'Save is the only formula write');
-assert.match(settings, /dismissFormula: \(\) -> Unit = \{ showFormulaDialog = false \}/);
-assert.match(overlays, /onDismissRequest = dismissFormula/);
-assert.match(settings, /if \(showFormulaDialog\) dismissFormula\(\) else onBack\(\)/);
-console.log('Gauge settings: bilingual resources and formula dialog contracts passed');
+const formula = readFileSync(path.join(root, 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceGaugeFormula.kt'), 'utf8');
+const page = readFileSync(path.join(root, 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceGaugePages.kt'), 'utf8');
+for (const [token, label] of [
+  ['internal object AndroidDeviceGaugeFormula', 'shared formula object'],
+  ['DEFAULT_POWER_FORMULA = "(x - 1500)*20"', 'default formula'],
+  ['PREFERENCES_NAME = "coui-gauge"', 'canonical preference store'],
+  ['KEY_POWER_FORMULA = "power_formula"', 'formula preference key'],
+  ['KEY_GPS_ABOVE_45 = "gps_above_45"', 'GPS preference key'],
+  ['MAX_FORMULA_LENGTH = 256', 'formula length limit'],
+  ['fun isValidFormula(formula: String): Boolean', 'formula validation'],
+  ['fun evaluate(formula: String, x: Double): Double?', 'formula evaluation'],
+  ['fun currentAmps(powerW: Double?, voltageV: Double?): Double?', 'current derivation'],
+]) assert.ok(formula.includes(token), label);
+for (const token of ['DeviceHostAction.GaugeFormula', 'DeviceHostAction.GaugeMaxPower', 'DeviceHostAction.GaugeBoostThreshold', 'DeviceHostAction.GaugeGps', 'DeviceHostAction.GaugeBoostStyle', 'validFormula']) assert.ok(page.includes(token), token + ' is wired from shared settings');
+assert.match(page, /feedback\.host\(DeviceHostAction\.GaugeFormula, mapOf\("formula" to formula\)\)/);
+assert.match(page, /feedback\.host\(DeviceHostAction\.GaugeMaxPower/);
+assert.match(page, /feedback\.host\(DeviceHostAction\.GaugeBoostThreshold/);
+assert.match(page, /feedback\.host\(DeviceHostAction\.GaugeGps/);
+assert.match(page, /feedback\.host\(DeviceHostAction\.GaugeBoostStyle/);
+assert.match(page, /AndroidDeviceGaugeFormula\.isValidFormula\(formula\)/);
+console.log('Gauge settings: shared formula constants, validation and Android host action contracts passed');

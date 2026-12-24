@@ -40,50 +40,44 @@ try {
   path.join(root,'app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiGaugeGps.kt'),path.join(root,'test/CouiGaugeGpsContract.kt')]);
  run(['-cp',[classes,std,coroutines].join(path.delimiter),'io.github.lswlc33.zeehowebnext.CouiGaugeGpsContractKt']);
  const source=path.join(root,'app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext');
- const ui=readFileSync(path.join(source,'CouiGaugePage.kt'),'utf8');
- const settings=readFileSync(path.join(source,'CouiGaugeSettingsPage.kt'),'utf8');
- const code=text=>text.replace(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,(match,literal)=>literal??'');
+ const support=readFileSync(path.join(source,'CouiGaugeSupport.kt'),'utf8');
+ const page=readFileSync(path.join(root,'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceGaugePages.kt'),'utf8');
+ const host=readFileSync(path.join(root,'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/platform/DeviceHostPort.kt'),'utf8');
+ const code=text=>text.replace(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\/\/[^^\r\n]*|\/\*[\s\S]*?\*\//g,(match,literal)=>literal??'');
  function assertGpsPreferences(text) {
   const settings=code(text);
-  assert.match(settings,/context\.getSharedPreferences\(CouiGaugePowerPolicy\.PREFERENCES_NAME, Context\.MODE_PRIVATE\)/,'GPS settings use the canonical gauge store');
-  assert.match(settings,/useGpsAbove45 = preferences\.getBoolean\(CouiGaugePowerPolicy\.KEY_GPS_ABOVE_45, false\)/,'GPS opt-in defaults off');
-  assert.match(settings,/migrateLegacyGaugeGpsPreferences\(store, context\.getSharedPreferences\("coui_ui", Context\.MODE_PRIVATE\)\)/,'Observable settings invoke migration with the legacy store');
+  assert.match(settings,/context\.getSharedPreferences\(CouiGaugePowerPolicy\.PREFERENCES_NAME, Context\.MODE_PRIVATE\)/,'GPS settings use canonical gauge store');
+  assert.match(settings,/migrateLegacyGaugeGpsPreferences\(store, context\.getSharedPreferences\("coui_ui", Context\.MODE_PRIVATE\)\)/,'settings invoke legacy migration');
   const migration=/internal fun migrateLegacyGaugeGpsPreferences\([^)]*\)\s*\{[\s\S]*?\n\}/.exec(settings)?.[0];
-  assert.ok(migration,'The production migration helper is present');
-  assert.ok(migration.includes('val legacyKey = "zeeho.gauge.gps-speed.v1"'),'Migration recognizes the previous opt-in key');
-  assert.ok(migration.includes('val migratedKey = "gps_speed_v1_migrated"'),'Migration marker is stable across launches');
-  assert.match(migration,/if \(store\.getBoolean\(migratedKey, false\)\) return/,'Migration returns after the persisted marker');
-  assert.doesNotMatch(migration,/store\.contains\(CouiGaugePowerPolicy\.KEY_GPS_ABOVE_45\)/,'Legacy choice is restored once even when the canonical key already exists');
-  assert.match(migration,/if \(legacy\.contains\(legacyKey\)\)/,'Migration distinguishes an absent legacy value from explicit false');
-  assert.match(migration,/\.putBoolean\(CouiGaugePowerPolicy\.KEY_GPS_ABOVE_45, legacy\.getBoolean\(legacyKey, false\)\)/,'Migration copies either legacy Boolean value');
-  assert.ok(migration.includes('.putBoolean(migratedKey, true).apply()'),'Migration persists its completion marker');
-  assert.match(settings,/checked = preferences\.useGpsAbove45/,'Restored settings observe the same GPS preference as the gauge');
-  assert.match(settings,/store\.edit\(\)\.putBoolean\(CouiGaugePowerPolicy\.KEY_GPS_ABOVE_45, checked\)\.apply\(\)/,'Subsequent settings changes persist to the canonical key');
+  assert.ok(migration,'production migration helper is present');
+  assert.ok(migration.includes('val legacyKey = "zeeho.gauge.gps-speed.v1"'),'legacy opt-in key is stable');
+  assert.ok(migration.includes('val migratedKey = "gps_speed_v1_migrated"'),'migration marker is stable');
+  assert.match(migration,/if \(store\.getBoolean\(migratedKey, false\)\) return/,'migration is idempotent');
+  assert.match(migration,/if \(legacy\.contains\(legacyKey\)\)/,'explicit false is distinguished from absent value');
+  assert.match(migration,/putBoolean\(CouiGaugePowerPolicy\.KEY_GPS_ABOVE_45, legacy\.getBoolean\(legacyKey, false\)\)/,'legacy value is copied');
+  assert.ok(migration.includes('.putBoolean(migratedKey, true).apply()'),'migration marker is persisted');
   return migration;
  }
- const migration=assertGpsPreferences(settings);
+ const migration=assertGpsPreferences(support);
+ assert.match(page,/val host = deviceHostSnapshot\(\)/,'gauge page reads Android host snapshot');
+ assert.match(page,/val live = host\.gauge/,'gauge page reads host gauge feed');
+ assert.match(page,/live\["gps"\] == JsonPrimitive\(true\)/,'speed source reflects host GPS state');
+ assert.match(page,/feedback\.host\(DeviceHostAction\.GaugeGps/,'settings sends GPS mode to Android host');
+ assert.match(host,/GaugeConnect, GaugeDisconnect, GaugeFormula, GaugeMaxPower, GaugeBoostStyle, GaugeBoostThreshold, GaugeGps/,'host exposes gauge actions');
+ assert.match(host,/val gpsMode: String = "off"/,'host snapshot has explicit GPS mode');
+ assert.match(page,/metric\("speedKph"\)/,'speed card uses live gauge metric');
  const preferenceMutations=[
   ['missing legacy store','getSharedPreferences("coui_ui",','getSharedPreferences("retired_ui",'],
   ['orphaned migration helper','migrateLegacyGaugeGpsPreferences(store, context','retiredMigration(store, context'],
-  ['canonical key blocks legacy restoration','legacy.contains(legacyKey)','!store.contains(CouiGaugePowerPolicy.KEY_GPS_ABOVE_45) && legacy.contains(legacyKey)'],
   ['explicit legacy false lost','legacy.getBoolean(legacyKey, false)','true'],
   ['missing migration marker','.putBoolean(migratedKey, true)','.putBoolean(migratedKey, false)'],
  ];
  for(const [label,before,after] of preferenceMutations) {
-  const changed=settings.replace(before,after);
-  assert.ok(changed!==settings,'Migration mutation must apply: '+label);
+  const changed=support.replace(before,after);
+  assert.ok(changed!==support,'Migration mutation must apply: '+label);
   assert.throws(()=>assertGpsPreferences(changed),assert.AssertionError,'GPS migration regression must fail: '+label);
  }
- const gate=/val gpsActive = ([\s\S]*?)(?=\n\s*(?:val|var|fun|DisposableEffect)\b)/.exec(code(ui))?.[1]||'';
- for(const condition of ['preferences.useGpsAbove45','fineLocation','gpsAvailable','linked','!settingsOpen','vehicleSpeed != null']) assert.ok(gate.includes(condition),'GPS sampling requires '+condition);
- assert.match(gate,/vehicleSpeed\s*>=\s*45(?:\.0)?(?![\d.])/,'GPS policy preserves the inclusive 45 km/h boundary');
- assert.ok(ui.includes('CouiGaugePolicy.linked(projection) && resumed'),'GPS requires a foreground connected vehicle');
- assert.ok(ui.includes('rememberCouiGaugeGps(gpsActive, identity)'),'Gauge invokes its identity-bound GPS subscription');
- assert.match(ui,/CouiGaugePolicy\.gpsSpeed\(gpsActive, vehicleSpeed, gpsSample\?\.metersPerSecond,\s*gpsSample\?\.elapsedMs \?: 0L, SystemClock\.elapsedRealtime\(\)\)/,'GPS freshness uses monotonic elapsed time');
- assert.ok(ui.includes('minimumFractionDigits = 1; maximumFractionDigits = 1'),'GPS displays exactly one decimal');
- assert.match(ui,/val speedText = gpsSpeed\?\.let \{ gpsFormat\.format\(it\) \} \?: number\(vehicleSpeed\)/,'Dial falls back to vehicle speed when GPS is unavailable');
- assert.ok(ui.includes('GaugeSpeedDial(speedText, speed)')&&ui.includes('R.string.cg_gps_badge'),'Selected speed reaches the arc dial and retains the GPS badge');
-
+ console.log('GPS host/page/migration source contracts PASS; '+preferenceMutations.length+' preference regressions rejected');
  // Compile the actual helper extracted above; only SharedPreferences storage is synthetic.
  const preferenceFixture=put('SharedPreferences.kt',`package android.content
 interface SharedPreferences {

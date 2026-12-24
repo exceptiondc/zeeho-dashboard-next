@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.navigation.CouiRoute as AppRoute
 import io.github.lswlc33.zeehocoui.navigation.parseCouiRoute
+import io.github.lswlc33.zeehocoui.platform.LocalCurrentMediaHostPort
 import io.github.lswlc33.zeehocoui.profile.SharedProfileHost
 import io.github.lswlc33.zeehocoui.resources.*
 import io.github.lswlc33.zeehocoui.theme.CouiThemePreferences
@@ -18,7 +19,10 @@ import io.github.lswlc33.zeehocoui.vehicle.settings.VehicleSettingsPage
 import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Contacts
+import io.github.suqi8.coui.kmp.icon.extended.Recording
+import io.github.suqi8.coui.kmp.icon.extended.ScreenMirroring
 import io.github.suqi8.coui.kmp.icon.extended.Settings
+import io.github.suqi8.coui.kmp.icon.extended.Tasks
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.flow.collectLatest
@@ -96,62 +100,100 @@ internal fun DashboardPage(
                 if (target == null && !scrolling && settled != tab) tab = settled
             }
     }
-    CouiNavigationMaterialHost(navigationBar = {
-        val colors = FloatingNavigationBarDefaults.itemColors(selectedColor = COUITheme.colorScheme.primary)
-        FloatingNavigationBar(Modifier.align(Alignment.BottomCenter)) {
-            FloatingNavigationBarItem(tab == 0, { tab = 0 }, CouiMaterialSymbols.VehicleScooter,
-                stringResource(Res.string.ios_home), colors = colors)
-            FloatingNavigationBarItem(tab == 1, { tab = 1 }, CouiMaterialSymbols.Settings,
-                stringResource(Res.string.ios_vehicle_settings), colors = colors)
-            FloatingNavigationBarItem(tab == 2, { tab = 2 }, COUIIcons.Contacts,
-                stringResource(Res.string.ios_profile), colors = colors)
+    val currentMediaPort = LocalCurrentMediaHostPort.current
+    val currentMediaSnapshot by currentMediaPort.snapshot.collectAsState()
+    LaunchedEffect(currentMediaPort) {
+        while (true) {
+            currentMediaPort.refresh()
+            kotlinx.coroutines.delay(900)
         }
-    }) {
-        CompositionLocalProvider(LocalCouiBottomBarClearance provides 86.dp) {
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 2, key = { it }) { page ->
-                val bar = rememberSharedCommonTopBarState()
-                val emptyAccount = state.accountsLoaded && state.accounts.isEmpty()
-                val onProfileIconClick = rememberProfileTopBarIconClick()
-                val profileTrailing: @Composable RowScope.() -> Unit = {
-                    if (page == 2) {
-                        IconButton(onClick = onProfileIconClick) {
-                            Icon(ProfileTopBarIcon, contentDescription = null)
+    }
+    CurrentMediaArtworkBackgroundHost(
+        enabled = preferences.currentMediaArtworkBackgroundEnabled && tab == 0,
+        artwork = currentMediaSnapshot?.artwork,
+    ) {
+        val twinGaugeSupported = remember(state.vehicle?.raw) {
+            meterInductiveGeneration(null, state.vehicle?.raw) != 3
+        }
+        var firmwareChange by remember { mutableIntStateOf(0) }
+        CouiNavigationMaterialHost(modifier = firmwareTransition(firmwareChange), navigationBar = {
+            val colors = FloatingNavigationBarDefaults.itemColors(selectedColor = COUITheme.colorScheme.primary)
+            FloatingAccessoryNavigationBar(
+                Modifier.align(Alignment.BottomCenter),
+                startAccessory = {
+                    FloatingNavigationBarAccessory(
+                        onClick = { onOpen(AppRoute.RideDay(androidRideToday(state))) },
+                        icon = COUIIcons.Recording,
+                        contentDescription = stringResource(Res.string.secondary_cf_ride),
+                    )
+                },
+                endAccessory = {
+                    FloatingNavigationBarAccessory(
+                        onClick = { onOpen(if (twinGaugeSupported) AppRoute.Gauge else AppRoute.Tasks) },
+                        icon = if (twinGaugeSupported) COUIIcons.ScreenMirroring else COUIIcons.Tasks,
+                        contentDescription = stringResource(
+                            if (twinGaugeSupported) Res.string.device_parity_cg_title else Res.string.profile_shared_tasks,
+                        ),
+                    )
+                },
+            ) {
+                FloatingNavigationBarItem(tab == 0, { tab = 0 }, CouiMaterialSymbols.VehicleScooter,
+                    stringResource(Res.string.ios_home), colors = colors)
+                FloatingNavigationBarItem(tab == 1, { tab = 1 }, CouiMaterialSymbols.Settings,
+                    stringResource(Res.string.ios_vehicle_settings), colors = colors)
+                FloatingNavigationBarItem(tab == 2, { tab = 2 }, COUIIcons.Contacts,
+                    stringResource(Res.string.ios_profile), colors = colors)
+            }
+        }) {
+            CompositionLocalProvider(LocalCouiBottomBarClearance provides 86.dp) {
+                Box(Modifier.fillMaxSize()) {
+                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 2, key = { it }) { page ->
+                        val bar = rememberSharedCommonTopBarState()
+                        val emptyAccount = state.accountsLoaded && state.accounts.isEmpty()
+                        val onProfileIconClick = rememberProfileTopBarIconClick()
+                        val profileTrailing: @Composable RowScope.() -> Unit = {
+                            if (page == 2) {
+                                IconButton(onClick = onProfileIconClick) {
+                                    Icon(ProfileTopBarIcon, contentDescription = null)
+                                }
+                            }
+                        }
+                        val header: @Composable RowScope.() -> Unit = {
+                            if (emptyAccount) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IconButton(onClick = { bar.settings = true }) {
+                                        Icon(COUIIcons.Settings, stringResource(Res.string.secondary_home_topbar_settings))
+                                    }
+                                    profileTrailing()
+                                }
+                            } else SharedCommonTopBarActions(bar, trailing = profileTrailing)
+                        }
+                        val overlays: @Composable () -> Unit = {
+                            SharedCommonTopBarSheets(repository, state, bar, preferences, onThemeChange, ::open,
+                                nativeEntries = { openAfterDismiss -> SharedNativeSettingsEntries(widgetsAvailable, openAfterDismiss) })
+                        }
+                        when {
+                            page == 0 -> HomePage(repository, state, initialTask, pendingControl, surfaceError, onDismissPending,
+                                modifier = Modifier.fillMaxSize(), onOpen = onOpen, iosDiagnosticsEnabled = iosDiagnosticsEnabled,
+                                pageActive = tab == 0 && pagerState.currentPage == 0 && pagerState.settledPage == 0 && !pagerState.isScrollInProgress,
+                                onFirmwareChanged = { firmwareChange++ }, actions = header, overlays = overlays)
+                            page == 1 -> VehicleSettingsPage(settingsPort, modifier = Modifier.fillMaxSize(), actions = header,
+                                pageActive = tab == 1 && pagerState.currentPage == 1 && pagerState.settledPage == 1 && !pagerState.isScrollInProgress,
+                                onOpen = ::open, overlays = overlays)
+                            else -> SharedProfileHost(state = state, onOpen = ::open, modifier = Modifier.fillMaxSize(),
+                                refreshing = task.busy || state.busy,
+                                onRefresh = { task.run { repository.refreshForUi() } }, actions = header, overlays = overlays,
+                                onAppSettings = { bar.settings = true },
+                                androidFeaturesAvailable = androidFeaturesAvailable,
+                                tasksAvailable = tasksAvailable,
+                                iosDiagnosticsEnabled = iosDiagnosticsEnabled,
+                                onOpenDiagnostics = { onOpen(AppRoute.IosDiagnostics) })
                         }
                     }
-                }
-                val header: @Composable RowScope.() -> Unit = {
-                    if (emptyAccount) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(onClick = { bar.settings = true }) {
-                                Icon(COUIIcons.Settings, stringResource(Res.string.secondary_home_topbar_settings))
-                            }
-                            profileTrailing()
-                        }
-                    } else SharedCommonTopBarActions(bar, trailing = profileTrailing)
-                }
-                val overlays: @Composable () -> Unit = {
-                    SharedCommonTopBarSheets(repository, state, bar, preferences, onThemeChange, ::open,
-                        nativeEntries = { openAfterDismiss -> SharedNativeSettingsEntries(widgetsAvailable, openAfterDismiss) })
-                }
-                when {
-                    page == 0 -> HomePage(repository, state, initialTask, pendingControl, surfaceError, onDismissPending,
-                        modifier = Modifier.fillMaxSize(), onOpen = onOpen, iosDiagnosticsEnabled = iosDiagnosticsEnabled,
-                        pageActive = tab == 0 && pagerState.currentPage == 0 && pagerState.settledPage == 0 && !pagerState.isScrollInProgress,
-                        actions = header, overlays = overlays)
-                    page == 1 -> VehicleSettingsPage(settingsPort, modifier = Modifier.fillMaxSize(), actions = header,
-                        pageActive = tab == 1 && pagerState.currentPage == 1 && pagerState.settledPage == 1 && !pagerState.isScrollInProgress,
-                        onOpen = ::open, overlays = overlays)
-                    else -> SharedProfileHost(state = state, onOpen = ::open, modifier = Modifier.fillMaxSize(),
-                        refreshing = task.busy || state.busy,
-                        onRefresh = { task.run { repository.refreshForUi() } }, actions = header, overlays = overlays,
-                        onAppSettings = { bar.settings = true },
-                        androidFeaturesAvailable = androidFeaturesAvailable,
-                        tasksAvailable = tasksAvailable,
-                        iosDiagnosticsEnabled = iosDiagnosticsEnabled,
-                        onOpenDiagnostics = { onOpen(AppRoute.IosDiagnostics) })
+                    FloatingNavigationBarScrim(Modifier.align(Alignment.BottomCenter))
                 }
             }
         }

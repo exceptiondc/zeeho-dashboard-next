@@ -688,8 +688,8 @@ public final class UpdateChecker {
         RequestToken token = new RequestToken(c); JSONArray items = new JSONArray();
         try {
             if (isCiChannel()) return new JSONObject().put("line", token.line).put("epoch", token.epoch).put("sources", items).toString();
-            for (int i = 0; i < RemoteSources.count(token.line); i++) items.put(new JSONObject()
-                .put("id", RemoteSources.sourceId(token.line, i)).put("name", RemoteSources.sourceName(token.line, i)));
+            for (int i = 0; i < RemoteSources.apkSourceCount(); i++) items.put(new JSONObject()
+                .put("id", RemoteSources.apkSourceId(i)).put("name", RemoteSources.apkSourceName(i)));
             return new JSONObject().put("line", token.line).put("epoch", token.epoch).put("sources", items).toString();
         } catch (Exception ignored) { return "{}"; }
     }
@@ -774,15 +774,15 @@ public final class UpdateChecker {
         if (child == null) return;
         dialogTicket = child;
         try {
-            int n = RemoteSources.count(metadata.line);
+            int n = RemoteSources.apkSourceCount();
             String[] names = new String[n];
-            for (int i = 0; i < n; i++) names[i] = RemoteSources.sourceName(metadata.line, i);
+            for (int i = 0; i < n; i++) names[i] = RemoteSources.apkSourceName(i);
             int[] selection = {-1};
             DialogInterface.OnClickListener act = (d, which) -> {
                 if (selection[0] < 0 || !canUseSourcePicker(activity, metadata, child, (AlertDialog) d)) return;
                 int index = selection[0];
-                String id = RemoteSources.sourceId(metadata.line, index);
-                String url = RemoteSources.sourceUrl(metadata.line, index, root(metadata.line), APK_REL);
+                String id = RemoteSources.apkSourceId(index);
+                String url = RemoteSources.apkSourceUrl(metadata.line, id, root(metadata.line), APK_REL);
                 if (which == DialogInterface.BUTTON_NEGATIVE) {
                     // 系统的 onDismiss 是异步回调；先消费票据，避免排队的旧点击重复复制。
                     DialogCoordinator.release(child);
@@ -897,6 +897,8 @@ public final class UpdateChecker {
             AppLog.Scope scope = RemoteSources.logScope(activity, "app-update-download");
             try {
                 token.check(); File directory = UpdateProvider.prepareDirectory(activity); cleanupCache(activity);
+                // 下载文件使用 CREATE_NEW，不支持从上次中断的残片续传；先清掉残片再走缓存或来源回退。
+                part.delete();
                 File[] cached = directory.listFiles((dir, name) -> name.startsWith("v" + metadata.code + "-") && name.endsWith(".apk"));
                 if (cached != null) for (File candidate : cached) {
                     token.check();
@@ -908,7 +910,36 @@ public final class UpdateChecker {
                         break;
                     } catch (IOException invalid) { part.delete(); }
                 }
-                if (!part.exists()) downloadBytes(activity, token.url, part, token, pd, scope);
+                if (!part.exists()) {
+                    int preferred = RemoteSources.apkSourceIndex(token.sourceId);
+                    if (metadata.ci == null && preferred >= 0) {
+                        boolean downloaded = false;
+                        for (int offset = 0; offset < RemoteSources.apkSourceCount(); offset++) {
+                            token.check();
+                            int index = (preferred + offset) % RemoteSources.apkSourceCount();
+                            String sourceId = RemoteSources.apkSourceId(index);
+                            try {
+                                if (token instanceof DownloadToken) {
+                                    token.progressBytes = 0;
+                                    token.totalBytes = 0;
+                                }
+                                String sourceUrl = RemoteSources.apkSourceUrl(metadata.line, sourceId, root(metadata.line), APK_REL);
+                                downloadBytes(activity, sourceUrl, part, token, pd, scope, sourceId);
+                                token.check();
+                                String rejected = verify(activity, part, metadata);
+                                if (rejected != null) throw new IOException(rejected);
+                                downloaded = true;
+                                break;
+                            } catch (Exception failedSource) {
+                                part.delete();
+                                if (token.cancelled() || Thread.currentThread().isInterrupted()) throw failedSource;
+                            }
+                        }
+                        if (!downloaded) throw new IOException("All APK sources failed");
+                    } else {
+                        downloadBytes(activity, token.url, part, token, pd, scope, token.sourceId);
+                    }
+                }
                 token.check(); String rejected = verify(activity, part, metadata);
                 if (rejected != null) throw new IOException(rejected);
                 token.check();
@@ -916,7 +947,7 @@ public final class UpdateChecker {
                 token.installUri = UpdateProvider.pin(activity, token.apk, metadata); token.check();
             } catch (Exception failure) {
                 part.delete(); if (!token.handedOff) token.apk.delete();
-                if (!token.cancelled()) { Log.w(TAG, "selected update source failed"); error = activity.getString(R.string.update_source_failed); }
+                if (!token.cancelled()) { Log.w(TAG, "all update sources failed"); error = activity.getString(R.string.update_source_failed); }
             }
             final String result = error;
             UI.post(() -> {
@@ -941,6 +972,10 @@ public final class UpdateChecker {
         downloadBytes(activity, url, part, token, pd, scope);
     }
     private static void downloadBytes(Activity activity, String url, File part, RequestToken token, ProgressDialog pd, AppLog.Scope scope) throws Exception {
+        String sourceId = token instanceof DownloadToken ? ((DownloadToken) token).sourceId : token.line;
+        downloadBytes(activity, url, part, token, pd, scope, sourceId);
+    }
+    private static void downloadBytes(Activity activity, String url, File part, RequestToken token, ProgressDialog pd, AppLog.Scope scope, String sourceId) throws Exception {
         AppLog.Request observation = RemoteSources.startLog(scope, "APK download", "GET", url, null);
         HttpURLConnection connection = null; int status = 0; boolean finished = false;
         try {
@@ -960,7 +995,7 @@ public final class UpdateChecker {
                     if (redirects >= 5) throw new IOException("too many redirects");
                     // Redirect policy follows the selected APK source, not the metadata line.
                     boolean cfOnly = token instanceof DownloadToken
-                        ? "cf".equals(((DownloadToken) token).sourceId)
+                        ? "cf".equals(sourceId)
                         : "cf".equals(token.line);
                     target = token instanceof DownloadToken && ((DownloadToken) token).metadata.ci != null
                         ? ciRedirectTarget(target, connection.getHeaderField("Location"))

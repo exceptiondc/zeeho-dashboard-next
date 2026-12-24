@@ -70,7 +70,7 @@ assert.equal(consume(tick('keepalive-foreign','other-owner','epoch-a',3_000,63_0
 assert.equal(consume(tick('keepalive-expired','anon-owner','epoch-a',-200_000,-140_000),4_000),false);
 assert.equal(consume(tick('keepalive-1','anon-owner','epoch-a',1000,61_000),4_000),false);
 assert.equal(refreshes,2,'each valid tick must trigger exactly one refresh');
-has(read('ZeehoCouiApp/ComposeView.swift'),'MainViewController(delegate: IosSystemSurfaces.shared, carPlay: NativeCarPlayDelegate.shared)');
+has(read('ZeehoCouiApp/ComposeView.swift'),'MainViewController(delegate: IosSystemSurfaces.shared, carPlay: NativeCarPlayDelegate.shared, screenCast: NativeScreenCastDelegate.shared)');
 // iOS rejects a second provider at packaging time ("Only 1 'AppIntents.AppShortcutsProvider'
 // conformance is allowed per app"), after the whole 40-minute build; keep that check instant here.
 const swiftUnder=dir=>readdirSync(resolve(root,dir),{recursive:true}).map(String).filter(x=>x.endsWith('.swift')).map(x=>dir+'/'+x);
@@ -161,4 +161,17 @@ for(const changed of [{...original,token:'synthetic-new-token'},{...original,upd
  assert.equal(s.owner,original.owner);assert.notEqual(proof(s.credential),oldProof);assertions+=2;
 }
 assert.equal(proof({...original}),oldProof);assertions++;
+const iosPlatform='../app-shell/composeApp/src/iosMain/kotlin/io/github/lswlc33/zeehocoui/platform/';
+const logs=read(iosPlatform+'IosAppLog.kt');
+const host=read(iosPlatform+'IosSystemHostPort.kt');
+const replay=read('BroadcastUpload/SampleHandler.swift');
+for(const m of ['"logs.export"','files.exportLog','IosAppLog.export(group)','IosAppLog.page(group'])has(host,m);
+for(const [file,source] of [['IosCarPlayBridge.kt','carplay'],['IosDeviceHostPort.kt','meter-pack-push'],['IosMediaHostPort.kt','screen-cast']]){
+    const code=read(iosPlatform+file);
+    has(code,'IosAppLog.event("'+source+'"');
+}
+has(logs,'zeehocoui.screen-cast.log.v1');has(replay,'zeehocoui.screen-cast.log.v1');
+for(const m of ['first-frame-sent','encoder-ready','protocol-failed']){has(logs,m);has(replay,m);}
+has(logs,'.takeLast(200)');has(replay,'rows.suffix(100)');
+not(logs,'BuildConfig.DEBUG');not(host,'BuildConfig.DEBUG');
 console.log(JSON.stringify({ok:true,assertions,shared:shared.length,widgets:widgets.length,scope:'static source checks and synthetic race models only; Swift/Xcode/Keychain/WidgetKit execution NOT verified'}));

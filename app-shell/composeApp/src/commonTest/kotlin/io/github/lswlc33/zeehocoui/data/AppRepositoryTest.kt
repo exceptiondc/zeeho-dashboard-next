@@ -348,4 +348,68 @@ class AppRepositoryTest {
         assertEquals(1,again.state.value.history.size);assertEquals(syntheticB.id,again.state.value.history.single().accountId)
         assertTrue(again.state.value.mapVisible)
     }
+
+    @Test fun profileRefreshSanitizesControlCharsAndLongNicknameBeforePersist() = runTest {
+        val store = SyntheticStore(AppSnapshotCodec.encode(syntheticState()))
+        val platform = SyntheticPlatform()
+        val longBadNick = "  猫娘" + "昵".repeat(95)
+        val transport = object : AppTransport {
+            override suspend fun execute(request: AppRequest): AppReply = when (request.endpointId) {
+                "user_info" -> AppReply(
+                    ok = true, http = 200,
+                    data = buildJsonObject {
+                        put("uid", SYNTHETIC_UID_A)
+                        put("nickName", longBadNick)
+                    },
+                    requestAt = platform.now, receivedAt = platform.now + 100,
+                )
+                else -> AppReply(ok = false, code = "HTTP_404", http = 404, requestAt = platform.now, receivedAt = platform.now + 100)
+            }
+        }
+        val repo = AppRepository(store, platform, transport)
+        repo.load()
+        repo.refreshProfile("2026-12")
+        val saved = AppSnapshotCodec.decode(checkNotNull(store.value))
+        val confirmed = saved.accounts.first { it.id == syntheticA.id }.confirmedName
+        assertEquals(80, confirmed.length)
+        assertFalse(confirmed.any { it.code < 32 || it.code == 127 })
+    }
+
+    @Test fun commitTrimsOldestHistoryWhenSnapshotExceedsMaxBytes() = runTest {
+        val platform = SyntheticPlatform()
+        val padding = "x".repeat(960_000)
+        val hugeRaw = buildJsonObject {
+            put("vinNo", SYNTHETIC_VEHICLE)
+            put("vehicleName", "Synthetic")
+            put("padding", padding)
+        }
+        val base = syntheticState().let { s ->
+            s.copy(
+                vehicles = s.vehicles.map { if (it.ownerAccountId == syntheticA.id) it.copy(raw = hugeRaw) else it },
+                history = (1..420).map { idx ->
+                    AppHistorySample(syntheticA.id, syntheticA.id, SYNTHETIC_VEHICLE, platform.now - 500_000L + idx * 1000L, 72.1, 25.0, 80.0)
+                },
+            )
+        }
+        val encodedBase = AppSnapshotCodec.encode(base)
+        assertTrue(encodedBase.encodeToByteArray().size > 1_000_000)
+        val store = SyntheticStore(encodedBase)
+        val transport = object : AppTransport {
+            override suspend fun execute(request: AppRequest): AppReply = when (request.endpointId) {
+                "vehicle_list" -> AppReply(ok = true, http = 200, data = JsonArray(listOf(buildJsonObject {
+                    put("vinNo", SYNTHETIC_VEHICLE); put("vehicleName", "Synthetic")
+                    if (request.token == SYNTHETIC_TOKEN_A) put("padding", padding + "y".repeat(50_000))
+                })), requestAt = platform.now, receivedAt = platform.now + 100)
+                "vehicle_home" -> AppReply(ok = true, http = 200, data = buildJsonObject { put("bmssoc", 81); put("voltage", 72.5) }, requestAt = platform.now, receivedAt = platform.now + 100)
+                "battery_info" -> AppReply(ok = true, http = 200, data = buildJsonObject { put("soc", 81); put("voltage", 72.5) }, requestAt = platform.now, receivedAt = platform.now + 100)
+                else -> AppReply(ok = true, http = 200, data = buildJsonObject {}, requestAt = platform.now, receivedAt = platform.now + 100)
+            }
+        }
+        val repo = AppRepository(store, platform, transport)
+        repo.load()
+        repo.refresh()
+        val saved = AppSnapshotCodec.decode(checkNotNull(store.value))
+        assertTrue(saved.history.size < 420)
+        assertTrue(checkNotNull(store.value).encodeToByteArray().size <= AppSnapshotCodec.MAX_BYTES)
+    }
 }

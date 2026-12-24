@@ -21,15 +21,18 @@ public final class MeterPackPusherRouteContract {
         InetAddress address = InetAddress.getByName("192.0.2.1");
         File file = new File(args[0], "synthetic.bin");
         Files.writeString(file.toPath(), "fixture");
-        if (!MeterPackPusher.sizeFrame(123456).equals("123456\n")
+        if (!MeterPackPusher.sizeFrame(123).equals("123\n")
                 || !MeterPackPusher.sizeFrame(1500000).equals("1500000")) {
-            throw new AssertionError("Only a six-digit size frame ends with a newline");
+            throw new AssertionError("Only a three-digit size frame ends with a newline");
         }
         if (args.length == 2) {
             checkFlash(address, file, "disconnect", MeterPackPusher.Result.FLASH_DISCONNECTED);
             checkFlash(address, file, "reply", MeterPackPusher.Result.FLASH_REPLY);
             checkFlash(address, file, "route-change", MeterPackPusher.Result.FAILED);
             checkFlash(address, file, "drain-ack", MeterPackPusher.Result.FLASH_DISCONNECTED);
+            checkFlash(address, file, "retry-reply", MeterPackPusher.Result.FLASH_REPLY);
+            checkFlash(address, file, "retry-route-change", MeterPackPusher.Result.FAILED);
+            checkFlash(address, file, "read-error", MeterPackPusher.Result.FLASH_DISCONNECTED);
             checkFlash(address, file, "timeout", MeterPackPusher.Result.FLASH_NO_REPLY);
             return;
         }
@@ -63,48 +66,63 @@ public final class MeterPackPusherRouteContract {
 
     private static void checkFlash(InetAddress address, File file, String mode, MeterPackPusher.Result expected) {
         Attempt socket = new Attempt(address, false);
-        socket.input = new GatedInput(socket, mode, mode.equals("reply")
+        socket.input = new GatedInput(socket, mode, mode.endsWith("reply")
                 ? "ERROR".getBytes(StandardCharsets.US_ASCII) : new byte[0]);
         List<String> events = new ArrayList<>();
         List<String> logs = new ArrayList<>();
-        MeterPackPusher.Result result = MeterPackPusher.push(address, () -> socket, file, true, new MeterPackPusher.Callback() {
+        MeterPackPusher.Result result = MeterPackPusher.push(address, () -> {
+            if (socket.connected) throw new AssertionError("OTA must reuse the upload connection");
+            return socket;
+        }, file, true, new MeterPackPusher.Callback() {
             public void onLog(String line) {
                 logs.add(line);
-                if (line.equals("→ OTA")) events.add(line);
+                if (line.startsWith("→ OTA")) events.add(line);
                 if (line.contains("no reply (normal)")) throw new AssertionError("Silence is not an acknowledgment");
             }
             public void onProgress(long sent, long total) { if (sent == total) events.add("100%"); }
             public void onPhase(String phase) { events.add(phase); }
             public void checkCurrent() throws IOException {
                 if (mode.equals("route-change") && events.contains("drain")) throw new IOException("Lost before trigger");
+                if (mode.equals("retry-route-change") && events.contains("wait")) throw new IOException("Lost before retry");
             }
         });
         String body = "7GEMINI_PACK.BINfixture";
         boolean interrupted = mode.equals("route-change");
+        int attempts = interrupted ? 0 : mode.equals("timeout") ? 3 : mode.equals("retry-reply") ? 2 : 1;
         List<String> sequence = new ArrayList<>(List.of("port_wait", "connect", "data", "drain"));
         if (!interrupted) sequence.addAll(List.of("trigger", "→ OTA", "wait", "100%"));
+        for (int i = 2; i <= attempts; i++) sequence.add("→ OTA; attempt=" + i);
         if (!socket.closed || result != expected || !events.equals(sequence) ||
-                !socket.body.toString(StandardCharsets.US_ASCII).equals(interrupted ? body : body + "OTA")) {
+                !socket.body.toString(StandardCharsets.US_ASCII).equals(body + "OTA".repeat(attempts))) {
             throw new AssertionError(mode + ": " + result + " " + events + " " + socket.body);
         }
         List<String> expectedLog = new ArrayList<>(List.of("push begin; bytes=7; flash=true", "✓ pack check ok",
                 "tcp connected; attempts=1", "size sent; bytes=7; waitMs=1000",
                 "filename sent; name=GEMINI_PACK.BIN; waitMs=1000", "→ body done; sent=7; expected=7",
-                "drain begin; minMs=3500; quietMs=2000; maxMs=25000"));
+                "drain begin; minMs=3000; quietMs=2000; maxMs=25000"));
         if (interrupted) {
+            expectedLog.add("trigger not sent; acks=0; received=0; disconnected=false; readError=ok");
             expectedLog.add("push failed; stage=drain; sent=7; error=IOException");
-            if (logs.contains("trigger write begin")) throw new AssertionError("Stale route attempted trigger");
+            if (logs.contains("trigger write begin; connection=upload")) throw new AssertionError("Stale route attempted trigger");
         } else {
             expectedLog.add("drain complete; acks=" + (mode.equals("drain-ack") ? 10 : 0)
                     + "; received=" + (mode.equals("drain-ack") ? 30 : 0));
-            expectedLog.addAll(List.of("trigger write begin", "→ OTA", "trigger write complete; responseWaitMs=15000"));
-            if (mode.equals("reply")) expectedLog.add("first reply; bytes=5");
-            expectedLog.add(mode.equals("timeout") ? "observation ended; received=0" :
-                    "closed by meter; received=" + (mode.equals("reply") ? 5 : 0));
+            expectedLog.addAll(List.of("trigger write begin; connection=upload", "→ OTA", "trigger write complete; holdMs=2000"));
+            for (int i = 2; i <= attempts; i++) {
+                expectedLog.add("→ OTA; attempt=" + i);
+                expectedLog.add("trigger write complete; holdMs=2000");
+            }
+            expectedLog.add(switch (mode) {
+                case "timeout" -> "observation ended; received=0";
+                case "retry-route-change" -> "push failed; stage=wait; sent=7; error=IOException";
+                case "read-error" -> "read error=IOException; received=0";
+                case "retry-reply" -> "observation ended; received=5";
+                default -> "closed by meter; received=" + (mode.equals("reply") ? 5 : 0);
+            });
         }
         if (!logs.stream().map(MeterPackPusherRouteContract::normalize).filter(expectedLog::contains).toList().equals(expectedLog))
             throw new AssertionError(mode + ": incomplete or out-of-order log " + logs);
-        for (String secret : List.of("ERROR", "Lost before trigger", address.getHostAddress(), "fixture", file.getPath())) {
+        for (String secret : List.of("ERROR", "Lost before", address.getHostAddress(), "fixture", file.getPath())) {
             if (logs.toString().contains(secret)) throw new AssertionError("Raw data in offline log");
         }
         System.out.println("PASS offline OTA " + mode + " -> " + result + " " + events);
@@ -115,7 +133,7 @@ public final class MeterPackPusherRouteContract {
             java.util.regex.Matcher matcher = java.util.regex.Pattern
                     .compile("drain complete; acks=(\\d+); received=(\\d+); waitedMs=(\\d+)").matcher(line);
             if (!matcher.matches()) throw new AssertionError("Malformed drain log: " + line);
-            if (Long.parseLong(matcher.group(3)) < 3500) {
+            if (Long.parseLong(matcher.group(3)) < 3000) {
                 throw new AssertionError("Drain ended before the minimum wait: " + line);
             }
             return "drain complete; acks=" + matcher.group(1) + "; received=" + matcher.group(2);
@@ -142,7 +160,8 @@ public final class MeterPackPusherRouteContract {
         }
 
         @Override public int read(byte[] b, int off, int len) throws IOException {
-            if (mode.equals("timeout")) {
+            if (mode.equals("timeout") || mode.equals("retry-route-change") ||
+                    (mode.equals("retry-reply") && (socket.triggers < 2 || position > 0))) {
                 try { Thread.sleep(200); } catch (InterruptedException e) { throw new IOException(e); }
                 throw new SocketTimeoutException();
             }
@@ -153,7 +172,7 @@ public final class MeterPackPusherRouteContract {
                 }
                 while (true) {
                     if (socket.closed) throw new IOException("socket closed");
-                    if (socket.triggered) return -1;
+                    if (socket.triggers > 0) return -1;
                     if (acksEmitted < 10) {
                         if (System.nanoTime() >= nextAckNanos) {
                             acksEmitted++;
@@ -169,10 +188,11 @@ public final class MeterPackPusherRouteContract {
             }
             while (true) {
                 if (socket.closed) throw new IOException("socket closed");
-                if (socket.triggered) break;
+                if (socket.triggers > 0) break;
                 try { Thread.sleep(20); } catch (InterruptedException e) { throw new IOException(e); }
             }
-            if (mode.equals("reply") && position < reply.length) {
+            if (mode.equals("read-error")) throw new IOException("Synthetic read error");
+            if (position < reply.length) {
                 int n = Math.min(len, reply.length - position);
                 System.arraycopy(reply, position, b, off, n);
                 position += n;
@@ -192,7 +212,8 @@ public final class MeterPackPusherRouteContract {
         final InetAddress address;
         final boolean refuse;
         final TriggerAwareOutput body = new TriggerAwareOutput();
-        volatile boolean triggered;
+        volatile int triggers;
+        long triggerAt;
         InputStream input = InputStream.nullInputStream();
         @Override public InputStream getInputStream() { return input; }
         volatile boolean connected;
@@ -211,7 +232,11 @@ public final class MeterPackPusherRouteContract {
         @Override public void setTcpNoDelay(boolean enabled) { }
         @Override public void setSoTimeout(int timeout) { }
         @Override public OutputStream getOutputStream() { return body; }
-        @Override public void close() { closed = true; }
+        @Override public void close() {
+            if (triggers > 0 && System.nanoTime() - triggerAt < 1_990_000_000L)
+                throw new AssertionError("Closed before the two-second hold");
+            closed = true;
+        }
 
         private final class TriggerAwareOutput extends ByteArrayOutputStream {
             @Override public synchronized void write(byte[] b, int off, int len) {
@@ -227,7 +252,12 @@ public final class MeterPackPusherRouteContract {
             private void checkTrigger() {
                 byte[] data = buf;
                 int n = count;
-                if (n >= 3 && data[n - 3] == 'O' && data[n - 2] == 'T' && data[n - 1] == 'A') triggered = true;
+                if (n >= 3 && data[n - 3] == 'O' && data[n - 2] == 'T' && data[n - 1] == 'A') {
+                    if (triggers > 0 && System.nanoTime() - triggerAt < 1_990_000_000L)
+                        throw new AssertionError("Repeated OTA before the two-second hold");
+                    triggerAt = System.nanoTime();
+                    triggers++;
+                }
             }
         }
     }

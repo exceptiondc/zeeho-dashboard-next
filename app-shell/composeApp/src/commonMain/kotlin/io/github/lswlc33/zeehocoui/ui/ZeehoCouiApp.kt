@@ -54,6 +54,13 @@ public fun ZeehoCouiApp(
     val currentSnackbar by rememberUpdatedState(snackbar)
     val initialTask = rememberUiTask(snackbar, state.responses)
     val stack = rememberAppBackStack()
+    val firmwareCenter = remember(files, stack) { FirmwareCenter(files) { (stack.lastOrNull() as? AppRoute)?.path.orEmpty() } }
+    val activeRoute = stack.lastOrNull()
+    DisposableEffect(firmwareCenter, state.accountEpoch, state.vehicleEpoch) { onDispose { firmwareCenter.clear() } }
+    LaunchedEffect(activeRoute) { if (activeRoute != AppRoute.OtaPush) firmwareCenter.clear() }
+    var firmwareBackHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val registerFirmwareBackHandler = remember { { handler: (() -> Unit)? -> firmwareBackHandler = handler } }
+    fun popRoute() { if (stack.size > 1) stack.removeLastOrNull() }
     SideEffect { onActiveRouteChanged((stack.lastOrNull() as? AppRoute)?.path.orEmpty()) }
     val themeStore = rememberCouiThemePreferenceStore()
     val preferences by themeStore.preferences.collectAsState()
@@ -65,8 +72,8 @@ public fun ZeehoCouiApp(
     val registerRideBackHandler = remember { { handler: (() -> Unit)? -> rideBackHandler = handler } }
     fun back() {
         if (appSettingsVisible) { appSettingsModal = false; return }
-        val nestedBack = rideBackHandler
-        if (nestedBack != null) nestedBack() else if (stack.size > 1) stack.removeLastOrNull()
+        val nestedBack = if (stack.lastOrNull() == AppRoute.OtaPush) firmwareBackHandler else rideBackHandler
+        if (nestedBack != null) nestedBack() else popRoute()
     }
     fun open(route: AppRoute) {
         // APP settings is always the originating surface's modal; never push a route and lose its scroll position.
@@ -123,7 +130,7 @@ public fun ZeehoCouiApp(
         initialTask.run {
             if (initialRefresh == null) repository.loadAndRefresh() else initialRefresh.await()
             val loaded = repository.state.value
-            if (loaded.error.isNotBlank() && loaded.error !in setOf("CANCELLED", "STALE_RESULT")) {
+            if (loaded.error.isNotBlank() && !loaded.error.startsWith("STORAGE_READ") && loaded.error !in setOf("CANCELLED", "STALE_RESULT")) {
                 val message = operationErrorMessage(loaded.error, loaded.responses)
                 if (repository.state.value.accountEpoch == loaded.accountEpoch &&
                     repository.state.value.vehicleEpoch == loaded.vehicleEpoch) {
@@ -164,10 +171,15 @@ public fun ZeehoCouiApp(
         val unavailable = stringResource(Res.string.shell_action_unavailable)
         val unsupported: (String) -> Unit = { scope.launch { snackbar.showSnackbar(unavailable) }; Unit }
         CompositionLocalProvider(
+            io.github.lswlc33.zeehocoui.platform.LocalFirmwareFiles provides files,
             LocalAppHostCapabilities provides capabilities,
             LocalRideBackHandler provides registerRideBackHandler,
+            LocalFirmwareCenter provides firmwareCenter,
+            LocalFirmwareBackHandler provides registerFirmwareBackHandler,
             LocalCouiBlurEnabled provides true,
             LocalCouiAppFeedback provides snackbar,
+            LocalCouiThemePreferences provides preferences,
+            LocalCouiThemePreferencesUpdater provides themeStore::update,
             io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled provides true,
             io.github.suqi8.coui.kmp.squircle.LocalSquircleEnabled provides true,
         ) {
@@ -193,7 +205,7 @@ public fun ZeehoCouiApp(
                     for (route in sharedAndroidDestinations) {
                         appRouteEntry(route) { actual ->
                             SharedAndroidRoutePage(actual, repository, state, files, preferences, themeStore::update,
-                                surfaces, capabilities.diagnostics, ::back, ::openPath, unsupported)
+                                surfaces, capabilities.diagnostics, if (actual == AppRoute.OtaPush) ::popRoute else ::back, ::openPath, unsupported)
                         }
                     }
                     }

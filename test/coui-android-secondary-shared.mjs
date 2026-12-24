@@ -1,194 +1,67 @@
-import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
-import { test } from 'node:test';
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { test } from "node:test";
 
-const shared = new URL('../app-shell/composeApp/src/commonMain/', import.meta.url);
-const android = new URL('../app-shell/webnext/src/main/', import.meta.url);
-const ui = new URL('kotlin/io/github/lswlc33/zeehocoui/ui/', shared);
-const names = ['AndroidSecondaryAccountPage.kt', 'AndroidSecondaryAppSettingsPage.kt', 'AndroidSecondaryCatalogPage.kt', 'AppearancePage.kt', 'SharedCommonTopBar.kt'];
-const pages = Object.fromEntries(await Promise.all(names.map(async name => [name, await readFile(new URL(name, ui), 'utf8')])));
+const shared = new URL("../app-shell/composeApp/src/commonMain/", import.meta.url);
+const ui = new URL("kotlin/io/github/lswlc33/zeehocoui/ui/", shared);
+const navigation = new URL("kotlin/io/github/lswlc33/zeehocoui/navigation/CouiRouteMetadata.kt", shared);
+const pages = Object.fromEntries(await Promise.all(["AndroidSecondaryAccountPage.kt", "AndroidSecondaryAppSettingsPage.kt", "AndroidSecondaryCatalogPage.kt", "AppearancePage.kt", "SharedCommonTopBar.kt", "PhoneLoginForm.kt", "PhoneLoginSession.kt", "DashboardPages.kt", "SharedNativeSettingsEntries.kt"].map(async name => [name, await readFile(new URL(name, ui), "utf8")])));
 const strings = xml => new Map([...xml.matchAll(/<string\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/string>/g)].map(([, key, value]) => [key, value]));
-const resource = async folder => {
-  const xml = await readFile(new URL('composeResources/' + folder + '/strings_secondary_shared.xml', shared), 'utf8');
-  const entries = [...xml.matchAll(/<string\s+name="([^"]+)"/g)].map(([, key]) => key);
-  assert.equal(new Set(entries).size, entries.length, 'Duplicate secondary resource');
-  return strings(xml);
-};
-const [en, zh] = await Promise.all(['values', 'values-zh'].map(resource));
+const [en, zh] = await Promise.all(["values", "values-zh"].map(async folder => strings(await readFile(new URL("composeResources/" + folder + "/strings_secondary_shared.xml", shared), "utf8"))));
+const routeMetadata = await readFile(navigation, "utf8");
 
-test('all transplanted controls resolve through equal bilingual key sets', () => {
+test("shared secondary controls keep equal bilingual resources and real text", () => {
   assert.deepEqual([...en.keys()].sort(), [...zh.keys()].sort());
   const refs = new Set(Object.values(pages).flatMap(source => [...source.matchAll(/Res\.string\.(secondary_\w+)/g)].map(([, key]) => key)));
-  for (const key of refs) for (const locale of [en, zh]) assert.ok(locale.has(key), 'Missing resource ' + key);
-  assert.ok(refs.size >= 100, 'Secondary pages must keep their actual control text');
+  assert.ok(refs.size >= 100, "Secondary pages retain their actual control text");
+  for (const key of refs) { assert.ok(en.has(key), "Missing English resource " + key); assert.ok(zh.has(key), "Missing Chinese resource " + key); assert.ok(en.get(key)); assert.ok(zh.get(key)); }
 });
 
-test('Android texts are copied verbatim rather than replaced by generic capability language', async () => {
-  for (const [folder, transplanted] of [['values', zh], ['values-en', en]]) {
-    const directory = new URL('res/' + folder + '/', android);
-    const originals = new Map((await Promise.all((await readdir(directory)).filter(name => name.endsWith('.xml')).map(async name =>
-      [...strings(await readFile(new URL(name, directory), 'utf8'))]))).flat());
-    for (const [key, text] of transplanted) {
-      if (['secondary_unavailable', 'secondary_token_masked'].includes(key)) continue;
-      assert.equal(text, originals.get(key.slice('secondary_'.length)), key + ' must retain Android resource text');
-    }
-  }
-});
-
-test('feature catalogue retains Android groups, display order and display summaries', async () => {
-  const original = await readFile(new URL('java/io/github/lswlc33/zeehowebnext/CouiFeatureCatalog.kt', android), 'utf8');
-  const policy = await readFile(new URL('java/io/github/lswlc33/zeehowebnext/CouiSettingDisplayPolicy.kt', android), 'utf8');
-  const source = pages['AndroidSecondaryCatalogPage.kt'];
-  const originalEntries = [...original.matchAll(/CouiFeatureEntry\("([^"]+)", R.string.(\w+), R.string.(\w+), R.string.(\w+)\)/g)].map(([, id, title, summary, group]) => ({ id, title, summary, group }));
-  const sharedEntries = [...source.matchAll(/AndroidSecondaryFeatureEntry\("([^"]+)", Res.string.secondary_(\w+), Res.string.secondary_(\w+), Res.string.secondary_(\w+)\)/g)].map(([, id, title, summary, group]) => ({ id, title, summary, group }));
-  assert.equal(sharedEntries.length, originalEntries.length);
-  for (const entry of sharedEntries) {
-    const expected = originalEntries.find(value => value.id === entry.id);
-    assert.ok(expected, entry.id);
-    assert.equal(entry.title, expected.title, entry.id);
-    assert.equal(entry.group, expected.group, entry.id);
-  }
-  const displayOrder = [...policy.matchAll(/"([a-z_]+)"/g)].map(([, id]) => id).filter(id => originalEntries.some(entry => entry.id === id));
-  const expectedOrder = [...new Set(displayOrder)];
-  assert.deepEqual(sharedEntries.map(entry => entry.id), expectedOrder);
+test("feature catalogue retains groups, order, capability gates and summaries", () => {
+  const source = pages["AndroidSecondaryCatalogPage.kt"];
+  const entries = [...source.matchAll(/AndroidSecondaryFeatureEntry\("([^"]+)", Res\.string\.(\w+), Res\.string\.(\w+), Res\.string\.(\w+)\)/g)];
+  assert.equal(entries.length, 24);
+  assert.equal(new Set(entries.map(([, id]) => id)).size, entries.length);
+  assert.match(source, /!couiRouteMetadata\(it.id\).isLegacyAlias && LocalAppHostCapabilities.current.allowsRoute\(it.id\)/);
+  assert.match(source, /summary = androidSecondaryFeatureSummary\(feature\)/);
   assert.match(source, /takeUnless \{ it.trim\(\) == title.trim\(\) \}/);
+  assert.match(routeMetadata, /CouiRouteMetadata\("carlife", isAndroidOnly = true, isLegacyAlias = true\)/);
+  assert.match(routeMetadata, /CouiRouteMetadata\("carplay", isIosOnly = true, isLegacyAlias = true\)/);
+  assert.match(routeMetadata, /CouiRouteMetadata\("vehicle_link"\)/);
 });
 
-test('login and account actions keep real empty state and explicit mutations', async () => {
-  const phoneForm = await readFile(new URL('PhoneLoginForm.kt', ui), 'utf8');
-  const phoneSession = await readFile(new URL('PhoneLoginSession.kt', ui), 'utf8');
-  assert.match(phoneForm, /KeyboardType.Phone/);
-  assert.match(phoneForm, /onClick = session::fetchCaptcha/);
-  assert.match(phoneForm, /PhoneLoginCaptchaWidget\(picture, session.port, !session.busy, session::sendSms\)/);
-  assert.match(phoneForm, /onClick = session::login/);
-  assert.match(phoneSession, /pageActive && !disposed && run == generation && phone == capturedPhone/);
-  assert.match(phoneSession, /localCurrent\(\) && identityCurrent\(identity\)/);
-  assert.match(phoneSession, /request\?\.cancel\(\)/);
-  const login = pages['AndroidSecondaryAccountPage.kt'];
-  const settings = pages['SharedCommonTopBar.kt'];
-  assert.match(login, /SegmentButton\(/);
-  assert.match(login, /rememberPhoneLoginSession\(repository\)/);
-  assert.match(login, /PhoneLoginForm\(phoneLogin\)/);
-  assert.match(login, /task.cancel\(\); phoneLogin.setActive\(it == 1\); tab = it/);
-  assert.doesNotMatch(login, /unsupported\("phone_login"\)/, 'Phone login is backed by the cancellable platform port');
-  assert.match(login, /withTimeout\(20_000\)/);
-  assert.match(settings, /state.accounts.isEmpty\(\)/);
-  assert.match(settings, /MarkWithDividerPreference\(/);
-  assert.match(settings, /state\.accounts\.forEach \{ account ->/);
-  assert.match(settings, /secondary_home_settings_add_account/);
-  assert.match(settings, /VehicleDisplayModePreference\(state\)/);
-  assert.match(settings, /ParkingMapProviderPreference/);
-  // 00000be 按用户要求移除了「备份与迁移」入口与路由；账号入口仍须排队到面板关闭后再跳转，不做就地导航。
-  assert.match(settings, /pendingRoute = "accounts"; onDismiss\(\)/);
-  assert.doesNotMatch(settings, /pendingRoute = "(?:account_management|catalog)"|asp_cu_export|exportLogs|logs\.export/);
-  assert.match(settings, /show = pendingDelete != null/);
-  assert.match(settings, /secondary_token_masked/);
-  assert.match(settings, /onCopyToken\(shown.token\)/);
-  assert.doesNotMatch(settings, /summary\s*=\s*shown.token/);
-  for (const source of Object.values(pages)) {
-    assert.doesNotMatch(source, /CapabilitiesPage\(/);
-    assert.doesNotMatch(source, /LaunchedEffect[^\n]*\{[^\n]*repository\.(addToken|removeAccount|selectAccount)\(/);
-    assert.doesNotMatch(source, /import android\./);
-  }
+test("login and account actions retain cancellable real mutations", () => {
+  const login = pages["AndroidSecondaryAccountPage.kt"]; const form = pages["PhoneLoginForm.kt"]; const session = pages["PhoneLoginSession.kt"]; const settings = pages["SharedCommonTopBar.kt"];
+  assert.match(login, /SegmentButton\(/); assert.match(login, /rememberPhoneLoginSession\(repository\)/); assert.match(login, /PhoneLoginForm\(phoneLogin\)/);
+  assert.match(login, /task.cancel\(\); phoneLogin.setActive\(it == 1\); tab = it/); assert.match(login, /withTimeout\(20_000\)/);
+  assert.match(form, /KeyboardType.Phone/); assert.match(form, /onClick = session::fetchCaptcha/); assert.match(form, /PhoneLoginCaptchaWidget\(picture, session.port, !session.busy, session::sendSms\)/); assert.match(form, /onClick = session::login/);
+  assert.match(session, /pageActive && !disposed && run == generation && phone == capturedPhone/); assert.match(session, /localCurrent\(\) && identityCurrent\(identity\)/); assert.match(session, /request\?.cancel\(\)/);
+  assert.match(settings, /state.accounts.isEmpty\(\)/); assert.match(settings, /MarkWithDividerPreference\(/); assert.match(settings, /state\.accounts.forEach \{ account ->/);
+  assert.match(settings, /pendingRoute = "accounts"; onDismiss\(\)/); assert.match(settings, /show = pendingDelete != null/); assert.match(settings, /onCopyToken\(shown.token\)/); assert.doesNotMatch(settings, /summary\s*=\s*shown.token/);
 });
 
-test('appearance uses Android mode segments, independent Monet switch and real accent swatches', () => {
-  const source = pages['AppearancePage.kt'];
-  for (const component of ['SegmentButton', 'SwitchPreference', 'WindowDropdownPreference', 'DropdownEntry']) assert.match(source, new RegExp(component + '\\('));
-  assert.match(source, /preferences.copy\(mode = it\)/);
-  assert.match(source, /preferences.copy\(monetEnabled = it\)/);
-  assert.match(source, /preferences.copy\(accent = it\)/);
-  assert.match(source, /open\("vehicle_model"\)/);
-  assert.match(source, /open\("home_wallpaper"\)/);
-  assert.match(source, /platformDynamicColors\(dark = COUITheme.colorScheme.isDark\).primary/);
+test("appearance and toolbar preserve Android action behavior", () => {
+  const appearance = pages["AppearancePage.kt"]; const toolbar = pages["SharedCommonTopBar.kt"];
+  for (const component of ["SegmentButton", "SwitchPreference", "WindowDropdownPreference", "DropdownEntry"]) assert.match(appearance, new RegExp(component + "\\("));
+  assert.match(appearance, /preferences.copy\(mode = it\)/); assert.match(appearance, /preferences.copy\(monetEnabled = it\)/); assert.match(appearance, /preferences.copy\(accent = it\)/);
+  assert.match(toolbar, /Icon\(COUIIcons.Email/); assert.match(toolbar, /Icon\(COUIIcons.Theme/); assert.match(toolbar, /Icon\(COUIIcons.Settings/);
+  for (const route of ["messages", "appearance", "app_settings"]) assert.ok(toolbar.includes("onOpen(\"" + route + "\")"));
+  assert.match(toolbar, /if \(unread != null && unread > 0\)/); assert.match(toolbar, /if \(unread > 99\) "99\+"/);
+  assert.match(toolbar, /defaultMinSize\(minWidth = 15.dp, minHeight = 15.dp\)/); assert.match(toolbar, /pendingThemeRoute = "vehicle_model"; bar.theme = false/);
 });
 
-test('shared common toolbar retains Android action order, badges and sheet hierarchy', async () => {
-  const source = pages['SharedCommonTopBar.kt'];
-  const original = await readFile(new URL('java/io/github/lswlc33/zeehowebnext/CouiCommonTopBar.kt', android), 'utf8');
-  const actionIcons = text => [...text.matchAll(/Icon\(COUIIcons\.(Email|Theme|Settings),/g)].slice(0, 3).map(([, icon]) => icon);
-  assert.deepEqual(actionIcons(source), actionIcons(original));
-  for (const route of ['messages', 'appearance', 'app_settings']) assert.ok(source.includes('onOpen("' + route + '")'));
-  assert.match(source, /if \(unread != null && unread > 0\)/);
-  assert.match(source, /if \(unread > 99\) "99\+"/);
-  assert.match(source, /defaultMinSize\(minWidth = 15.dp, minHeight = 15.dp\)/);
-  assert.match(source, /internal fun SharedCommonTopBarSheets\(/);
-  assert.match(source, /pendingThemeRoute = "vehicle_model"; bar.theme = false/);
-  assert.match(source, /pendingThemeRoute = "home_wallpaper"; bar.theme = false/);
-  assert.match(source, /onDismissFinished = \{/);
-  assert.match(source, /pendingRoute = "accounts"; onDismiss\(\)/);
-  // 00000be 移除「备份与迁移」后，顶栏设置面板不得再出现该入口。
-  assert.doesNotMatch(source, /pendingRoute = "recovery"|secondary_cm_title/);
-  assert.match(source, /AndroidSecondaryAccentDropdown\(preferences.accent\)/);
-  assert.match(source, /MarkWithDividerPreference\(/);
-  assert.match(source, /summary = stringResource\(Res.string.secondary_token_masked\)/);
-  assert.doesNotMatch(source, /import android\.|CapabilitiesPage\(/);
-  assert.doesNotMatch(source, /LaunchedEffect[^\n]*\{[^\n]*repository\.(addToken|removeAccount|selectAccount)\(/);
-});
-
-test('native host entries dismiss the app-settings sheet before navigation', async () => {
-  const page = pages['AndroidSecondaryAppSettingsPage.kt'];
-  const sheets = pages['SharedCommonTopBar.kt'];
-  const dashboard = await readFile(new URL('DashboardPages.kt', ui), 'utf8');
-  assert.match(page, /nativeEntries: @Composable \(onOpen: \(String\) -> Unit\) -> Unit = \{\}/);
-  assert.match(sheets, /nativeEntries: @Composable \(onOpen: \(String\) -> Unit\) -> Unit = \{\}/);
-  assert.match(page, /SharedCommonTopBarAppSettingsSheet\(/);
-  assert.doesNotMatch(page, /CouiPage\(|RowsCard\(/);
-  assert.match(page, /onDismiss = \{ show = false \}/);
-  assert.match(page, /onDismissFinished = \{ onBack\?\.invoke\(\) \}/);
-  assert.match(sheets, /nativeEntries = nativeEntries,/);
-  assert.match(sheets, /onDismiss = \{ bar.settings = false \}/);
-  const settings = sheets.slice(sheets.indexOf('internal fun SharedCommonTopBarAppSettingsSheet('));
-  const nativeAction = 'nativeEntries { route -> pendingRoute = route; onDismiss() }';
-  assert.ok(settings.includes(nativeAction), 'Native entries must queue the route and dismiss, without opening it immediately');
-  const settingsCard = settings.indexOf('ParkingMapProviderPreference');
-  assert.ok(settingsCard > 0, 'Shared settings card is still rendered in the sheet');
-  assert.ok(settings.indexOf(nativeAction) > settingsCard, 'Native entries follow the shared settings cards');
-  assert.ok(settings.indexOf(nativeAction) < settings.indexOf('show = shown != null'));
-  assert.match(settings, /onDismissFinished = \{\s*val route = pendingRoute\s*pendingRoute = null\s*onDismissFinished\?\.invoke\(\)\s*if \(route != null\) onOpen\(route\)/);
+test("settings sheets dismiss before native route navigation", () => {
+  const toolbar = pages["SharedCommonTopBar.kt"]; const dashboard = pages["DashboardPages.kt"]; const entries = pages["SharedNativeSettingsEntries.kt"];
+  assert.match(toolbar, /nativeEntries \{ route -> pendingRoute = route; onDismiss\(\) \}/);
+  assert.match(toolbar, /val route = pendingRoute[\s\S]*?if \(route != null\) onOpen\(route\)/);
   assert.match(dashboard, /nativeEntries = \{ openAfterDismiss -> SharedNativeSettingsEntries\(widgetsAvailable, openAfterDismiss\) \}/);
-  assert.doesNotMatch(dashboard, /nativeEntries = \{[^\n]*::open/);
   assert.match(dashboard, /onAppSettings = \{ bar.settings = true \}/);
-  assert.match(dashboard, /FloatingNavigationBarItem\(tab == 0, \{ tab = 0 \}, CouiMaterialSymbols\.VehicleScooter,/);
-  assert.match(dashboard, /selectedColor = COUITheme\.colorScheme\.primary/);
-  const entries = await readFile(new URL('SharedNativeSettingsEntries.kt', ui), 'utf8');
-  const main = await readFile(new URL('../iosMain/kotlin/io/github/lswlc33/zeehocoui/MainViewController.kt', shared), 'utf8');
-  // The renderer control was removed; iOS keeps the fixed serial mode in its host configuration.
-  assert.match(entries, /val route = CouiRoute.SystemSurfaces.path/);
-  assert.match(entries, /!widgetsAvailable \|\| !LocalAppHostCapabilities.current.allowsRoute\(route\)/);
-  assert.match(entries, /ArrowPreference\(title = stringResource\(Res.string.widget_title\), onClick = \{ onOpen\(route\) \}\)/);
-  assert.doesNotMatch(entries, /ParallelRenderingPreference|LocalParallelRenderingPreference|ios_parallel_rendering/);
-  assert.doesNotMatch(main, /PARALLEL_RENDERING_KEY|iosParallelRenderingPreference|LocalParallelRenderingPreference/);
-  assert.match(main, /ComposeUIViewController\(configure = \{ parallelRendering = false \}\)/);
-  const root = await readFile(new URL('ZeehoCouiApp.kt', ui), 'utf8');
-  const modalOpen = root.slice(root.indexOf('if (route.path.substringBefore'), root.indexOf('val current = stack.map'));
-  assert.match(modalOpen, /appSettingsVisible = true/);
-  assert.match(modalOpen, /appSettingsModal = true/);
-  assert.doesNotMatch(modalOpen, /stack\.(clear|add|remove)/);
-  assert.match(root, /if \(appSettingsVisible\) \{ appSettingsModal = false; return \}/);
-  assert.match(root, /onDismissFinished = \{ appSettingsVisible = false \}/);
+  assert.match(entries, /ArrowPreference\(title = stringResource\(Res.string.widget_title\)/);
 });
 
-test('catalogue search retains Android capsule transitions and displayed-text results', async () => {
-  const source = pages['AndroidSecondaryCatalogPage.kt'];
-  const original = await readFile(new URL('java/io/github/lswlc33/zeehowebnext/CouiDashboard.kt', android), 'utf8');
-  const originalSettings = await readFile(new URL('java/io/github/lswlc33/zeehowebnext/CouiSettings.kt', android), 'utf8');
-  for (const expression of ['rememberTopAppBarSearchState(active = searching)', 'topBarSearchState = searchState', 'TopAppBarSearchBar(',
-    'onExpandedChange = { searching = it; if (!it) query = "" }', 'searchState.isContentVisible', 'searchState.isResultsVisible',
-    'topAppBarSearchContent(searchState)', 'topAppBarSearchResults(searchState)']) {
-    assert.ok(original.includes(expression), 'Original search contract ' + expression);
-    assert.ok(source.includes(expression), 'Shared search contract ' + expression);
-  }
-  assert.ok(source.indexOf('if (searchState.isContentVisible)') < source.indexOf('if (searchState.isResultsVisible)'));
-  for (const expression of ['val keyword = query.trim()', 'keyword.isEmpty()', 'stringResource(feature.title).contains(keyword, ignoreCase = true)',
-    '.orEmpty().contains(keyword, ignoreCase = true)', 'if (hits.isEmpty())', '.padding(top = 32.dp)']) {
-    assert.ok(originalSettings.includes(expression), 'Original results contract ' + expression);
-    assert.ok(source.includes(expression), 'Shared results contract ' + expression);
-  }
-  const results = source.slice(source.indexOf('private fun AndroidSecondaryCatalogResults('));
-  assert.doesNotMatch(results, /groupBy|PreferenceCategory/);
-  assert.match(source, /scrollState = catalogScrollState/);
-  assert.match(source, /secondary_cf_search_hint/);
-  assert.match(source, /secondary_coui_search_empty/);
+test("catalogue search keeps capsule transitions, independent scroll and displayed-text filtering", () => {
+  const source = pages["AndroidSecondaryCatalogPage.kt"];
+  for (const expression of ["rememberTopAppBarSearchState(active = searching)", "topBarSearchState = searchState", "TopAppBarSearchBar(", "onExpandedChange = { searching = it; if (!it) query = \"\" }", "searchState.isContentVisible", "searchState.isResultsVisible", "topAppBarSearchContent(searchState)", "topAppBarSearchResults(searchState)"]) assert.ok(source.includes(expression), expression);
+  for (const expression of ["val keyword = query.trim()", "keyword.isEmpty()", "stringResource(feature.title).contains(keyword, ignoreCase = true)", ".orEmpty().contains(keyword, ignoreCase = true)", "if (hits.isEmpty())"]) assert.ok(source.includes(expression), expression);
+  assert.match(source, /scrollState = catalogScrollState/); assert.match(source, /verticalScroll\(scrollState\)/); assert.match(source, /verticalScroll\(rememberScrollState\(\)\)/); assert.match(source, /secondary_cf_search_hint/); assert.match(source, /secondary_coui_search_empty/);
 });
-

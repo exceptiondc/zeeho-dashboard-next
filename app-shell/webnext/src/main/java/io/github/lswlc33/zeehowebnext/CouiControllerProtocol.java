@@ -27,7 +27,7 @@ final class CouiControllerProtocol {
 
     static String address(String value) {
         if (value == null) return "";
-        String normalized = value.trim();
+        String normalized = value.trim().replace('-', ':');
         return normalized.matches("[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}")
             ? normalized.toUpperCase(Locale.ROOT) : "";
     }

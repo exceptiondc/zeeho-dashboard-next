@@ -37,8 +37,8 @@ import kotlin.math.roundToLong
  * 安全纪律（改代码时别破坏）：key 与 identity 只在内存里参与哈希和拼 URL，
  * 不打印、不进日志、不进任何持久化文件；失败只静默返回 null，由调用方回退坐标文案。
  *
- * 公共入口：[address]（可被 CouiHomePage / CouiBigMapPage 直接调用）、[staticMap]（地图源
- * 「高德地图 2」的底图）与 [clear]。
+ * 公共入口：[address]（可被 CouiHomePage / CouiBigMapPage 直接调用）、[staticMap]（「几何源」
+ * /「韭菜源」的底图）与 [clear]。地址查询仍使用几何源的构建身份。
  */
 object CouiAmapRegeo {
 
@@ -53,7 +53,7 @@ object CouiAmapRegeo {
 
     private const val ENDPOINT = "https://dualstack-arestapi.amap.com/v3/geocode/regeo"
 
-    /** 静态地图（地图源「高德地图 2」用）：自带地名、官方渲染，比拼瓦片清晰。 */
+    /** 静态地图（「几何源」「韭菜源」共用）：自带地名、官方渲染，比拼瓦片清晰。 */
     private const val STATIC_ENDPOINT = "https://restapi.amap.com/v3/staticmap"
     private const val CONNECT_TIMEOUT_MS = 8_000
     private const val READ_TIMEOUT_MS = 8_000
@@ -176,8 +176,8 @@ object CouiAmapRegeo {
     /** 只接受编译期身份；[AmapIdentity.read] 回来的是 JSON 串，解析失败就当不可用。 */
     private class Identity(val key: String, val identity: String)
 
-    private fun readIdentity(): Identity? = try {
-        val json = JSONObject(AmapIdentity.read())
+    private fun readIdentity(provider: String = CouiMapProvider.AMAP2): Identity? = try {
+        val json = JSONObject(AmapIdentity.read(provider))
         val key = json.optString("key").trim()
         val identity = json.optString("identity").trim()
         if (json.optBoolean("ok") && key.isNotEmpty() && identity.isNotEmpty()) Identity(key, identity) else null
@@ -238,8 +238,8 @@ object CouiAmapRegeo {
      * @param heightPx 同理
      * @return 成功返回位图；身份不可用/坐标非法/网络或业务失败一律 null（调用方回退瓦片）。
      */
-    suspend fun staticMap(lat: Double, lng: Double, zoom: Int, widthPx: Int, heightPx: Int): Bitmap? {
-        val who = readIdentity() ?: return null
+    suspend fun staticMap(provider: String, lat: Double, lng: Double, zoom: Int, widthPx: Int, heightPx: Int): Bitmap? {
+        val who = readIdentity(provider) ?: return null
         val location = locationText(lng, lat)
         if (location.isEmpty()) return null
         val width = widthPx.coerceIn(1, 1024)
@@ -269,6 +269,10 @@ object CouiAmapRegeo {
             return result
         } finally { undelivered?.recycle() }
     }
+
+    /** 旧调用方未指定地图源时沿用几何源身份。 */
+    suspend fun staticMap(lat: Double, lng: Double, zoom: Int, widthPx: Int, heightPx: Int): Bitmap? =
+        staticMap(CouiMapProvider.AMAP2, lat, lng, zoom, widthPx, heightPx)
 
     /**
      * 与 Java `URLEncoder.encode(value, "UTF-8")` 同口径的 form 编码：

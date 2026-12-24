@@ -30,67 +30,67 @@
 | Compose文件 | 结果/可操作建议 |
 | --- | --- |
 | [CouiAccentDropdown.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiAccentDropdown.kt) | seed色样是用户选择的实际颜色内容，保留。 |
-| [CouiAddAccountPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiAddAccountPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiAddAccountPage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidDeviceConnectionPages.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiAppSettings.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiAppSettings.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiAudioMarketPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiAudioMarketPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiAudioMarketPage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidMediaVisual.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiBackgroundProtection.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiBackgroundProtection.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiBatteryPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiBatteryPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiBatteryStore.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiBatteryStore.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiBigMapPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiBigMapPage.kt) | map-fix拥有；markers建议改semantic；地图底色须和瓦片/静态图素材一致，不可孤立染色。 |
+| `CouiBigMapPage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidMediaVisual.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiBlur.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiBlur.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiCastActivity.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiCastActivity.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiChargeCards.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiChargeCards.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiCharts.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiCharts.kt) | 已有primary + 0.62/0.42/0.85 alpha多序列，divider/labelSecondary坐标；无固定彩虹色。数列重叠/透明度不是官方独立色阶，仍需真机暗色及低对比主题人工验证。 |
 | [CouiCommonTopBar.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiCommonTopBar.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiDetails.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiDetails.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiDetails.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `DashboardPages.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiDialogs.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiDialogs.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiExternalDeviceSession.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiExternalDeviceSession.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiExternalDevicesPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiExternalDevicesPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiFonts.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiFonts.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiGaugePage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiGaugePage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiGaugePage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidDeviceGaugePages.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiHistoryPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiHistoryPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiHomePage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiHomePage.kt) | 只读建议发external-card；电量/胎压/徽标及状态标签由owner修复。照片渐变黑色为内容遮罩例外。 |
-| `CouiInstrumentFirmwareInfo.kt`（历史文件，当前仓库未收录） | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiInstrumentFirmwareInfo.kt`（历史文件，当前仓库未收录） | 历史审计项，不属于当前源码覆盖范围。 |
 | [CouiMapTiles.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiMapTiles.kt) | 只读；地图离屏bitmap底色是渲染内容例外。 |
 | [CouiMarketChallenge.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiMarketChallenge.kt) | 验证码WebView透明底是内容合成，保留。 |
 | [CouiMediaPages.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiMediaPages.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiMessageRead.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiMessageRead.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiNearbyVehicle.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiNearbyVehicle.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiNfcPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiNfcPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiNfcPage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidDeviceConnectionPages.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiOverlayLifetime.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiOverlayLifetime.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiPhoneLoginPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiPhoneLoginPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiPhoneLoginPage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `DashboardPages.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiProfileBackgroundCard.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiProfileBackgroundCard.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiRangeCard.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiRangeCard.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiRideDetailPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiRideDetailPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiRideDetailPage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `DashboardPages.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiRideTrackMap.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiRideTrackMap.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiRideTrackPlayer.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiRideTrackPlayer.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiSettings.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiSettings.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiStartupUpdateTip.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiStartupUpdateTip.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiSystemDialogs.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiSystemDialogs.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiSystemPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiSystemPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiSystemPage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidSystemPage.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiSystemPalette.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiSystemPalette.kt) | 只读确认：platformDynamicColors明暗缓存及revision短路、前台invalidate保持原逻辑。 |
 | [CouiTrailingValue.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiTrailingValue.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiUpdateCard.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiUpdateCard.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiVehicleModelPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiVehicleModelPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiVehicleModelPage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `HomePreview.kt / AndroidMediaVisual.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiVehicleModelPageStage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiVehicleModelPageStage.kt) | WebView透明底是3D内容合成，保留。 |
 | [CouiVehiclePropertiesCard.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiVehiclePropertiesCard.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiVehicleSettingsPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/vehicle/settings/ui/CouiVehicleSettingsPage.kt) | LIGHT_PALETTE_HEX是车辆灯光实际指令色样，保留；由vehicle-access拥有。 |
-| [CouiVehicleSharePage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiVehicleSharePage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiWallpaperExperimental.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiWallpaperExperimental.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiVehicleSharePage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidDeviceConnectionPages.kt` 为准，并按页面语义区分主题色与内容色。 |
+| `CouiWallpaperExperimental.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidMediaVisual.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiWallpaperMarket.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiWallpaperMarket.kt) | 离屏壁纸bitmap黑底是导出图像内容，保留。 |
 | [CouiWallpaperPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiWallpaperPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiWallpaperPreview.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiWallpaperPreview.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiWallpaperSession.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiWallpaperSession.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiWallpaperTransfer.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiWallpaperTransfer.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
 | [CouiWelcome.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiWelcome.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
-| [CouiWidgetSettingsPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiWidgetSettingsPage.kt) | 未发现固定饱和UI色；已有COUI默认组件/semantic角色，继续随根层明暗色板。 |
+| `CouiWidgetSettingsPage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidSystemPage.kt / AndroidSystemWidgetPage.kt` 为准，并按页面语义区分主题色与内容色。 |
 | [CouiSocialSignin.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiSocialSignin.kt) | 已修复：与图例共享官方浅容器/文字角色；符号及双语语义标签覆盖五态与未知数字。 |
 | [CouiSocialSheet.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiSocialSheet.kt) | 已修复：删除重复硬编码日历palette；积分收支都是普通数据，统一labelPrimary，以+/−符号区分，不把正常扣减误作error。 |
 | [CouiTheme.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiTheme.kt) | 已修复：预设使用官方Monet keyColor/TonalSpot生成层级；固定hex仅保留seed输入。 |
-| [CouiDashboard.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiDashboard.kt) | 已修复：服务卡浅主题容器、中性内容；后台chip官方halftone/container8，警告error。只修改两个函数区段。 |
-| [CouiTasksPage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiTasksPage.kt) | 已修复：普通签到success绿改labelPrimary。 |
-| [CouiCapturePage.kt](../../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/CouiCapturePage.kt) | 已修复：错误error；步骤/成功badge官方halftone和中性文字。 |
+| `CouiDashboard.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `ZeehoCouiApp.kt / DashboardPages.kt / SharedCommonTopBar.kt` 为准，并按页面语义区分主题色与内容色。 |
+| `CouiTasksPage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidSystemTaskCapturePages.kt` 为准，并按页面语义区分主题色与内容色。 |
+| `CouiCapturePage.kt`（旧页面，已删除） | 旧页面审计结论不再代表当前实现；请以迁移后的 `AndroidSystemTaskCapturePages.kt` 为准，并按页面语义区分主题色与内容色。 |
 
 ## 验证记录
 

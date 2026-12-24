@@ -141,8 +141,9 @@
     <string name="media_cs_write_failed">Write failed</string>
     <string name="media_cs_connection">Step 2: Connect to vehicle</string>
     <string name="media_cs_vehicle">Current vehicle</string>
+    <string name="media_cs_target_missing">Bluetooth target is missing from the current vehicle home data</string>
     <string name="media_cs_environment">BLE environment not ready</string>
-    <string name="media_cs_permission_note">Bluetooth scan/connect or location permission is missing</string>
+    <string name="media_cs_permission_note">Bluetooth connection permission is missing</string>
     <string name="media_cs_bluetooth_off">Bluetooth is off</string>
     <string name="media_cs_location_off">Location services are off (required for scanning on Android 11 and below)</string>
     <string name="media_cs_scan">Scan for vehicle</string>
@@ -379,6 +380,14 @@
     <string name="media_cl_protocol_honor">Honor Auto (Exp.)</string>
     <string name="media_cl_logs_title">Runtime log</string>
     <string name="media_cl_logs_empty">No runtime logs yet.</string>
+    <string name="vehicle_link_start_category">Start CarPlay / CarLife</string>
+    <string name="vehicle_link_launch_method">Launch method</string>
+    <string name="vehicle_link_try_start">Try to start</string>
+    <string name="vehicle_link_preview_window">Preview window</string>
+    <string name="vehicle_link_preview_empty">Waiting for instrument video</string>
+    <string name="vehicle_link_projection_category">Project to vehicle</string>
+    <string name="vehicle_link_dynamic_test">Animated projection test</string>
+    <string name="vehicle_link_logs_category">Logs</string>
     <string name="media_cl_instrument">Instrument</string>
     <string name="media_cl_connect">Connect instrument</string>
     <string name="media_cl_disconnect">Disconnect instrument</string>
@@ -817,4 +826,20 @@
     <string name="media_vm_paint_save">Save Paint</string>
     <string name="media_vm_paint_saved">Vehicle paint saved</string>
     <string name="media_vm_paint_unavailable">Paint customization is available only for 3D vehicle models.</string>
+    <string name="media_cm_local_test_section">Test entry</string>
+    <string name="media_cm_local_test_entry">Local screen projection test</string>
+    <string name="media_cm_local_test_entry_summary">Send the phone display through the CarLife instrument output path to test the vehicle link.</string>
+    <string name="media_cm_local_test_title">Local screen test</string>
+    <string name="media_cm_local_test_target_hint">Choose the target instrument model. AE5i Pro (1024×600) is the intended test target.</string>
+    <string name="media_cm_local_test_scan">Scan instruments</string>
+    <string name="media_cm_local_test_connecting">Connecting to instrument</string>
+    <string name="media_cm_local_test_waiting">Scan for and connect the target instrument first.</string>
+    <string name="media_cm_local_test_ready">Instrument connected. Starting will request Android screen capture permission.</string>
+    <string name="media_cm_local_test_active">The phone display is being sent through the CarLife output path.</string>
+    <string name="media_cm_local_test_blocked">Stop the other projection session before starting this test.</string>
+    <string name="media_cm_local_test_capture">Screen capture test</string>
+    <string name="media_cm_local_test_start">Start local screen projection</string>
+    <string name="media_cm_local_test_stop">Stop local screen projection</string>
+    <string name="media_mk_upload_to_mine">Upload to my wallpapers</string>
+    <string name="media_mk_offline_use">Use offline</string>
 </resources>

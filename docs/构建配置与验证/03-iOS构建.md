@@ -39,7 +39,15 @@ bash tools/ci-build-ios.sh
 
 脚本复用共享 scheme，只构建一次 Kotlin framework，再把实际 `.app` 放进 `Payload/` 打包成 IPA，并输出 `ipa_path`（CI 直接读这个输出）。它不 archive、不 export、不上传、不发布。
 
+CarPlay 虚拟配件需要 MFi 身份文件。`certificate.p7b`、`leaf.cer`、`private.x963` 作为宿主 target 的 Copy Bundle Resources 资源随包进入 `ZeehoCouiApp.app` 根目录，用户无需额外导入，构建脚本也不下载身份文件。
+
 **unsigned IPA 不能直接安装**：需要有效证书、描述文件和正确的 App Group / Keychain entitlement 重签。这条通道不需要 Apple 证书或 App Store Connect 密钥，也不代表 App Store 可提交。
+
+## 改动顺序与排错
+
+- 涉及 Kotlin/Swift 接口的改动先在同一个提交里固定接口：Kotlin delegate、Swift adapter、ComposeView 调用点与 Swift import 一起改。先让 Host target 编译通过，再接 Broadcast Upload target、Embed App Extensions 与 scheme；不要把 PBX、ReplayKit、协议与桥接改动累积到一次构建。
+- 每次 Swift 改动尽早跑本机 macOS Xcode。推送前把 PBX 接线拆成独立检查：文件进入正确 Sources phase、Extension 嵌入并 CodeSignOnCopy 到 Host、Host 依赖 Extension、Host/Extension Bundle ID 关系、Extension point 与 principal class、App Group、framework 链接到正确 target、Debug/Release 构建设置一致（ARCHS、CODE_SIGN_STYLE、entitlements）、scheme 包含 Extension。`node ios-shell/Tests/broadcast-upload-contract.mjs` 覆盖这些静态关系。
+- CI 失败先读 `Show first Xcode errors` 步骤（匹配 `error:`、`BUILD FAILED` 等行；无命中则最后 200 行），完整输出在 `ios-xcodebuild-log-<runId>-<attempt>` artifact（含 `DerivedData/Logs`，保留 14 天）。先据日志区分源码、PBX、签名与 Runner 错误；同一失败最多重跑一次排除临时环境，没有新日志不要连续重跑。
 
 ## 产物检查
 
@@ -56,6 +64,7 @@ python tools/ios-app-icons.py --generate                          # 需要 Pillo
 ```bash
 node test/coui-ios-source-contract.mjs
 node ios-shell/Tests/native-port-contract.mjs
+node ios-shell/Tests/broadcast-upload-contract.mjs
 bash -n ios-shell/scripts/build-ios.sh ios-shell/scripts/embed-framework.sh tools/ci-build-ios.sh
 ```
 

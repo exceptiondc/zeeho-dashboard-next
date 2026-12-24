@@ -31,7 +31,7 @@ public fun AndroidDevicePage(
     key(route, identity, observed?.accountEpoch, observed?.vehicleEpoch, observed?.currentAccountId,
         observed?.selectedVehicleAccountId, observed?.selectedVin) {
         val cloud = remember(repository, identity) { if (repository != null && identity != null) AndroidDeviceCloudHandle(repository, identity) else null }
-        val host = remember(port, identity) { if (identity != null) port?.open(identity, route) else null }
+        val host = remember(port, identity) { if (identity != null && route !in setOf("ota", "ota_settings")) port?.open(identity, route) else null }
         DisposableEffect(cloud, host) { onDispose { cloud?.close(); host?.close() } }
         CompositionLocalProvider(LocalAndroidDeviceCloud provides cloud, LocalDeviceHostSession provides host) {
             when (route) {
@@ -44,9 +44,8 @@ public fun AndroidDevicePage(
                 "vehicle_share" -> AndroidDeviceSharePage(observed, onBack, modifier)
                 "vehicle_nfc" -> AndroidDeviceNfcPage(observed, onBack, modifier)
                 "ota" -> AndroidDeviceFirmwarePage(onBack, onOpen, modifier, observed)
-                "ota_push" -> AndroidDeviceOtaPushPage(onBack, onOpen, modifier, observed)
-                // 2026-12-09：「仅推包」设置页已下线；旧路由或旧深链统一回到推送页。
-                "ota_settings" -> AndroidDeviceOtaPushPage(onBack, onOpen, modifier, observed)
+                "ota_push" -> AndroidDeviceOtaPushPage(onBack, modifier, observed, identity)
+                "ota_settings" -> AndroidDeviceFirmwareSourcesPage(onBack, modifier, observed)
                 "tire" -> AndroidDeviceTirePage(observed, onBack, modifier)
                 else -> error("Unsupported Android device page: $route")
             }
@@ -74,6 +73,7 @@ internal fun deviceNotice(code: String) = when (code) {
     "DEVICE_MODEL_UNSUPPORTED" -> Res.string.device_wiring_model_unsupported
     "DEVICE_NOT_CONNECTED" -> Res.string.device_wiring_disconnected
     "DEVICE_WIFI_VERSION_FAILED" -> Res.string.device_wiring_wifi_failed
+    "DEVICE_WIFI_OPTIONAL_VERSION_FAILED" -> Res.string.device_wiring_wifi_optional_failed
     "DEVICE_PACKAGE_INVALID" -> Res.string.device_wiring_package_failed
     "DEVICE_FILE_TOO_LARGE" -> Res.string.device_wiring_file_large
     "HOST_REQUIRED" -> Res.string.device_wiring_host_required
@@ -83,10 +83,6 @@ internal fun deviceNotice(code: String) = when (code) {
     "STALE_RESULT", "STALE" -> Res.string.device_wiring_stale
     "PAIR_REQUEST_STARTED" -> Res.string.device_wiring_pair_started
     "DEVICE_AUDIO_QUEUED" -> Res.string.device_wiring_audio_queued
-    "DEVICE_FIRMWARE_AVAILABLE" -> Res.string.device_acceptance_fwc_available
-    "DEVICE_FIRMWARE_CURRENT" -> Res.string.device_acceptance_fwc_current
-    "DEVICE_FIRMWARE_UNKNOWN" -> Res.string.device_acceptance_fwc_unknown
-    "DEVICE_FIRMWARE_FAILED" -> Res.string.device_acceptance_fwc_failed
     "CONTROLLER_SENT" -> Res.string.device_wiring_controller_sent
     else -> Res.string.device_wiring_failed
 }

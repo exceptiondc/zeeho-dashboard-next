@@ -255,13 +255,11 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
     val activeType=slots[activeIndex].type
     val activeDraft=drafts.getValue(activeType)
     val activeRaster=slotRasters.getValue(activeType)
-    val filledCount=slots.count { drafts[it.type]?.source != null }
     LaunchedEffect(session) { if(state.vehicle!=null) session.launch { read("vehicle_home");read("vehicle_set_items") } }
     AndroidMediaFloatingPage(title=stringResource(Res.string.media_cw_new),modifier=modifier,onBack=onBack,overlays={ AndroidMediaSessionOverlays(session) },snackbarHostState=session.snackbar) {
         item("name") {
             AndroidMediaCard { item { InputPreference(title=stringResource(Res.string.media_cw_name),value=name,hint=stringResource(Res.string.media_host_wallpaper_name_hint),maxCount=ANDROID_WALLPAPER_NAME_MAX,onValueChange={ name=it.take(ANDROID_WALLPAPER_NAME_MAX);session.dismissReview() }) } }
         }
-        item("name_limit") { AndroidMediaNote(stringResource(Res.string.media_host_wallpaper_name_limit)) }
         item("preview") {
             PreferenceCategory(title=stringResource(Res.string.media_host_wallpaper_preview))
             Card(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp),insideMargin=PaddingValues(0.dp)) {
@@ -326,7 +324,6 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
                 onSelectedIndexChange = { activeSlot = it; session.dismissReview() },
                 modifier = Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=12.dp),
             )
-            AndroidMediaNote(stringResource(Res.string.media_host_wallpaper_slot_selected, filledCount, slots.size))
         }
         item("layer_adjust") {
             PreferenceCategory(title=stringResource(Res.string.media_host_wallpaper_adjust))
@@ -377,7 +374,8 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
                 Button(
                     onClick = {
                         session.launch {
-                            val title=name.trim();require(title.length in 1..ANDROID_WALLPAPER_NAME_MAX)
+                            val title=name.trim().ifBlank { kotlin.time.Clock.System.now().toEpochMilliseconds().toString().takeLast(13) }
+                            require(title.length in 1..ANDROID_WALLPAPER_NAME_MAX)
                             // 主页大图是壁纸主体，必须选择；速度卡可留空。files/types 固定按 2、1 同序。
                             require(mainDraft?.source != null) { "WALLPAPER_MAIN_REQUIRED" }
                             val files=mutableListOf<AppFeatureUploadFile>();val types=mutableListOf<String>()
@@ -402,7 +400,7 @@ internal fun AndroidMediaWallpaperNewPage(state:AppState,onBack:()->Unit,onOpen:
                             }
                         }
                     },
-                    enabled = !session.busy && name.trim().length in 1..ANDROID_WALLPAPER_NAME_MAX && mainDraft?.source != null && state.vehicle?.shared == false,
+                    enabled = !session.busy && mainDraft?.source != null && state.vehicle?.shared == false,
                     colors = ButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier.weight(1f),
                 ) { Text(stringResource(Res.string.media_host_wallpaper_submit)) }
@@ -1350,7 +1348,7 @@ internal fun AndroidMediaVehicleModelPage(state:AppState,onBack:()->Unit,onOpen:
         } }
         if (downloadingKey.isNotEmpty()) {
             item("download-progress") {
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val pct = downloadProgress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -7,6 +7,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Looper
+import io.github.lswlc33.zeehocoui.ui.HistoryMapLocationError
 import io.github.lswlc33.zeehocoui.ui.HistoryMapPoint
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -45,6 +46,64 @@ internal suspend fun historyMapLocateOnce(context: Context): HistoryMapPoint? {
     return fresh ?: previous?.let { historyMapGcj(it.longitude, it.latitude) }
 }
 
+/** A visible-map subscription; its listener is removed as soon as the map loses its session. */
+internal class HistoryMapLocationUpdates(
+    private val manager: LocationManager,
+    private val listener: LocationListener,
+) {
+    private val stopped = AtomicBoolean(false)
+
+    fun stop() {
+        if (stopped.compareAndSet(false, true)) runCatching { manager.removeUpdates(listener) }
+    }
+}
+
+@Suppress("MissingPermission")
+internal fun historyMapStartUpdates(
+    context: Context,
+    onLocation: (HistoryMapPoint, Double?) -> Unit,
+    onError: (HistoryMapLocationError) -> Unit,
+): HistoryMapLocationUpdates? {
+    if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        onError(HistoryMapLocationError.Permission)
+        return null
+    }
+    val manager = context.getSystemService(LocationManager::class.java) ?: run {
+        onError(HistoryMapLocationError.Unsupported)
+        return null
+    }
+    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        .filter { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
+    if (providers.isEmpty()) {
+        onError(HistoryMapLocationError.NoService)
+        return null
+    }
+    val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            onLocation(historyMapGcj(location.longitude, location.latitude), location.bearingDegrees())
+        }
+    }
+    try {
+        providers.forEach { manager.requestLocationUpdates(it, 1_000L, 1f, listener, Looper.getMainLooper()) }
+    } catch (_: SecurityException) {
+        runCatching { manager.removeUpdates(listener) }
+        onError(HistoryMapLocationError.Permission)
+        return null
+    } catch (_: Exception) {
+        runCatching { manager.removeUpdates(listener) }
+        onError(HistoryMapLocationError.Other)
+        return null
+    }
+    val previous = providers.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+        .maxByOrNull { it.time }
+    if (previous != null && System.currentTimeMillis() - previous.time in 0..30_000L)
+        onLocation(historyMapGcj(previous.longitude, previous.latitude), previous.bearingDegrees())
+    return HistoryMapLocationUpdates(manager, listener)
+}
+
+private fun Location.bearingDegrees(): Double? = bearing.takeIf { hasBearing() && it.isFinite() }?.toDouble()?.let {
+    ((it % 360.0) + 360.0) % 360.0
+}
 /** Same projection policy as the original native map; map coordinates are GCJ-02, device fixes are WGS-84. */
 internal fun historyMapOutsideChina(lon: Double, lat: Double): Boolean = lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271
 internal fun historyMapTransformLat(x: Double, y: Double): Double {

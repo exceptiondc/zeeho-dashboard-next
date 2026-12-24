@@ -1,6 +1,7 @@
 package io.github.lswlc33.zeehocoui.ui
 
 import kotlinx.serialization.json.*
+import io.github.lswlc33.zeehocoui.data.signinDays
 
 internal data class ProfileTaskRow(val code: String, val name: String, val points: String,
     val remarks: String, val complete: Boolean, val actionable: Boolean)
@@ -21,7 +22,7 @@ internal fun profileTaskSnapshot(data: JsonObject): ProfileTaskSnapshot {
         ?.takeIf { it.isFinite() && it >= 0 && it % 1.0 == 0.0 && it <= Int.MAX_VALUE }?.toInt()
     val count = obj("count")
     val status = count?.nonnegative("signStatus")?.takeIf { it in 0..9 }
-    val days = count?.nonnegative("count")
+    val days = count?.signinDays("count", "signCount")
     val tasks = obj("tasks")
     val integral = obj("integral")
     val points = tasks?.scalar("integralTotal")?.takeIf(String::isNotBlank)

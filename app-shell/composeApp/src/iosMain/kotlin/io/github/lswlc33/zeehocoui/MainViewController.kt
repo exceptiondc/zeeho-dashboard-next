@@ -18,6 +18,7 @@ import io.github.lswlc33.zeehocoui.platform.IosAppPlatform
 import io.github.lswlc33.zeehocoui.platform.IosHistoryHostPort
 import io.github.lswlc33.zeehocoui.platform.IosMediaHostPort
 import io.github.lswlc33.zeehocoui.platform.IosCarPlayDelegate
+import io.github.lswlc33.zeehocoui.platform.IosScreenCastDelegate
 import io.github.lswlc33.zeehocoui.platform.IosNativeCarPlayBridge
 import io.github.lswlc33.zeehocoui.platform.IosDeviceHostPort
 import io.github.lswlc33.zeehocoui.platform.IosPhoneLoginHostPort
@@ -27,11 +28,18 @@ import io.github.lswlc33.zeehocoui.platform.LocalDeviceHostPort
 import io.github.lswlc33.zeehocoui.platform.IosMallHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalMallHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalMediaHostPort
+import io.github.lswlc33.zeehocoui.platform.LocalCurrentMediaHostPort
+import io.github.lswlc33.zeehocoui.platform.NoCurrentMediaHostPort
 import io.github.lswlc33.zeehocoui.platform.LocalSystemHostPort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
+import platform.UIKit.UIApplicationProtectedDataDidBecomeAvailable
 import platform.UIKit.UIApplicationState
 import io.github.lswlc33.zeehocoui.platform.IosPlatformFileExchange
 import io.github.lswlc33.zeehocoui.platform.IosVehicleSettingsPlatformPort
@@ -51,12 +59,16 @@ public fun MainViewController(): UIViewController = createMainViewController(nul
 public fun MainViewController(delegate: IosSystemSurfacesDelegate): UIViewController = createMainViewController(delegate)
 
 public fun MainViewController(delegate: IosSystemSurfacesDelegate, carPlay: IosCarPlayDelegate): UIViewController =
-    createMainViewController(delegate, carPlay)
+    createMainViewController(delegate, carPlay = carPlay)
+
+public fun MainViewController(delegate: IosSystemSurfacesDelegate, carPlay: IosCarPlayDelegate, screenCast: IosScreenCastDelegate): UIViewController =
+    createMainViewController(delegate, carPlay = carPlay, screenCast = screenCast)
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun createMainViewController(
     delegate: IosSystemSurfacesDelegate?,
     carPlay: IosCarPlayDelegate? = null,
+    screenCast: IosScreenCastDelegate? = null,
 ): UIViewController {
     var controller: UIViewController? = null
     val compose = ComposeUIViewController(configure = { parallelRendering = false }) {
@@ -65,10 +77,10 @@ private fun createMainViewController(
         val transport = remember { KtorAppTransport(client, platform, generatedProtocolCredentials()) }
         val repository = remember { AppRepository(KeychainAppStore(), platform, transport, snapshotDispatcher = kotlinx.coroutines.Dispatchers.Default) }
         val files = remember { IosPlatformFileExchange { controller } }
-        val systemHostPort = remember(repository) { IosSystemHostPort(repository) }
+        val systemHostPort = remember(repository, files, delegate) { IosSystemHostPort(repository, files, delegate?.appGroupIdentifier()) }
         val deviceHostPort = remember(repository) { IosDeviceHostPort(repository) { controller } }
         val profilePort = remember(repository, client) { IosProfileHostPort(repository, client) }
-        val mediaPort = remember(repository, client) { IosMediaHostPort(repository, client) { controller } }
+        val mediaPort = remember(repository, client, screenCast) { IosMediaHostPort(repository, client, { controller }, screenCast) }
         val carPlayBridge = remember(carPlay) { carPlay?.let { IosNativeCarPlayBridge(it) } }
         val mallPort = remember(repository, client) { IosMallHostPort(repository, client) }
         val vehicleSettingsPort = remember { IosVehicleSettingsPlatformPort() }
@@ -100,6 +112,31 @@ private fun createMainViewController(
                 }
             }
         }
+        DisposableEffect(repository, scope) {
+            val center = NSNotificationCenter.defaultCenter
+            val retryIfStorageBlocked: (platform.Foundation.NSNotification?) -> Unit = {
+                val cur = repository.state.value
+                if (!cur.accountsLoaded && !cur.busy && cur.error.startsWith("STORAGE_READ")) {
+                    scope.launch { try { repository.loadAndRefresh() } catch (_: Exception) { } }
+                }
+            }
+            val activeObserver = center.addObserverForName(
+                name = UIApplicationDidBecomeActiveNotification,
+                `object` = null,
+                queue = NSOperationQueue.mainQueue,
+                usingBlock = retryIfStorageBlocked,
+            )
+            val unlockObserver = center.addObserverForName(
+                name = UIApplicationProtectedDataDidBecomeAvailable,
+                `object` = null,
+                queue = NSOperationQueue.mainQueue,
+                usingBlock = retryIfStorageBlocked,
+            )
+            onDispose {
+                center.removeObserver(activeObserver)
+                center.removeObserver(unlockObserver)
+            }
+        }
         DisposableEffect(client, transport, surfaces) {
             surfaces?.start(scope)
             onDispose { surfaces?.stop(); transport.close(); client.close() }
@@ -109,6 +146,7 @@ private fun createMainViewController(
             LocalDeviceHostPort provides deviceHostPort,
             LocalProfileHostPort provides profilePort,
             LocalMediaHostPort provides mediaPort,
+            LocalCurrentMediaHostPort provides NoCurrentMediaHostPort,
             LocalMallHostPort provides mallPort,
             LocalVehicleSettingsPlatformPort provides vehicleSettingsPort,
             LocalHistoryHostPort provides historyPort,
@@ -118,7 +156,7 @@ private fun createMainViewController(
             ZeehoCouiApp(repository, files, surfaces = surfaces,
                 iosDiagnosticsEnabled = true,
                 capabilities = io.github.lswlc33.zeehocoui.platform.AppHostCapabilities(
-                    diagnostics = true, widgets = surfaces != null, carWithin = false, carPlay = carPlayBridge != null, tasks = true, captureManual = true))
+                    diagnostics = true, widgets = surfaces != null, carWithin = false, carPlay = carPlayBridge != null, tasks = true, captureManual = true, androidProjection = screenCast != null, platform = io.github.lswlc33.zeehocoui.platform.AppHostPlatform.Ios))
         }
     }
     controller = compose

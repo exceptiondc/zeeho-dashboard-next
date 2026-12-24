@@ -152,3 +152,38 @@ public fun JsonObject.text(vararg keys: String, fallback: String = ""): String {
 internal fun JsonObject.number(vararg keys: String): Double? = keys.firstNotNullOfOrNull {
     (this[it] as? JsonPrimitive)?.content?.toDoubleOrNull()?.takeIf(Double::isFinite)
 }
+
+internal fun profileSigninPayload(reply: AppReply, expectedUid: String): JsonObject? {
+    if (!reply.ok || reply.auth || expectedUid.isBlank()) return null
+    var current = reply.data ?: return null
+    val owners = mutableListOf<JsonObject>()
+    var depth = 0
+    while (depth++ < 4) {
+        val layer = current as? JsonObject ?: break
+        owners += layer
+        val nested = layer["data"]?.takeUnless { it is JsonNull } ?: break
+        if (nested !is JsonObject && nested !is JsonArray) break
+        current = nested
+    }
+    val wrongOwner = owners.any { layer ->
+        listOf("uid", "userId", "userid").any { key ->
+            layer[key]?.takeUnless { it is JsonNull }?.let { (it as? JsonPrimitive)?.content != expectedUid } == true
+        }
+    }
+    if (wrongOwner) return null
+    return current as? JsonObject
+}
+
+internal fun JsonObject.signinDays(vararg keys: String): Int? = keys.firstNotNullOfOrNull { key ->
+    number(key)?.takeIf { it >= 0 && it <= Int.MAX_VALUE && it % 1.0 == 0.0 }?.toInt()
+}
+
+internal fun AppState.profileSignDays(): String {
+    val uid = account?.userid ?: return "—"
+    fun reply(key: String) = responses["profile:$key"] ?: responses[key]
+    val count = reply("signin_count")
+    if (count?.auth == true) return "—"
+    val days = count?.let { profileSigninPayload(it, uid)?.signinDays("count", "signCount") }
+        ?: reply("signin_info")?.let { profileSigninPayload(it, uid)?.signinDays("signCount") }
+    return days?.toString() ?: "—"
+}

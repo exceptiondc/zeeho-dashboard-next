@@ -42,7 +42,13 @@ internal fun androidDeviceShares(state: AppState?): List<AndroidDeviceShareRow>?
 internal fun androidDeviceNfcKeys(state: AppState?): List<AndroidDeviceNfcRow>? =
     deviceAccessRows(state, "nfc_list")?.map(::androidDeviceNfcRow)
 
-internal data class AndroidDeviceFirmwarePackage(val name: String, val sizeBytes: Long?)
+internal data class AndroidDeviceFirmwarePackage(
+    val name: String, val sizeBytes: Long?, val url: String = "", val sha256: String = "",
+    val version: String = "", val models: List<String> = emptyList(), val notes: String = "", val testStatus: String = "",
+    val archive: Boolean = false, val mirrors: List<String> = emptyList(), val localOnly: Boolean = false,
+) {
+    override fun toString() = "FirmwarePackage(size=$sizeBytes)"
+}
 internal fun androidDevicePayload(data: JsonElement?): JsonObject? = (data as? JsonObject)?.let { (it["data"] as? JsonObject) ?: it }
 internal fun androidDeviceFirmwarePackages(data: JsonElement?, vararg fields: String): List<AndroidDeviceFirmwarePackage> {
     fun objects(element: JsonElement?): List<JsonObject> = when (element) {
@@ -53,11 +59,21 @@ internal fun androidDeviceFirmwarePackages(data: JsonElement?, vararg fields: St
     val root = androidDevicePayload(data)
     val fieldsToRead = fields.toList().ifEmpty { listOf("fileInfo", "otaFileInfo", "fileInfoList") }
     val rows = if (data is JsonArray) objects(data) else fieldsToRead.flatMap { objects(root?.get(it)) }
-        .ifEmpty { listOfNotNull(root?.takeIf { it.text("fileName", "filename", "firmwareName", "name").isNotBlank() }) }
+        .ifEmpty { listOfNotNull(root?.takeIf { it.text("fileName", "filename", "firmwareName", "name", "fileUrl").isNotBlank() }) }
     return rows.mapNotNull { row ->
         val file = row["fileInfo"] as? JsonObject ?: row
         val name = file.text("fileName", "filename", "firmwareName", "name").substringAfterLast('/').substringAfterLast('\\')
-        if (name.isBlank()) null else AndroidDeviceFirmwarePackage(name, file.text("fileSize", "size", "fileLength").toLongOrNull()?.takeIf { it >= 0 })
+        val url = file.text("fileUrl", "fileURL", "url", "downloadUrl", "fileDownloadUrl")
+        val label = name.ifBlank { url.substringBefore("?").substringAfterLast("/") }.substringBefore("?").take(96)
+        if (label.isBlank()) null else AndroidDeviceFirmwarePackage(
+            label, file.text("fileSize", "size", "fileLength").toLongOrNull()?.takeIf { it > 0 }, url,
+            file.text("sha256", "sha256Hash").lowercase(),
+            file.text("version", "fileVersion", "softwareVersion", "otaVersion", "targetVersion")
+                .ifBlank { row.text("version", "otaVersion", "targetVersion") }
+                .ifBlank { firmwareVersionIn(label) },
+            notes = row.text("notes", "releaseNotes", "description", "upgradeContent")
+                .ifBlank { file.text("notes", "releaseNotes", "description", "upgradeContent") }.take(2000),
+        )
     }.distinct()
 }
 internal data class AndroidDeviceTirePoint(val timeMs: Long, val value: Double?, val displayedValue: Double? = null)

@@ -96,22 +96,28 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
             val nextState = requested.state
             check((verifiedAccountIds + revokedAccountIds).all { id -> nextState.accounts.any { it.id == id } }) { "NATIVE_VERIFIED_ACCOUNT" }
             check(verifiedAccountIds.intersect(revokedAccountIds).isEmpty()) { "NATIVE_VERIFIED_ACCOUNT" }
-            val existing = readJournal()
+            val existing = try { readJournal() } catch (_: Exception) { journal.delete(); null }
             if (existing?.optString("id") == transactionId) {
                 check(existing.getString("requested") == digest(nextSnapshot)) { "NATIVE_TRANSACTION_MISMATCH" }
                 existing.optString("final", "").takeIf { it.isNotEmpty() }?.let { return@synchronized it }
                 // A process interruption during prepare must roll back before another attempt.
                 error("NATIVE_PREPARE_INCOMPLETE")
             }
-            check(existing == null || existing.optString("phase") in setOf("committed", "rolled_back")) { "NATIVE_TRANSACTION_PENDING" }
-            val original = readAtomic(canonical, CouiAccountStorage.MAX_BYTES)
-            val previous = storage.load()
+            if (existing != null && existing.optString("phase") !in setOf("committed", "rolled_back")) {
+                // Recover an orphaned native bridge journal whose outer store journal was already cleared.
+                rollbackJournalLocked(existing)
+            }
+            val original = try { readAtomic(canonical, CouiAccountStorage.MAX_BYTES) } catch (_: Exception) { null }
+            val previous = try { storage.load() } catch (_: Exception) { CouiAccountStorage.Snapshot(emptyList(), "", "") }
             val pool = PanelStore.readState(app, AccountPool.KEY)
             check(pool.available) { "NATIVE_POOL_READ" }
+            val authRaw = try { AndroidKmpNativeAuth.raw(app) } catch (_: Exception) {
+                AndroidKmpNativeAuth.restore(app, null); null
+            }
             val baseline = JSONObject().put("v", 1).put("id", transactionId).put("phase", "prepare")
                 .put("requested", digest(nextSnapshot)).put("legacy", original ?: JSONObject.NULL).put("revoked", JSONArray(revokedAccountIds.toList()))
                 .put("pool", pool.value ?: JSONObject.NULL).put("native", nativeProjection())
-                .put("auth", AndroidKmpNativeAuth.raw(app) ?: JSONObject.NULL).put("removed", JSONArray())
+                .put("auth", authRaw ?: JSONObject.NULL).put("removed", JSONArray())
             writeAtomic(journal, baseline.toString(), MAX_JOURNAL_BYTES)
             val accounts = nextState.accounts.map { CouiAccount(it.id, it.token, it.userid, it.name, it.confirmedName) }
             check(accounts.none { account -> previous.accounts.any { it.id == account.id && it.userid != account.userid } }) { "NATIVE_ACCOUNT_NAMESPACE" }
@@ -211,23 +217,28 @@ internal class AndroidKmpNativeBridge(context: Context) : AndroidVerifiedStorage
     override fun rollback(transactionId: String, previousSnapshot: String?) = safe(NativeBridgeDiagnosticStage.ROLLBACK_FAILED) {
         synchronized(lock) {
             transactionId(transactionId)
-            val saved = readJournal() ?: return@synchronized // prepare may never have started.
+            val saved = try { readJournal() } catch (_: Exception) { journal.delete(); return@synchronized } ?: return@synchronized
             if (saved.optString("id") != transactionId || saved.optString("phase") == "rolled_back") return@synchronized
-            val old = if (saved.isNull("legacy")) null else saved.getString("legacy")
-            if (old == null) {
-                canonical.delete()
-                check(!canonicalFile.exists()) { "NATIVE_ROLLBACK" }
-            } else writeAtomic(canonical, old, CouiAccountStorage.MAX_BYTES)
-            val pool = if (saved.isNull("pool")) null else saved.getString("pool")
-            check(if (pool == null) PanelStore.remove(app, AccountPool.KEY) else PanelStore.put(app, AccountPool.KEY, pool)) { "NATIVE_POOL_ROLLBACK" }
-            AndroidKmpNativeAuth.restore(app, if (saved.isNull("auth")) null else saved.getString("auth"))
-            storage.load() // Restore canonical authority before checking the saved native route.
-            val removed = saved.optJSONArray("removed") ?: JSONArray()
-            for (i in 0 until removed.length()) CouiAccountRetention.endRemoval(app, removed.getString(i))
-            NativeStore.updateSessionV2Durable(app, saved.getJSONObject("native"))
-            saved.put("phase", "rolled_back")
-            writeAtomic(journal, saved.toString(), MAX_JOURNAL_BYTES)
+            rollbackJournalLocked(saved)
         }
+    }
+
+    private fun rollbackJournalLocked(saved: JSONObject) {
+        val old = if (saved.isNull("legacy")) null else saved.getString("legacy")
+        if (old == null) {
+            canonical.delete()
+            check(!canonicalFile.exists()) { "NATIVE_ROLLBACK" }
+        } else writeAtomic(canonical, old, CouiAccountStorage.MAX_BYTES)
+        val pool = if (saved.isNull("pool")) null else saved.getString("pool")
+        check(if (pool == null) PanelStore.remove(app, AccountPool.KEY) else PanelStore.put(app, AccountPool.KEY, pool)) { "NATIVE_POOL_ROLLBACK" }
+        val savedAuth = if (saved.isNull("auth")) null else saved.getString("auth")
+        try { AndroidKmpNativeAuth.restore(app, savedAuth) } catch (_: Exception) { AndroidKmpNativeAuth.restore(app, null) }
+        runCatching { storage.load() } // Restore canonical authority before checking the saved native route.
+        val removed = saved.optJSONArray("removed") ?: JSONArray()
+        for (i in 0 until removed.length()) CouiAccountRetention.endRemoval(app, removed.getString(i))
+        if (saved.has("native") && !saved.isNull("native")) NativeStore.updateSessionV2Durable(app, saved.getJSONObject("native"))
+        saved.put("phase", "rolled_back")
+        writeAtomic(journal, saved.toString(), MAX_JOURNAL_BYTES)
     }
 
     /** Compatibility callback. Use storageBridge=this for verified writes and account retirement. */

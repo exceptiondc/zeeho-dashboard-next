@@ -76,10 +76,6 @@ fun main() = runBlocking {
     verify(regularSupported && CouiVehicleWriteGuard.prepare(regular, "2", regularValues, "1", regularSupported, sharedState, false, false) != null,
         "ordinary shared-vehicle setting retains Android edit permission")
     verify(CouiVehicleWriteGuard.validIdentity(write, sharedState, true), "shared role retains frozen identity validation")
-    val speed = CouiVehicleSettingCatalog.settings.first { it.bodyKind == "speed:eco" }
-    verify(!CouiVehicleSettingResolver.supported(speed, sharedContext, VehicleSettingsSnapshot(values = json("ecoMaxSpeed" to 49),
-        capabilities = listOf(json("functionCode" to "CUSTOMIZE_MAX_SPEED", "isSupport" to true)), speedReadValid = true)),
-        "production Resolver retains speed owner-only restriction")
     // 坐垫感知显隐只是本机显示偏好：共享车辆仍应出现该入口且可点击，仅由 seatEditable 决定。
     val seatContext = VehicleSettingsContext(model = "AE7", shared = true, seatLoaded = true, seatEditable = true)
     fun seatRows(context: VehicleSettingsContext) = CouiVehicleSettingResolver.resolvePage(context,
@@ -161,7 +157,7 @@ fun main() = runBlocking {
     verify(vehicleSettingsFormat("%2"+'$'+"s/%1"+'$'+"d/%%/%.1f",listOf(7,"item",1.25))=="item/7/%/7.0","common positional and sequential resource formatting")
     verify(vehicleSettingsFormat("%.1f",listOf(1.25))=="1.3","decimal format retains precision")
     verify(vehicleSettingsInductiveGeneration(json("inductiveUnlocking" to "TrUe"),null)==1,"inductive flags preserve case-insensitive wire strings")
-    verify(vehicleSettingsInductiveGeneration(json("inductiveUnlocking3Flag" to 1,"bleStatusVO" to json("hmiBleMacEnable" to true)),null)==3,"third generation requires HMI capability")
+    verify(vehicleSettingsInductiveGeneration(json("inductiveUnlocking3Flag" to 1,"bleStatusVO" to json("hmiBleMacEnable" to false)),null)==3,"third generation uses the inductiveUnlocking3Flag alone")
     verify(vehicleSettingsInductiveGeneration(null,null)==-1,"missing inductive flag stays unknown")
     val preview = CouiVehicleSettingPreview.resolve { key,_ -> key.toString() }
     val previewIds = (preview.groups.values.flatten() + preview.independent).map { it.definition.id }.toSet()

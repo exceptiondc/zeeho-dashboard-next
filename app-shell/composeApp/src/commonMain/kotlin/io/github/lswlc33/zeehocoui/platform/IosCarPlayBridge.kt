@@ -14,14 +14,18 @@ public data class IosCarPlayState(
     val phase: IosCarPlayPhase = IosCarPlayPhase.Idle,
     val message: String = "",
     val logs: List<String> = emptyList(),
+    val previewReady: Boolean = false,
 )
 
 /** iOS CarPlay transport boundary. Android deliberately uses this unavailable implementation. */
 public interface IosCarPlayBridge {
     public val available: Boolean
     public val state: StateFlow<IosCarPlayState>
+    public val projectionSettingsState: StateFlow<Map<String, String>>
     public fun projectionSettings(): Map<String, String> = emptyMap()
     public fun saveProjectionSettings(options: Map<String, String>) {}
+    public fun wifiPassword(ssid: String): String = ""
+    public fun saveWifiPassword(ssid: String, password: String): Boolean = false
     public fun start(options: Map<String, String>): Boolean
     public fun stop(): Boolean
     public fun action(action: String): Boolean
@@ -32,6 +36,7 @@ public object NoIosCarPlayBridge : IosCarPlayBridge {
     private val emptyState = MutableStateFlow(IosCarPlayState()).asStateFlow()
     override val available: Boolean = false
     override val state: StateFlow<IosCarPlayState> = emptyState
+    override val projectionSettingsState: StateFlow<Map<String, String>> = MutableStateFlow<Map<String, String>>(emptyMap()).asStateFlow()
     override fun start(options: Map<String, String>): Boolean = false
     override fun stop(): Boolean = false
     override fun action(action: String): Boolean = false

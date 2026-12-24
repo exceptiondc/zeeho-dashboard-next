@@ -28,20 +28,24 @@ const compiler = [jar('org.jetbrains.kotlin', 'kotlin-compiler-embeddable', '2.4
 const production = path.join(source, 'CouiVehicleImageCache.kt');
 const code = readFileSync(production, 'utf8');
 const avatarSheet = readFileSync(path.join(source, 'CouiAvatarSheet.kt'), 'utf8');
-const dashboard = readFileSync(path.join(source, 'CouiDashboard.kt'), 'utf8');
+const legacySupport = readFileSync(path.join(source, 'CouiLegacySupport.kt'), 'utf8');
+const profileAvatar = readFileSync(path.join(root, 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/ProfileAvatar.kt'), 'utf8');
+const profileHost = readFileSync(path.join(root, 'app-shell/composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/ProfileHost.kt'), 'utf8');
+const mainActivity = readFileSync(path.join(source, 'CouiMainActivity.kt'), 'utf8');
 assert.match(avatarSheet, /internal fun readOriginalAvatar\(context: Context, uri: Uri\): ByteArray\?/,'Avatar picker reads original bytes from the content URI');
 assert.match(avatarSheet, /ContentResolver|contentResolver\.openInputStream/,'Avatar picker uses the content resolver');
 assert.match(avatarSheet, /MAX_LOCAL_AVATAR_BYTES = 20 \* 1024 \* 1024/,'Local avatar retention has a bounded byte limit');
 assert.match(avatarSheet, /saveLocalAvatar\(context, localAvatarBytes, localAvatarMimeType\)/,'Save action writes retained local bytes');
 assert.match(avatarSheet, /contentScale = ContentScale\.Fit[\s\S]*?clipToCircle = false/,'Full-size avatar preview preserves the original aspect ratio without circular clipping');
-assert.match(dashboard, /localAvatarBytes by remember/,'Dashboard retains selected avatar bytes in account-scoped state');
-assert.match(dashboard, /readOriginalAvatar\(context, uri\)/,'Dashboard consumes the selected content URI');
-assert.match(dashboard, /profile_avatar_read_failed/,'Unreadable local images have an explicit failure message');
-assert.doesNotMatch(dashboard, /Toast\.makeText\(context, R\.string\.profile_avatar_upload_unavailable/,'Picker does not claim a server upload after only reading local bytes');
+assert.match(profileAvatar, /profileAvatarPolicy\(/, 'Shared profile avatar has an explicit request/display policy');
+assert.match(profileAvatar, /shouldRequest = !hasImage && focused && identityCurrent && url\.isNotBlank\(\)/, 'Avatar requests require focus, current identity and a URL');
+assert.match(profileAvatar, /AndroidMediaPublicCloud\(client, ::current\)/, 'Shared avatar uses the host media boundary');
+assert.match(profileHost, /avatar = avatar \?: \{ avatarModifier -> ProfileRemoteAvatar\(/, 'Shared ProfileHost owns the avatar slot');
+assert.match(mainActivity, /LocalMediaHostPort provides media/, 'Android host injects the media port');
 assert.doesNotMatch(code, /\.recycle\(\)/, 'Cache never recycles shared bitmaps');
 assert.doesNotMatch(code, /NetworkHttp|HttpURLConnection|URL\(/, 'Remote IO belongs to shared asset cache');
 assert.match(code, /withContext\(Dispatchers\.Default\)/, 'Alpha scan runs in background');
-for (const file of ['CouiCommonTopBar.kt', 'CouiSocialSheet.kt', 'CouiVehicleSharePage.kt', 'CouiWallpaperMarket.kt', 'CouiWallpaperPage.kt', 'CouiWidgetCarProjection.kt']) {
+for (const file of ['CouiCommonTopBar.kt', 'CouiSocialSheet.kt', 'CouiWallpaperMarket.kt', 'CouiWallpaperPage.kt', 'CouiWidgetCarProjection.kt', 'CouiLegacySupport.kt']) {
   assert.doesNotMatch(readFileSync(path.join(source, file), 'utf8'), /HomeVehicleImageCache\.load\([^,()]+\)/, file + ' must pass context');
 }
 const widget = readFileSync(path.join(source, 'CouiWidgetCarProjection.kt'), 'utf8');

@@ -35,6 +35,7 @@ import com.example.carwithin.ProjectionService
 import com.example.carwithin.DisplayArea
 import io.github.lswlc33.zeehocoui.data.AppFeatureIdentity
 import io.github.lswlc33.zeehocoui.data.AppRepository
+import io.github.lswlc33.zeehocoui.theme.CouiThemePreferenceKeys
 import io.github.lswlc33.zeehocoui.platform.*
 import io.github.lswlc33.zeehowebnext.cast.*
 import io.ktor.client.HttpClient
@@ -107,12 +108,20 @@ fun rememberAndroidMediaHostPort(repository: AppRepository): MediaHostPort {
     return host
 }
 
+private val sharedMediaConnectionPool: okhttp3.ConnectionPool by lazy {
+    okhttp3.ConnectionPool()
+}
+
 private class AndroidMediaHostPort(private val context: Context, private val repository: AppRepository,
     private val scope: CoroutineScope) : MediaHostPort {
     override val capabilities = MediaCapability.entries.toSet()
     private val mutable = MutableStateFlow(MediaHostSnapshot())
     override val snapshot: StateFlow<MediaHostSnapshot> = mutable.asStateFlow()
-    override fun createResourceClient() = HttpClient(OkHttp) { followRedirects = false; expectSuccess = false }
+    override fun createResourceClient() = HttpClient(OkHttp) {
+        engine { config { connectionPool(sharedMediaConnectionPool) } }
+        followRedirects = false
+        expectSuccess = false
+    }
     var selectDocument: suspend (Array<String>) -> Uri? = { null }
     var requestPermissions: suspend (Array<String>) -> Boolean = { false }
     var requestActivity: suspend (Intent) -> Pair<Int,Intent?> = { Activity.RESULT_CANCELED to null }
@@ -426,10 +435,17 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         mutable.update { it.copy(sound=json(value)) }
         if(value.optString("state") in setOf("done","error")) soundWait?.complete(value.optString("state")=="done" && value.optString("reason")=="vehicle_acked")
     }
+    private fun clearSoundSession() {
+        sound?.close()
+        sound = null
+        soundIdentity = null
+        soundWait?.cancel()
+        soundWait = null
+        mutable.update { it.copy(sound = JsonObject(emptyMap())) }
+    }
     private suspend fun soundSession(identity:AppFeatureIdentity):CouiSoundSession {
         check(foreground && current(identity))
-        val permissions=if(Build.VERSION.SDK_INT>=31) arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT)
-            else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION)
+        val permissions=if(Build.VERSION.SDK_INT>=31) arrayOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyArray()
         check(requestPermissions(permissions))
         if(app.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled!=true) {
             requestActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
@@ -444,12 +460,11 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         }
         return checkNotNull(sound)
     }
-    override suspend fun scanSound(identity:AppFeatureIdentity):Boolean { soundSession(identity).scan(); return true }
-    override suspend fun sendSound(identity:AppFeatureIdentity,address:String,audioNo:Int,payload:ByteArray):Boolean {
+    override suspend fun sendSound(identity:AppFeatureIdentity,address:String,deviceName:String,audioNo:Int,payload:ByteArray):Boolean {
         require(payload.isNotEmpty() && payload.size<=CouiSoundFrame.MAX_PAYLOAD)
         val held=soundSession(identity); check(soundWait==null)
         val wait=CompletableDeferred<Boolean>(); soundWait=wait
-        try { check(foreground && current(identity)); held.send(address,audioNo,payload.copyOf())
+        try { check(foreground && current(identity)); held.send(address,audioNo,payload.copyOf(),deviceName)
             val acknowledged=withTimeout(CouiSoundSession.sendTimeoutMs(payload.size)) { wait.await() }
             check(current(identity)); return acknowledged
         } finally { if(soundWait===wait) soundWait=null; held.close(); if(sound===held) { sound=null; soundIdentity=null } }
@@ -628,10 +643,11 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
             mutable.update { it.copy(cast = buildCastSnapshot(home)) }
             return false
         }
+        if (projection?.state?.value?.localScreenRunning == true) return false
         val manager=context.getSystemService(MediaProjectionManager::class.java) ?: return false
         val (code,data)=requestActivity(ZeehoCastShell.screenCaptureIntent(manager))
         if (code != Activity.RESULT_OK || data == null || !current(identity) || !targetWifiReady(profile) ||
-            !current(identity) || CastService.isSessionActive()) return false
+            !current(identity) || projection?.state?.value?.localScreenRunning == true || CastService.isSessionActive()) return false
         val receipt=CastService.deliverProjectionResultWithReceipt(context,code,data)
         if(receipt<=0) return false
         return try {
@@ -665,10 +681,10 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
         override fun onServiceConnected(name:ComponentName,binder:IBinder) {
             val held=(binder as ProjectionService.LocalBinder).service;projection=held;projectionWait?.complete(held)
             projectionCollection?.cancel();projectionCollection=scope.launch { held.state.collect { state ->
-                if(carLifeOwner?.let(::current)==false) { held.pauseOutput();held.stopCarLife();held.disconnect();return@collect }
+                if(carLifeOwner?.let(::current)==false) { held.stopLocalScreenCapture();held.pauseOutput();held.stopCarLife();held.disconnect();return@collect }
                 mutable.update { old -> old.copy(carLife=buildJsonObject {
                     put("source",state.source);put("connection",state.connection);put("output",state.output)
-                    put("connected",state.connected);put("connecting",state.connecting);put("carLifeRunning",state.carLifeRunning)
+                    put("connected",state.connected);put("connecting",state.connecting);put("carLifeRunning",state.carLifeRunning);put("localScreenRunning",state.localScreenRunning)
                     put("outputRunning",state.outputRunning);put("testPattern",state.testPattern);put("width",state.width);put("height",state.height)
                     put("fps",state.fps);put("highRateSupported",state.highRateSupported)
                     put("displayMode",state.displayMode);put("highQuality",state.highQuality)
@@ -699,6 +715,13 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
     override suspend fun carLife(identity:AppFeatureIdentity,action:String,args:JsonObject):Boolean {
         val held=projectionService(identity)
         check(current(identity) && foreground)
+        if (action in listOf("status", "source", "test", "local-screen", "display-mode")) {
+            val keys = app.getSharedPreferences(CouiThemePreferenceKeys.STORE, Context.MODE_PRIVATE)
+                .getString(CouiThemePreferenceKeys.WS_VEHICLES, "").orEmpty().split(',')
+            val ws = repository.featureSha256(identity.vin.encodeToByteArray()) in keys
+            if (!ws && action == "display-mode") return false
+            held.applyFirmwareMode(ws)
+        }
         when(action) {
             "status" -> Unit // Bind and restore local settings without scanning or starting output.
             "scan","connect" -> {
@@ -723,6 +746,15 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
                 held.launchHost(context)
             }
             "stop-source" -> held.stopCarLife()
+            "local-screen" -> {
+                val state = held.state.value
+                if (!state.connected || state.carLifeRunning || state.outputRunning || state.localScreenRunning || CastService.isSessionActive()) return false
+                val manager = context.getSystemService(MediaProjectionManager::class.java) ?: return false
+                val (code, data) = requestActivity(ZeehoCastShell.screenCaptureIntent(manager))
+                if (code != Activity.RESULT_OK || data == null || !current(identity) || CastService.isSessionActive()) return false
+                if (!held.startLocalScreenCapture(code, data)) return false
+            }
+            "stop-local-screen" -> held.stopLocalScreenCapture()
             "output" -> { check(held.state.value.connected && held.state.value.carLifeRunning && !held.state.value.outputRunning);held.startOutput(false) }
             "test" -> { check(held.state.value.connected && !held.state.value.outputRunning);held.startOutput(true) }
             "stop-output" -> held.pauseOutput()
@@ -824,17 +856,17 @@ private class AndroidMediaHostPort(private val context: Context, private val rep
     }
     private val identityWatcher=scope.launch {
         repository.state.collect {
-            if(soundIdentity?.let(::current)==false) { sound?.close();sound=null;soundIdentity=null;soundWait?.cancel();soundWait=null }
+            if(soundIdentity?.let(::current)==false) clearSoundSession()
             if (wallpaperIdentity?.let(::current) == false) discardWallpaperPreparation()
             if (castOwner?.let(::current) == false) {
                 clearCastLink(); CastService.stopSession(app); castOwner = null
                 mutable.update { old -> old.copy(cast = JsonObject(emptyMap())) }
             }
-            if(carLifeOwner?.let(::current)==false) { projection?.let { service -> service.pauseOutput();service.stopCarLife();service.disconnect() };carLifeOwner=null }
+            if(carLifeOwner?.let(::current)==false) { projection?.let { service -> service.stopLocalScreenCapture();service.pauseOutput();service.stopCarLife();service.disconnect() };carLifeOwner=null }
         }
     }
     fun pause() {
-        stopPreview();sound?.close();sound=null;soundIdentity=null;soundWait?.cancel();soundWait=null
+        stopPreview();clearSoundSession()
         // Visiting Wi-Fi settings may stop the Activity. Retain only that foreground hand-off.
         if (!openingWallpaperWifiSettings) discardWallpaperPreparation()
     }

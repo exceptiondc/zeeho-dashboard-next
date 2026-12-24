@@ -58,6 +58,11 @@ internal fun profileSocialResponsesAfterReply(
     return responses + ("$prefix$page" to reply)
 }
 
+internal fun profileSigninReplyIsUsable(reply: AppReply, expectedUid: String): Boolean {
+    val payload = profileSigninPayload(reply, expectedUid) ?: return false
+    return payload["integral"] != null || payload["nowSignDetailVos"] is JsonArray
+}
+
 /** StateFlow is the sole published state. No constructor/load method sends requests or imports accounts. */
 public class AppRepository(
     private val store: SecureAppStore, private val platform: AppPlatform, private val transport: AppTransport,
@@ -73,6 +78,7 @@ public class AppRepository(
     private var featureAttempts: Set<String> = emptySet()
     private var homeRideSequence = 0L
     private var profileSequence = 0L
+    private var profileSigninSequence = 0L
     private val profileSocialSequences = MutableStateFlow<Map<String, Long>>(emptyMap())
     private var parkingSequence = 0L
     // Hiding is a session privacy deny, even when durable storage is slow or unavailable.
@@ -436,8 +442,8 @@ public class AppRepository(
         val showing = showMapVersion != null && showMapVersion == mapDisplayIntent.value.version
         val candidate = if (mapDisplayIntent.value.hidden && !showing) next.copy(mapVisible = false) else next
         // Platform roots provide Default; keeping the optional seam preserves deterministic offline hosts.
-        val encode = { AppFeatureUploadJournal.encode(AppSnapshotCodec.encode(candidate), attempts) }
-        val text = snapshotDispatcher?.let { withContext(it) { encode() } } ?: encode()
+        val encode = { encodeSnapshotBounded(candidate, attempts) }
+        val (bounded, text) = snapshotDispatcher?.let { withContext(it) { encode() } } ?: encode()
         currentCoroutineContext().ensureActive()
         withContext(NonCancellable) {
             try {
@@ -446,7 +452,20 @@ public class AppRepository(
             } catch (_: Exception) { fail("STORAGE_WRITE") }
             featureAttempts=attempts
             if (showing) mapDisplayIntent.update { intent -> if (intent.version == showMapVersion) intent.copy(hidden = false) else intent }
-            mutableState.value=if (mapDisplayIntent.value.hidden) candidate.copy(mapVisible = false) else candidate
+            mutableState.value=if (mapDisplayIntent.value.hidden) bounded.copy(mapVisible = false) else bounded
+        }
+    }
+    /** If long-term history growth pushes a snapshot over MAX_BYTES, drop oldest history first so writes stay durable. */
+    private fun encodeSnapshotBounded(candidate: AppState, attempts: Set<String>): Pair<AppState, String> {
+        var current = candidate
+        while (true) {
+            try {
+                return current to AppFeatureUploadJournal.encode(AppSnapshotCodec.encode(current), attempts)
+            } catch (failure: AppFailure) {
+                if (failure.code != "JSON_SIZE" || current.history.isEmpty()) throw failure
+                val keep = current.history.size / 2
+                current = current.copy(history = if (keep == 0) emptyList() else current.history.takeLast(keep))
+            }
         }
     }
     private fun advanced(s: AppState): AppState {
@@ -1020,12 +1039,20 @@ public class AppRepository(
                 val account = if (AppEndpoints.all.getValue(id).vehicle) frame.owner else frame.account
                 val reply = request(id, account?.token ?: fail("NO_ACCOUNT"), frame, guard = ::guard,
                     queryOverride = if (id == "analyse") mapOf("month" to localMonth.replace('-', '.')) else emptyMap())
+                val detail = if (id == "signin_count" && !reply.auth &&
+                    profileSigninPayload(reply, account.userid)?.signinDays("count", "signCount") == null)
+                    readProfileSignin(frame, account.token, localMonth, ::guard) else null
                 mutex.withLock {
                     guard(); currentCoroutineContext().ensureActive()
                     val key = if (id == "analyse") "profile:analyse:" + localMonth else "profile:" + id
                     val before = state.value
-                    val accepted = if (!reply.ok && !reply.auth) before.responses[key]?.takeIf { it.ok } ?: reply else reply
-                    mutableState.value = before.copy(responses = before.responses + (key to accepted))
+                    val transientFailure = !reply.ok && !reply.auth && detail?.ok != true && detail?.auth != true
+                    val accepted = if (transientFailure) before.responses[key]?.takeIf { it.ok } ?: reply else reply
+                    var responses = before.responses + (key to accepted)
+                    if (detail != null && (detail.ok || detail.auth) && detail.receivedAt >= (responses["profile:signin_info"]?.receivedAt ?: 0)) {
+                        responses = responses + ("profile:signin_info" to detail)
+                    }
+                    mutableState.value = before.copy(responses = responses)
                 }
             } }.joinAll()
         }
@@ -1038,6 +1065,7 @@ public class AppRepository(
             val before = state.value
             val captured = frame.account ?: return@withLock
             val nickname = profileNicknameFromResponses(before)
+                .filterNot { it.code < 32 || it.code == 127 }.trim().take(80)
             if (nickname.isBlank()) return@withLock
             val accounts = before.accounts.map { saved ->
                 if (saved.id == captured.id && saved.userid == captured.userid && saved.token == captured.token &&
@@ -1104,6 +1132,43 @@ public class AppRepository(
             if (responses !== current.responses) mutableState.value = current.copy(responses = responses)
         }
         return reply
+    }
+
+    /** Sign-in calendar is fetched only while its sheet is open; the month and identity are bound to the request. */
+    public suspend fun refreshProfileSignin(localMonth: String): AppReply {
+        if (!Regex("[0-9]{4}-(0[1-9]|1[0-2])").matches(localMonth)) fail("MONTH_REQUIRED")
+        ensureLoaded()
+        val (frame, sequence, token) = mutex.withLock {
+            val captured = frameLocked()
+            val account = captured.account ?: fail("NO_ACCOUNT")
+            if (account.token.isBlank()) fail("NO_ACCOUNT")
+            Triple(captured, ++profileSigninSequence, account.token)
+        }
+        fun guard() {
+            requireCurrent(frame)
+            if (sequence != profileSigninSequence) fail("STALE_RESULT")
+        }
+        val reply = readProfileSignin(frame, token, localMonth, ::guard)
+        mutex.withLock {
+            guard(); currentCoroutineContext().ensureActive()
+            if (!reply.ok || reply.auth) return@withLock
+            val current = state.value
+            mutableState.value = current.copy(responses = current.responses + ("profile:signin_info" to reply))
+        }
+        return reply
+    }
+
+    private suspend fun readProfileSignin(frame: Frame, token: String, localMonth: String, guard: () -> Unit): AppReply {
+        val endpoint = AppFeatureEndpoints.byId["signin_info"] ?: fail("ENDPOINT_UNKNOWN")
+        if (endpoint.method != "GET" || endpoint.write || endpoint.vehicle) fail("PROFILE_SIGNIN_ENDPOINT_INVALID")
+        val spec = mutex.withLock {
+            guard(); currentCoroutineContext().ensureActive()
+            appFeatureRequestSpec(endpoint, mapOf("month" to localMonth), null, state.value, platform.nowMillis())
+        }
+        return executeCaptured(
+            AppRequest(endpoint.id, spec.path, token, spec.query, endpoint.method, spec.body, endpoint.h5, guard = guard),
+            frame, guard,
+        )
     }
 
     /** A visible parking page refreshes only its owner's position; failures keep the current point. */

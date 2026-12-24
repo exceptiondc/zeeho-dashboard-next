@@ -182,14 +182,14 @@ internal fun AndroidDeviceInductivePage(state: AppState?, onBack: () -> Unit, mo
                             else -> stringResource(Res.string.device_parity_ciu_status_unknown)
                         }) }
                     item { BasicComponent(title = stringResource(deviceConnectionNotice(data.text("state"), data.text("reason")))) }
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Button(onClick = { confirm = true }, enabled = pairable, modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
-                                Text(stringResource(Res.string.device_parity_ciu_pair_step_pair))
-                            }
-                        }
-                    }
+                }
+            }
+        }
+        item("pair_action") {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                Button(onClick = { confirm = true }, enabled = pairable, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
+                    Text(stringResource(Res.string.device_parity_ciu_pair_step_pair))
                 }
             }
         }
@@ -238,7 +238,7 @@ internal fun AndroidDeviceInductive3Page(state: AppState?, onBack: () -> Unit, m
             }
         }) {
         item("vehicle3") {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 CardListGroup {
                     item { BasicComponent(title = stringResource(Res.string.device_parity_ciu_vehicle_label),
                         summary = state?.vehicle?.name?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.device_parity_ciu_no_vehicle)) }
@@ -256,14 +256,14 @@ internal fun AndroidDeviceInductive3Page(state: AppState?, onBack: () -> Unit, m
                     if (generation != 3) {
                         item { BasicComponent(summary = stringResource(Res.string.device_parity_ciu3_not_gen3)) }
                     }
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Button(onClick = { confirm3 = true }, enabled = pairable3, modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
-                                Text(stringResource(Res.string.device_parity_ciu3_pair_action))
-                            }
-                        }
-                    }
+                }
+            }
+        }
+        item("pair_action3") {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                Button(onClick = { confirm3 = true }, enabled = pairable3, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
+                    Text(stringResource(Res.string.device_parity_ciu3_pair_action))
                 }
             }
         }

@@ -17,8 +17,8 @@ class CastRouteCapabilityTest {
     fun castDiagnosticsRouteRemainsReachableWithoutNativeProjection() {
         val iosWithoutReplayKitOrWifiTransport = AppHostCapabilities(diagnostics = true)
 
-        assertTrue(iosWithoutReplayKitOrWifiTransport.allowsRoute("cast"))
-        assertTrue(iosWithoutReplayKitOrWifiTransport.allowsRoute("cast?source=vehicle-settings"))
+        assertFalse(iosWithoutReplayKitOrWifiTransport.allowsRoute("cast"))
+        assertFalse(iosWithoutReplayKitOrWifiTransport.allowsRoute("cast?source=vehicle-settings"))
         assertFalse(iosWithoutReplayKitOrWifiTransport.androidProjection)
         assertFalse(AppHostCapabilities().allowsRoute("cast"))
     }
@@ -40,7 +40,7 @@ class CastRouteCapabilityTest {
     fun carLifeStillRequiresAnImplementedHostCapability() {
         assertFalse(AppHostCapabilities().allowsRoute("carlife"))
         assertTrue(AppHostCapabilities(carWithin = true).allowsRoute("carlife"))
-        assertTrue(AppHostCapabilities(androidProjection = true).allowsRoute("carlife"))
+        assertFalse(AppHostCapabilities(androidProjection = true).allowsRoute("carlife"))
     }
 
 }

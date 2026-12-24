@@ -338,15 +338,16 @@ fun CouiPageTopBar(
     bottomContent: @Composable () -> Unit = {},
 ) {
     val colors = COUITheme.colorScheme
-    // A transparent bar with a glow suppresses the divider like COUI 17; a null glow keeps a solid bar.
-    val barColor = if (backdrop != null) Color.Transparent else colors.backgroundWithCard
-    val glow: (@Composable BoxScope.() -> Unit)? = if (backdrop != null) {
+    val artworkBackgroundActive = LocalMediaRootWallpaper.current
+    // Artwork pages keep the top bar transparent even before a blur backdrop is ready.
+    val barColor = if (backdrop != null || artworkBackgroundActive) Color.Transparent else colors.backgroundWithCard
+    val glow: (@Composable BoxScope.() -> Unit)? = if (backdrop != null && !artworkBackgroundActive) {
         {
             TopAppBarGlow(
                 backdrop = backdrop,
                 scrollOffsetPx = scrollBehavior.glowScrollOffsetPx(),
                 isDark = colors.isDark,
-                baseColor = colors.backgroundWithCard,
+                baseColor = if (artworkBackgroundActive) Color.Transparent else colors.backgroundWithCard,
                 enabled = true,
             )
         }
@@ -371,13 +372,13 @@ fun CouiPageTopBar(
             subtitle = subtitle,
             color = barColor,
             scrollBehavior = scrollBehavior,
+            showDivider = !artworkBackgroundActive,
             glow = glow,
             navigationIcon = navigationIcon,
             actions = actions,
             bottomContent = bottomContent,
         )
     } else {
-        // The settings home bar keeps the default title morph, so the small title stays pinned.
         val home = style == CouiTopBarStyle.SettingsHome
         TopAppBar(
             title = title,
@@ -385,6 +386,7 @@ fun CouiPageTopBar(
             subtitle = subtitle,
             color = barColor,
             scrollBehavior = scrollBehavior,
+            showDivider = !artworkBackgroundActive,
             expandedHeight = if (home) 116.dp else TopAppBarDefaults.ExpandedHeight,
             largeTitleFontSize = if (home) 40.sp else TopAppBarDefaults.largeTitleFontSize(),
             titlePadding = if (home) 24.dp else Dp.Unspecified,
@@ -394,6 +396,9 @@ fun CouiPageTopBar(
             actions = actions,
             searchState = searchState,
             bottomContent = bottomContent,
+            // With a search bar below the title, the large title scrolls away on collapse and only
+            // the search bar stays pinned; without one it morphs into the small title.
+            fadeLargeTitleOnCollapse = searchState != null,
         )
     }
 }

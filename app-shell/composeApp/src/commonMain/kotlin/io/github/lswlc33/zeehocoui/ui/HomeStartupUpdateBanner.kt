@@ -4,6 +4,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.unit.dp
 import io.github.lswlc33.zeehocoui.platform.LocalProfileHostPort
 import io.github.lswlc33.zeehocoui.profile.ProfileUpdateModel
@@ -131,14 +135,18 @@ internal fun HomeStartupUpdateBanner(
                 }
                 if (downloading) {
                     val progress = model.progressFraction
-                    CircularProgressIndicator(size = 24.dp)
-                    if (progress != null) {
-                        Text(
-                            stringResource(Res.string.profile_update_cuu_download_percent, (progress * 100).toInt()),
-                            style = COUITheme.textStyles.bodyS,
-                            color = COUITheme.colorScheme.labelSecondary,
-                        )
-                    }
+                    val label = progress?.let {
+                        stringResource(Res.string.profile_update_cuu_download_percent, (it * 100).toInt())
+                    } ?: stringResource(Res.string.profile_update_cuu_downloading)
+                    InstallLoadProgress(
+                        text = label, onClick = {}, state = InstallLoadState.Loading, progress = progress ?: 0f,
+                        style = InstallLoadStyle.Large,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clearAndSetSemantics {
+                            contentDescription = label
+                            progressBarRangeInfo = progress?.let { ProgressBarRangeInfo(it, 0f..1f) }
+                                ?: ProgressBarRangeInfo.Indeterminate
+                        },
+                    )
                     Button(
                         onClick = {
                             port.cancelUpdateDownload()

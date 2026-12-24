@@ -62,21 +62,36 @@ internal class AndroidSystemSession(
     val snackbar: SnackbarHostState,
 ) {
     var data by mutableStateOf(JsonObject(emptyMap())); private set
-    var busy by mutableStateOf(false); private set
+    private var commandBusy by mutableStateOf(false)
+    private val operationBusy = mutableStateMapOf<String, Boolean>()
+    private var activeReads by mutableStateOf(0)
+    val busy: Boolean get() = commandBusy || activeReads > 0
+    fun isBusy(operationKey: String): Boolean = operationBusy[operationKey] == true
     var loaded by mutableStateOf(false); private set
     var readArgs by mutableStateOf(JsonObject(emptyMap())); private set
     private fun current() = port.repository?.state?.value?.let(identity::matches) != false
     private var readGeneration = 0L
-    suspend fun load(args: JsonObject = readArgs) {
-        val generation = ++readGeneration
-        val next = port.read(section, identity, args)
-        currentCoroutineContext().ensureActive()
-        if (current() && generation == readGeneration) { data = next; readArgs = args; loaded = true }
+    suspend fun load(args: JsonObject = readArgs, operationKey: String? = null) {
+        if (operationKey == null) activeReads++
+        try {
+            val generation = ++readGeneration
+            val next = port.read(section, identity, args)
+            currentCoroutineContext().ensureActive()
+            if (current() && generation == readGeneration) { data = next; readArgs = args; loaded = true }
+        } finally { if (operationKey == null) activeReads-- }
     }
-    fun refresh(args: JsonObject = readArgs) { scope.launch { protect { load(args) } } }
-    fun run(action: String, args: JsonObject = JsonObject(emptyMap()), after: (JsonObject) -> Unit = {}) {
-        if (busy || !current()) return
-        busy = true
+    fun refresh(args: JsonObject = readArgs) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { protect { load(args) } }
+    }
+    fun run(action: String, args: JsonObject = JsonObject(emptyMap()), operationKey: String? = null, after: (JsonObject) -> Unit = {}) {
+        if (!current()) return
+        if (operationKey == null) {
+            if (busy) return
+            commandBusy = true
+        } else {
+            if (isBusy(operationKey)) return
+            operationBusy[operationKey] = true
+        }
         readGeneration++
         scope.launch {
             try {
@@ -86,14 +101,21 @@ internal class AndroidSystemSession(
                 if (current()) {
                     after(result)
                     if (action == "logs.clear") readArgs = JsonObject(emptyMap())
-                    load()
-                    val partial = (result["failed"] as? JsonArray)?.isNotEmpty() == true
-                    snackbar.showSnackbar(getString(if (partial) Res.string.sys_partial_clear else Res.string.sys_done))
+                    if (!action.startsWith("settings.")) {
+                        if (operationKey == null) load() else load(readArgs, operationKey)
+                        val partial = (result["failed"] as? JsonArray)?.isNotEmpty() == true
+                        snackbar.showSnackbar(getString(if (partial) Res.string.sys_partial_clear else Res.string.sys_done))
+                    }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { if (current()) snackbar.showSnackbar(getString(Res.string.sys_failed)) }
-            finally { busy = false }
+            finally {
+                if (operationKey == null) commandBusy = false else operationBusy.remove(operationKey)
+            }
         }
+    }
+    fun run(action: String, args: JsonObject, after: (JsonObject) -> Unit) {
+        run(action, args, operationKey = null, after = after)
     }
     suspend fun protect(action: suspend () -> Unit) {
         try { action() }
@@ -137,8 +159,9 @@ internal fun AndroidSystemCard(content: CardListGroupScope.() -> Unit) {
 private fun AndroidNotificationsPage(state: AppState, onBack: () -> Unit, onOpen: (String) -> Unit, modifier: Modifier) {
     val feedback = rememberAndroidSystemFeedback()
     val session = rememberAndroidSystemSession("notifications", state, feedback.snackbar)
+    val (pulling, pullRefresh) = rememberCouiPullRefresh(session.busy) { session.refresh() }
     CouiPage(title = stringResource(Res.string.asp_cbs_notifications_title), modifier = modifier, onBack = onBack,
-        snackbarHostState = feedback.snackbar, onRefresh = { session.refresh() }) {
+        snackbarHostState = feedback.snackbar, refreshing = pulling, onRefresh = pullRefresh) {
         item("notification_permission") {
             PreferenceCategory(title = stringResource(Res.string.asp_cbs_notification_permission))
             AndroidSystemCard { item { ArrowPreference(title = stringResource(Res.string.asp_cs_permission),
@@ -152,9 +175,10 @@ private fun AndroidNotificationsPage(state: AppState, onBack: () -> Unit, onOpen
         item("notification_groups") {
             PreferenceCategory(title = stringResource(Res.string.asp_cs_notification_groups))
             AndroidSystemCard { androidNotificationGroups.forEach { group -> item(key = group.id) {
-                SwitchPreference(title = stringResource(group.title), summary = stringResource(group.description),
-                    checked = session.data.systemObject("groups").systemFlag(group.id), enabled = session.loaded && !session.busy,
-                    onCheckedChange = { session.run("notification.set", systemArgs("group" to JsonPrimitive(group.id), "enabled" to JsonPrimitive(it))) })
+                SwitchLoadingPreference(checked = session.data.systemObject("groups").systemFlag(group.id),
+                    onCheckedChange = { session.run("notification.set", systemArgs("group" to JsonPrimitive(group.id), "enabled" to JsonPrimitive(it)), operationKey = group.id) },
+                    title = stringResource(group.title), modifier = Modifier, enabled = session.loaded && !session.isBusy(group.id),
+                    summary = stringResource(group.description), isLoading = session.isBusy(group.id))
             } } }
         }
     }

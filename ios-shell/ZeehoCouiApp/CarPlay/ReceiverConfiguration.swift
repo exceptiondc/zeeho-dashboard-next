@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import Security
 
 struct ReceiverConfiguration {
     var name = "Zeeho CarPlay"
@@ -22,6 +23,16 @@ struct ReceiverConfiguration {
     let deviceID: String
     var oemIconPNG: Data?
     var oemIconLabel = "Zeeho"
+
+    static func persistentDeviceID() -> String {
+        if let existing = UserDefaults.standard.string(forKey: "receiverDeviceID") { return existing }
+        var random = [UInt8](repeating: 0, count: 6)
+        _ = SecRandomCopyBytes(kSecRandomDefault, random.count, &random)
+        random[0] = (random[0] | 2) & 0xfe
+        let value = random.map { String(format: "%02X", $0) }.joined(separator: ":")
+        UserDefaults.standard.set(value, forKey: "receiverDeviceID")
+        return value
+    }
 
     static func wifiIPv4Address() -> String? {
         var first: UnsafeMutablePointer<ifaddrs>?

@@ -70,12 +70,24 @@ val signingBase = if (useBuildSigning) localBuildFile.parentFile else signingFil
 val amapKey = buildValue("AMAP_API_KEY")
 val amapIdentity = buildValue("AMAP_APP_IDENTITY")
 val amapPackage = buildValue("AMAP_PACKAGE_NAME")
+val ninebotAmapKey = buildValue("NINEBOT_AMAP_API_KEY")
+val ninebotAmapIdentity = buildValue("NINEBOT_AMAP_APP_IDENTITY")
+val ninebotAmapPackage = buildValue("NINEBOT_AMAP_PACKAGE_NAME")
 require(listOf(amapKey, amapIdentity, amapPackage).all { it.isBlank() } ||
     listOf(amapKey, amapIdentity, amapPackage).all { it.isNotBlank() }) { "Incomplete AMAP_* build configuration" }
+require(listOf(ninebotAmapKey, ninebotAmapIdentity, ninebotAmapPackage).all { it.isBlank() } ||
+    listOf(ninebotAmapKey, ninebotAmapIdentity, ninebotAmapPackage).all { it.isNotBlank() }) { "Incomplete NINEBOT_AMAP_* build configuration" }
 if (amapKey.isBlank() && amapIdentity.isBlank() && amapPackage.isBlank()) {
     logger.warn(
-        "AMAP_* 未配置：本次打包不含高德静态地图身份，「高德地图 2」会显示不可用。" +
+        "AMAP_* 未配置：本次打包不含高德静态地图身份，「几何源」会显示不可用。" +
             " 把 AMAP_API_KEY / AMAP_APP_IDENTITY / AMAP_PACKAGE_NAME 写进 " + machineBuildFile.path +
+            " 或仓库根的 .env.build.local 即可。",
+    )
+}
+if (ninebotAmapKey.isBlank() && ninebotAmapIdentity.isBlank() && ninebotAmapPackage.isBlank()) {
+    logger.warn(
+        "NINEBOT_AMAP_* 未配置：本次打包不含「韭菜源」的构建身份。" +
+            " 把 NINEBOT_AMAP_API_KEY / NINEBOT_AMAP_APP_IDENTITY / NINEBOT_AMAP_PACKAGE_NAME 写进 " + machineBuildFile.path +
             " 或仓库根的 .env.build.local 即可。",
     )
 }
@@ -97,6 +109,9 @@ android {
         buildConfigField("String", "AMAP_API_KEY", javaString(amapKey))
         buildConfigField("String", "AMAP_APP_IDENTITY", javaString(amapIdentity))
         buildConfigField("String", "AMAP_PACKAGE_NAME", javaString(amapPackage))
+        buildConfigField("String", "NINEBOT_AMAP_API_KEY", javaString(ninebotAmapKey))
+        buildConfigField("String", "NINEBOT_AMAP_APP_IDENTITY", javaString(ninebotAmapIdentity))
+        buildConfigField("String", "NINEBOT_AMAP_PACKAGE_NAME", javaString(ninebotAmapPackage))
     }
     buildFeatures { compose = true; buildConfig = true; resValues = true }
     signingConfigs {
@@ -240,10 +255,10 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     implementation(project(":composeApp"))
     implementation("io.github.lswlc33:zeeho-native-shared:1.0.0")
-    implementation("io.github.suqi8.coui.kmp:coui-ui-android:2.1.0")
-    implementation("io.github.suqi8.coui.kmp:coui-preference-android:2.1.0")
-    implementation("io.github.suqi8.coui.kmp:coui-icons-android:2.1.0")
-    implementation("io.github.suqi8.coui.kmp:coui-blur-android:2.1.0")
+    implementation("io.github.suqi8.coui.kmp:coui-ui-android:2.3.0")
+    implementation("io.github.suqi8.coui.kmp:coui-preference-android:2.3.0")
+    implementation("io.github.suqi8.coui.kmp:coui-icons-android:2.3.0")
+    implementation("io.github.suqi8.coui.kmp:coui-blur-android:2.3.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     // 页面转场：上游 COUI 示例用的就是 navigation3 的 NavDisplay（页面滑入/淡入，
     // 不是硬切），这里跟同一套版本，避免自己手搓转场与返回手势对不齐。

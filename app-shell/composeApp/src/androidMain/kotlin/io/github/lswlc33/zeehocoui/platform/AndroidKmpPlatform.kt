@@ -206,42 +206,105 @@ public class AndroidSecureAppStore(
         logStorageStage(StoreDiagnosticStage.LOAD_RECOVERY)
         recoverPending()
         logStorageStage(StoreDiagnosticStage.LOAD_SNAPSHOT)
-        val current = readAtomic(atomic, AppSnapshotCodec.MAX_BYTES)
-        val currentRoot = current?.let { checks.document(it).root }
+        var current: String? = null
+        var currentRoot: JsonObject? = null
+        var currentError: Exception? = null
+        val rawCurrent = try {
+            readAtomic(atomic, AppSnapshotCodec.MAX_BYTES)
+        } catch (failure: Exception) {
+            currentError = failure
+            null
+        }
+        if (rawCurrent != null) {
+            try {
+                currentRoot = checks.document(rawCurrent).root
+                current = rawCurrent
+            } catch (failure: Exception) {
+                currentError = failure
+            }
+        }
         logStorageStage(StoreDiagnosticStage.LOAD_LEGACY)
-        val archived = readAtomic(source, AppSnapshotCodec.MAX_BYTES)
-        val original = archived ?: readAtomic(legacy, AppSnapshotCodec.MAX_BYTES)
+        val archived = readOptionalAtomic(source, AppSnapshotCodec.MAX_BYTES)
+        val legacyText = readOptionalAtomic(legacy, AppSnapshotCodec.MAX_BYTES)
+        val original = archived ?: legacyText
+        if (current != null && currentRoot != null) {
+            val existingDigest = currentRoot[AndroidLegacySnapshotCodec.SOURCE_DIGEST_KEY]
+            if (existingDigest != null) {
+                if (reconcile && bridge != null && !bridge.isReconciled(current)) {
+                    logStorageStage(StoreDiagnosticStage.LOAD_COMMIT)
+                    return try {
+                        LoadedSnapshot(commit(checks.stripClaims(current), current, checks = checks))
+                    } catch (failure: Exception) {
+                        logStorageFailure(StoreDiagnosticStage.LOAD_COMMIT, failure)
+                        LoadedSnapshot(current, currentRoot)
+                    }
+                }
+                return LoadedSnapshot(current, currentRoot)
+            }
+            if (original == null) {
+                if (reconcile && bridge != null && !bridge.isReconciled(current)) {
+                    logStorageStage(StoreDiagnosticStage.LOAD_COMMIT)
+                    return try {
+                        LoadedSnapshot(commit(checks.stripClaims(current), current, checks = checks))
+                    } catch (failure: Exception) {
+                        logStorageFailure(StoreDiagnosticStage.LOAD_COMMIT, failure)
+                        LoadedSnapshot(current, currentRoot)
+                    }
+                }
+                return LoadedSnapshot(current, currentRoot)
+            }
+            // Legacy source exists while current snapshot has no SOURCE_DIGEST_KEY; attempt lossless attach,
+            // but never discard an already valid current snapshot if legacy hydration or reconcile fails.
+            return try {
+                logStorageStage(StoreDiagnosticStage.LOAD_DIGEST)
+                val sourceDigest = digest(original)
+                logStorageStage(StoreDiagnosticStage.LOAD_LEGACY_PREPARE)
+                val preparedLegacy = bridge?.prepareLegacySnapshot(original) ?: original
+                AndroidLegacySnapshotCodec.validateLegacyPreparation(original, preparedLegacy)
+                logStorageStage(StoreDiagnosticStage.LOAD_MIGRATION)
+                val migrated = AndroidLegacySnapshotCodec.migrate(preparedLegacy, ::digest)
+                logStorageStage(StoreDiagnosticStage.LOAD_ARCHIVE)
+                if (archived == null) replaceAtomic(source, original, AppSnapshotCodec.MAX_BYTES)
+                val candidate = AndroidLegacySnapshotCodec.attachLegacy(current, migrated, sourceDigest)
+                logStorageStage(StoreDiagnosticStage.LOAD_COMMIT)
+                LoadedSnapshot(commit(candidate, current, checks = checks))
+            } catch (failure: Exception) {
+                logStorageFailure(StoreDiagnosticStage.LOAD_MIGRATION, failure)
+                LoadedSnapshot(current, currentRoot)
+            }
+        }
         if (original == null) {
-            if (currentRoot != null && AndroidLegacySnapshotCodec.SOURCE_DIGEST_KEY in currentRoot) throw AppFailure("STORAGE_SOURCE")
-            if (current != null && reconcile && bridge != null && !bridge.isReconciled(current)) {
-                logStorageStage(StoreDiagnosticStage.LOAD_COMMIT)
-                return LoadedSnapshot(commit(checks.stripClaims(current), current, checks = checks))
-            }
-            return LoadedSnapshot(current, currentRoot)
+            if (currentError != null) throw currentError
+            return LoadedSnapshot(null, null)
         }
-        logStorageStage(StoreDiagnosticStage.LOAD_DIGEST)
-        val sourceDigest = digest(original)
-        val existingDigest = currentRoot?.get(AndroidLegacySnapshotCodec.SOURCE_DIGEST_KEY)
-        if (current != null && existingDigest != null) {
-            if (existingDigest != kotlinx.serialization.json.JsonPrimitive(sourceDigest) || archived == null) throw AppFailure("STORAGE_SOURCE")
-            if (reconcile && bridge != null && !bridge.isReconciled(current)) {
+        // Current snapshot is absent or unreadable; recover from authoritative legacy/archive source.
+        val recoverySources = listOfNotNull(legacyText, archived).distinct()
+        var lastFailure: Exception? = currentError
+        for (sourceText in recoverySources) {
+            try {
+                logStorageStage(StoreDiagnosticStage.LOAD_DIGEST)
+                val sourceDigest = digest(sourceText)
+                logStorageStage(StoreDiagnosticStage.LOAD_LEGACY_PREPARE)
+                val preparedLegacy = bridge?.prepareLegacySnapshot(sourceText) ?: sourceText
+                AndroidLegacySnapshotCodec.validateLegacyPreparation(sourceText, preparedLegacy)
+                logStorageStage(StoreDiagnosticStage.LOAD_MIGRATION)
+                val migrated = AndroidLegacySnapshotCodec.migrate(preparedLegacy, ::digest)
+                logStorageStage(StoreDiagnosticStage.LOAD_ARCHIVE)
+                if (archived == null) replaceAtomic(source, sourceText, AppSnapshotCodec.MAX_BYTES)
+                val candidate = AndroidLegacySnapshotCodec.withSourceDigest(migrated, sourceDigest)
                 logStorageStage(StoreDiagnosticStage.LOAD_COMMIT)
-                return LoadedSnapshot(commit(checks.stripClaims(current), current, checks = checks))
+                return try {
+                    LoadedSnapshot(commit(candidate, null, checks = checks))
+                } catch (commitFailure: Exception) {
+                    logStorageFailure(StoreDiagnosticStage.LOAD_COMMIT, commitFailure)
+                    replaceAtomic(atomic, candidate, AppSnapshotCodec.MAX_BYTES)
+                    LoadedSnapshot(candidate, checks.document(candidate).root)
+                }
+            } catch (failure: Exception) {
+                lastFailure = failure
             }
-            return LoadedSnapshot(current, currentRoot)
         }
-        // prepareLegacySnapshot is read-only: only a verified native membership cache may fill missing fields.
-        logStorageStage(StoreDiagnosticStage.LOAD_LEGACY_PREPARE)
-        val preparedLegacy = bridge?.prepareLegacySnapshot(original) ?: original
-        AndroidLegacySnapshotCodec.validateLegacyPreparation(original, preparedLegacy)
-        logStorageStage(StoreDiagnosticStage.LOAD_MIGRATION)
-        val migrated = AndroidLegacySnapshotCodec.migrate(preparedLegacy, ::digest)
-        logStorageStage(StoreDiagnosticStage.LOAD_ARCHIVE)
-        if (archived == null) replaceAtomic(source, original, AppSnapshotCodec.MAX_BYTES)
-        val candidate = if (current == null) AndroidLegacySnapshotCodec.withSourceDigest(migrated, sourceDigest)
-            else AndroidLegacySnapshotCodec.attachLegacy(current, migrated, sourceDigest)
-        logStorageStage(StoreDiagnosticStage.LOAD_COMMIT)
-        return LoadedSnapshot(commit(candidate, current, checks = checks))
+        throw lastFailure ?: AppFailure("STORAGE_READ")
     }
 
     override suspend fun write(value: String) { transaction(value) }
@@ -367,9 +430,30 @@ public class AndroidSecureAppStore(
     }
 
     private fun recoverPending() {
-        val pending = readAtomic(journal, AndroidLegacySnapshotCodec.MAX_TRANSACTION_BYTES) ?: return
-        val transaction = AndroidLegacySnapshotCodec.decodeTransaction(pending)
-        if (transaction.phase != "commit") { rollback(transaction); return }
+        val pending = try {
+            readAtomic(journal, AndroidLegacySnapshotCodec.MAX_TRANSACTION_BYTES) ?: return
+        } catch (failure: Exception) {
+            logStorageFailure(StoreDiagnosticStage.LOAD_RECOVERY, failure)
+            deleteAtomic(journal)
+            return
+        }
+        val transaction = try {
+            AndroidLegacySnapshotCodec.decodeTransaction(pending)
+        } catch (failure: Exception) {
+            logStorageFailure(StoreDiagnosticStage.LOAD_RECOVERY, failure)
+            deleteAtomic(journal)
+            return
+        }
+        if (transaction.phase != "commit") {
+            try { rollback(transaction) }
+            catch (failure: Exception) {
+                logStorageFailure(StoreDiagnosticStage.ROLLBACK_FAILED, failure)
+                if (transaction.previous == null) deleteAtomic(atomic)
+                else replaceAtomic(atomic, transaction.previous, AppSnapshotCodec.MAX_BYTES)
+                deleteAtomic(journal)
+            }
+            return
+        }
         try {
             replaceAtomic(atomic, transaction.next, AppSnapshotCodec.MAX_BYTES)
             bridge?.commit(transaction.id, transaction.next)
@@ -378,8 +462,13 @@ public class AndroidSecureAppStore(
             logStorageFailure(StoreDiagnosticStage.RECOVERY_COMMIT_FAILED, failure)
             val reverting = transaction.copy(phase = "rollback")
             writeJournal(reverting)
-            rollback(reverting)
-            throw AppFailure("STORAGE_RECOVERY")
+            try { rollback(reverting) }
+            catch (rollbackFailure: Exception) {
+                logStorageFailure(StoreDiagnosticStage.ROLLBACK_FAILED, rollbackFailure)
+                if (reverting.previous == null) deleteAtomic(atomic)
+                else replaceAtomic(atomic, reverting.previous, AppSnapshotCodec.MAX_BYTES)
+                deleteAtomic(journal)
+            }
         }
     }
 
@@ -401,6 +490,10 @@ public class AndroidSecureAppStore(
     }
 
     private fun exists(target: AtomicFile): Boolean = target.baseFile.exists() || File(target.baseFile.path + ".bak").exists()
+
+    private fun readOptionalAtomic(target: AtomicFile, limit: Int): String? = try {
+        readAtomic(target, limit)
+    } catch (_: Exception) { null }
 
     private fun readAtomic(target: AtomicFile, limit: Int): String? {
         if (!exists(target)) return null
@@ -517,13 +610,39 @@ public class AndroidPlatformFileExchange(private val activity: ComponentActivity
         }
     }
 
+    private val otaPreferences = activity.getSharedPreferences("ota_sources", Context.MODE_PRIVATE)
+    override var firmwareSources: String
+        get() = otaPreferences.getString("sources", "").orEmpty()
+        set(value) { otaPreferences.edit().putString("sources", value).apply() }
+
+    override suspend fun saveFirmware(
+        name: String, sha256: String, download: suspend ((ByteArray, Int) -> Unit) -> Unit, ready: (FirmwareFile) -> Unit,
+    ) {
+        var temporary: File? = null
+        try {
+            val verified = withContext(Dispatchers.IO) {
+                val file = File.createTempFile("ota-", ".part", activity.cacheDir).also { temporary = it }
+                val hash = MessageDigest.getInstance("SHA-256")
+                file.outputStream().use { output ->
+                    download { bytes, count -> output.write(bytes, 0, count); hash.update(bytes, 0, count) }
+                }
+                if (sha256.isNotEmpty() && hash.digest().toHexString() != sha256) throw AppFailure("DEVICE_PACKAGE_INVALID")
+                FirmwareFile(file.path, name, file.length()) { file.delete() }
+            }
+            currentCoroutineContext().ensureActive()
+            ready(verified)
+            temporary = null
+        } finally { temporary?.delete() }
+    }
+
     override suspend fun exportJson(suggestedName: String, json: String): Boolean {
+        val name = if (suggestedName.endsWith(".json", true)) suggestedName else "$suggestedName.json"
         var encoded: ByteArray? = null
         var owner: Request<Boolean>? = null
         try {
             // Keep the allocated buffer reachable even if cancellation wins the dispatcher return race.
             withContext(Dispatchers.IO) { encoded = encode(json) }
-            val bytes = encoded ?: throw AppFailure("FILE_WRITE")
+            val bytes = encoded
             return withContext(Dispatchers.Main.immediate) {
                 suspendCancellableCoroutine { continuation ->
                     val request = Request(continuation, bytes).also { owner = it }
@@ -532,7 +651,6 @@ public class AndroidPlatformFileExchange(private val activity: ComponentActivity
                     }
                     if (!accepted) { continuation.resumeWithException(AppFailure("FILE_BUSY")); return@suspendCancellableCoroutine }
                     continuation.invokeOnCancellation { cancel(request) }
-                    val name = suggestedName.takeIf { it.endsWith(".json", true) } ?: "$suggestedName.json"
                     try { if (continuation.isActive) exportPicker.launch(name) else finish(request) }
                     catch (_: Exception) { finish(request); if (continuation.isActive) continuation.resumeWithException(AppFailure("FILE_PICKER")) }
                 }
@@ -619,7 +737,7 @@ public class AndroidPlatformFileExchange(private val activity: ComponentActivity
 
     private suspend fun write(uri: Uri, request: Request<*>) {
         active(request)
-        val bytes = request.bytes ?: throw AppFailure("FILE_WRITE")
+        val bytes = checkNotNull(request.bytes)
         val output = activity.contentResolver.openOutputStream(uri, "wt") ?: throw AppFailure("FILE_WRITE")
         synchronized(lock) { request.stream = output }
         output.use {

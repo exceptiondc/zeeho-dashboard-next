@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import io.github.lswlc33.zeehocoui.data.AppState
+import io.github.lswlc33.zeehocoui.data.profileSigninReplyIsUsable
 import io.github.lswlc33.zeehocoui.data.profileSocialReplyIsUsable
 import io.github.lswlc33.zeehocoui.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -91,19 +92,21 @@ public fun SharedProfileHost(
         }
     }
     // Focus gates request start, while identity/sheet/generation own social request state.
-    LaunchedEffect(repository, identity, socialKind, socialRequestGeneration, socialSheetActive) {
+    LaunchedEffect(repository, identity, month, socialKind, socialRequestGeneration, socialSheetActive) {
         snapshotFlow { currentFocus.value }.distinctUntilChanged().collectLatest { activeFocus ->
             val kind = socialKind ?: return@collectLatest
-            if (!activeFocus || !socialSheetActive || kind !in setOf("posts", "fans", "follows") || preview != null || account == null) return@collectLatest
+            if (!activeFocus || !socialSheetActive || kind !in setOf("signin", "posts", "fans", "follows") || preview != null || account == null) return@collectLatest
             val activeRepository = repository ?: return@collectLatest
             if (!profileSocialRequestAllowed(activeFocus, socialSheetActive, activeRepository.featureIdentityCurrent(identity))) return@collectLatest
             val generation = socialRequestGeneration
             val request = socialPageRequest
             socialRequestLoading = true
             try {
-                val reply = activeRepository.refreshProfileSocial(kind, request.page, request.cursor)
+                val reply = if (kind == "signin") activeRepository.refreshProfileSignin(month)
+                    else activeRepository.refreshProfileSocial(kind, request.page, request.cursor)
                 if (generation == socialRequestGeneration && activeRepository.featureIdentityCurrent(identity)) {
-                    val succeeded = profileSocialReplyIsUsable(kind, reply, account.userid)
+                    val succeeded = if (kind == "signin") profileSigninReplyIsUsable(reply, account.userid)
+                        else profileSocialReplyIsUsable(kind, reply, account.userid)
                     socialRequestFailed = !succeeded
                     socialRequestFailedPage = if (succeeded) null else request.page
                     socialRequestFailedCursor = if (succeeded) "" else request.cursor
@@ -187,10 +190,10 @@ public fun SharedProfileHost(
                     failedPage = socialRequestFailedPage,
                     failedCursor = socialRequestFailedCursor,
                     requestAuthRequired = socialRequestAuthRequired,
-                    onRetry = if (canRequestSocial && kind in setOf("posts", "fans", "follows")) {
+                    onRetry = if (canRequestSocial && kind in setOf("signin", "posts", "fans", "follows")) {
                         { requestSocialPage(1, "") }
                     } else null,
-                    onLoadMore = if (canRequestSocial) { page, cursor -> requestSocialPage(page, cursor) } else null,
+                    onLoadMore = if (canRequestSocial && kind in setOf("posts", "fans", "follows")) { page, cursor -> requestSocialPage(page, cursor) } else null,
                 )
             }
         },

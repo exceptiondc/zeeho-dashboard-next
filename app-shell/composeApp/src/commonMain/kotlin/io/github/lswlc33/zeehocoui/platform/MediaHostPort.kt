@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
 
 /** Native work only. Cloud requests and their confirmation/readback live in common UI. */
-enum class MediaCapability { Files, Playback, AudioEditing, SoundTransfer, WallpaperRendering, WallpaperTransfer, ScreenCast, CarLife, HomeWallpaper, VehicleArtwork }
+enum class MediaCapability { Files, Playback, AudioEditing, SoundTransfer, SoundDirect, WallpaperRendering, WallpaperTransfer, ScreenCast, CarLife, HomeWallpaper, VehicleArtwork }
 enum class MediaAssetKind { Audio, Image, Model }
 
 /** sourceRef is opaque to common UI; bytes are bounded and belong to this selection. */
@@ -48,9 +48,12 @@ interface MediaHostPort {
     fun castSettings(): Map<String, String> = emptyMap()
     fun saveCastSettings(options: Map<String, String>) {}
     val capabilities: Set<MediaCapability>
+    /** iOS uses the system ReplayKit picker instead of the Android capture start button. */
+    val usesSystemScreenCastPicker: Boolean get() = false
     val snapshot: StateFlow<MediaHostSnapshot>
     /** Platform HTTP engine only; common owns fixed-route requests, bounds, identity and parsing. */
     fun createResourceClient(): io.ktor.client.HttpClient? = io.ktor.client.HttpClient { followRedirects = false; expectSuccess = false }
+    fun createFirmwareClient(): io.ktor.client.HttpClient? = createResourceClient()
     suspend fun pick(kind: MediaAssetKind): MediaAsset? = null
     /** Returns a validated <=200KB audio file; cropping/transcoding uses system codecs. */
     suspend fun prepareAudio(asset: MediaAsset, startMs: Long = 0, endMs: Long = asset.durationMs): MediaAsset? = null
@@ -62,12 +65,14 @@ interface MediaHostPort {
     suspend fun audioCatalog(): String? = null
     suspend fun scanSound(identity: AppFeatureIdentity): Boolean = false
     /** true only after the vehicle acknowledges this payload. Does not update the cloud. */
-    suspend fun sendSound(identity: AppFeatureIdentity, address: String, audioNo: Int, payload: ByteArray): Boolean = false
+    suspend fun sendSound(identity: AppFeatureIdentity, address: String, deviceName: String, audioNo: Int, payload: ByteArray): Boolean = false
     /**
      * Native cast action. Hosts without ScreenCast support must return false; "start" is successful
      * only when the native capture and transport actually accept the request.
      */
     suspend fun cast(identity: AppFeatureIdentity, action: String, home: JsonObject, tier: String = "auto", displayMode: String = "original", fps: Int = 60, bitrate: Int = 6_291_456): Boolean = false
+    @Composable
+    fun ScreenCastPicker(modifier: Modifier) {}
     suspend fun carLife(identity: AppFeatureIdentity, action: String, args: JsonObject = JsonObject(emptyMap())): Boolean = false
     /** Native package/connection work. Cloud detail and receipt calls remain in common. */
     suspend fun wallpaper(identity: AppFeatureIdentity, action: String, spec: JsonObject,

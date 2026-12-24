@@ -818,6 +818,20 @@ public class CastLifecycleCase {
    }
  }
  static void announcementPorts()throws Exception {
+   for (boolean recovers : new boolean[]{true,false}) {
+     java.util.List<Socket> tried=new java.util.ArrayList<>();
+     try (Socket accepted=CastStatusSocket.connect("192.0.2.1",3000,true,0,()->new Socket(){
+       @Override public void connect(SocketAddress target,int timeout)throws IOException {
+         check(((InetSocketAddress)target).getPort()==10930,"retry the same announcement port");
+         tried.add(this);
+         if(tried.size()==1)throw new SocketTimeoutException();
+         if(!recovers)throw new NoRouteToHostException();
+       }
+     },(port,socket,error,ms)->{})) {
+       check(recovers,"persistent route failure cannot succeed");
+     } catch(NoRouteToHostException error) {check(!recovers,"route retry");}
+     check(tried.size()==2 && tried.stream().allMatch(Socket::isClosed),"one bounded retry with new bound socket");
+   }
    for (boolean zeeho : new boolean[]{true, false}) {
      java.util.List<Integer> ports=new java.util.ArrayList<>();
      java.util.List<String> diagnoses=new java.util.ArrayList<>();
@@ -951,8 +965,11 @@ public class CastLifecycleCase {
    for(int i=0;i<8;i++){bridge.getStatus();bridge.getDiagnostics("20");CastService.statusSnapshot();}
    check(AppLog.events.size()==before,"status/diagnostics reads do not generate observer traffic");
    set(service,"castingStartedAt",0L);set(service,"lastJournalProgressAt",0L);
+   long firstSent=observed("background","first-frame-sent"), empty=observed("background","first-empty-pull"), drop=observed("background","first-frame-drop");
+   service.onEmptyPull();service.onEmptyPull();service.onFramesDropped(2);service.onFramesDropped(1);
    long progress=observed("background","frames-progress");
    for(int i=0;i<200;i++)service.onFrameSent(120,i%10==0);
+   check(observed("background","first-frame-sent")==firstSent+1 && observed("background","first-empty-pull")==empty+1 && observed("background","first-frame-drop")==drop+1,"first send, empty pull and drop are logged once");
    check(observed("background","frames-progress")==progress+1,"two hundred frame callbacks aggregate to one progress observation");
    before=AppLog.events.size();for(int i=0;i<100;i++){CastService.record(oldScope,oldEpoch,"frame",new JSONObject());CastService.record(oldScope,oldEpoch,"encoder-key-frame",new JSONObject());}
    check(AppLog.events.size()==before,"raw frames and key frames do not each mirror into AppLog");

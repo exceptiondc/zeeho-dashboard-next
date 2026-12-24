@@ -15,7 +15,7 @@ import io.github.suqi8.coui.kmp.basic.BasicComponent
 import org.jetbrains.compose.resources.stringResource
 
 /** Android system routes stay in the shared catalog for Android, but are capability-gated on iOS. */
-internal val androidOnlyRouteRoots: Set<String> = (androidSystemRoutes - "widgets") + androidSystemFeatureRoutes
+internal val androidOnlyRouteRoots: Set<String> = (androidSystemRoutes - setOf("widgets", "logs")) + androidSystemFeatureRoutes
 
 internal fun sharedAndroidDestinationAvailable(route: AppRoute, capabilities: AppHostCapabilities): Boolean =
     capabilities.allowsRoute(route.path)
@@ -46,6 +46,8 @@ internal val sharedAndroidDestinations: List<AppRoute> = listOf(
     AppRoute.Cast,
     AppRoute.CarLife,
     AppRoute.CarPlay,
+    AppRoute.VehicleLink,
+    AppRoute.VehicleLinkSettings,
     AppRoute.NotificationHistory,
     AppRoute.Background,
     AppRoute.Notifications,
@@ -131,7 +133,15 @@ internal fun SharedAndroidRoutePage(
         root == "capabilities" -> CapabilitiesPage(onBack)
         root in androidSystemFeatureRoutes -> AndroidSystemFeaturePage(root, state, onBack)
         root in androidSystemRoutes -> AndroidSystemPage(root, state, onBack, onOpen)
-        root == "carplay" -> CarPlayEntryPage(state, onBack)
+        root == "carplay" -> CarPlayEntryPage(state, onBack, settings = path == "carplay/settings", onOpenSettings = { onOpen("carplay/settings") })
+        root == "vehicle_link" -> CompositionLocalProvider(LocalMediaRepository provides repository) {
+            val settings = path == "vehicle_link/settings"
+            VehicleLinkPage(
+                state, onBack,
+                settings = settings,
+                onOpenSettings = { onOpen("vehicle_link/settings") },
+            )
+        }
         root in AndroidMediaRoutes -> AndroidMediaPage(path, state, repository, onBack, onOpen)
         root in setOf("controller", "external_devices", "inductive", "inductive3", "gauge", "gauge_settings",
             "vehicle_share", "vehicle_nfc", "ota", "ota_push", "ota_settings", "tire") ->

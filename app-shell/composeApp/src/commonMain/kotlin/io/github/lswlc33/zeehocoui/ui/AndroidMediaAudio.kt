@@ -169,6 +169,18 @@ internal fun AndroidMediaSoundApplyPage(route:String,state:AppState,onBack:()->U
     LaunchedEffect(session,slot) { if(state.vehicle!=null) refresh() }
     val actions = audioActions(session.obj("custom_audio_list"))
     val devices=androidMediaRows(snapshot.sound["devices"])
+    val directSound=MediaCapability.SoundDirect in session.host.capabilities
+    val soundHome=if(directSound) androidMediaVehicleHome(state) else JsonObject(emptyMap())
+    val soundAddress=soundHome.text("bluetoothAddress")
+    val soundName=soundHome.text("multimediaBluetoothName")
+    val homeTargetReady=soundAddress.isNotBlank() && soundName.isNotBlank()
+    val selectedDevice=devices.firstOrNull { it.text("address")==device }
+    val soundTarget=if(directSound) soundAddress.takeIf { homeTargetReady }.orEmpty() else selectedDevice?.text("address").orEmpty()
+    val soundTargetName=if(directSound) soundName else selectedDevice?.text("name").orEmpty()
+    val connectionSummary=if(directSound) snapshot.sound.text("reason").ifBlank {
+        if(!homeTargetReady) stringResource(Res.string.media_cs_target_missing)
+        else listOf(soundName,soundAddress).filter { it.isNotBlank() }.joinToString(" · ")
+    } else snapshot.sound.text("reason","state").ifBlank { stringResource(Res.string.media_cs_idle) }
     CouiPage(title=stringResource(Res.string.media_cs_title),modifier=modifier,onBack=onBack,
         actions={ IconButton(onClick=::refresh,enabled=!session.busy) { Icon(COUIIcons.Refresh,stringResource(Res.string.media_cm_refresh)) } },
         overlays={ AndroidMediaSessionOverlays(session) },snackbarHostState=session.snackbar) {
@@ -196,9 +208,9 @@ internal fun AndroidMediaSoundApplyPage(route:String,state:AppState,onBack:()->U
             if(local && selected!=null) AndroidMediaAction(stringResource(Res.string.media_sa_prepare_download),{ session.launch { val row=checkNotNull(selected);val cloud=checkNotNull(publicCloud);val url=checkNotNull(cloud.authorize(row.text("audioUrl","url")));payload=cloud.asset(url,200_000) } },enabled=!session.busy)
         }
         item("connection") { PreferenceCategory(title=stringResource(Res.string.media_cs_connection));AndroidMediaCard {
-            item { BasicComponent(title=state.vehicle?.name ?: stringResource(Res.string.media_cs_vehicle),summary=snapshot.sound.text("reason","state").ifBlank { stringResource(Res.string.media_cs_idle) }) }
-            devices.forEach { row -> item(key=row.text("address")) { BasicComponent(title=row.text("name"),summary=if(device==row.text("address")) stringResource(Res.string.media_host_selected) else "",onClick={ device=row.text("address");session.dismissReview() }) } }
-        };AndroidMediaAction(stringResource(Res.string.media_cs_scan),{ session.launch {
+            item { BasicComponent(title=state.vehicle?.name ?: stringResource(Res.string.media_cs_vehicle),summary=connectionSummary) }
+            if(!directSound) devices.forEach { row -> item(key=row.text("address")) { BasicComponent(title=row.text("name"),summary=if(device==row.text("address")) stringResource(Res.string.media_host_selected) else "",onClick={ device=row.text("address");session.dismissReview() }) } }
+        };if(!directSound) AndroidMediaAction(stringResource(Res.string.media_cs_scan),{ session.launch {
             if(MediaCapability.SoundTransfer !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch };check(host.scanSound(checkNotNull(identity)))
         } },enabled=!session.busy) }
         item("write") { PreferenceCategory(title=stringResource(Res.string.media_cs_write_title));AndroidMediaCard {
@@ -207,16 +219,16 @@ internal fun AndroidMediaSoundApplyPage(route:String,state:AppState,onBack:()->U
             item { BasicComponent(title=selected?.let(::mediaName) ?: stringResource(Res.string.media_sa_no_audio),summary=writeNote) }
         };AndroidMediaAction(stringResource(Res.string.media_cs_write),{ session.launch {
             if(MediaCapability.SoundTransfer !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }
-            val captured=checkNotNull(identity);val audio=checkNotNull(selected);val bytes=checkNotNull(payload).copyOf();val target=device;val targetSlot=slot
+            val captured=checkNotNull(identity);val audio=checkNotNull(selected);val bytes=checkNotNull(payload).copyOf();val target=soundTarget;val targetName=soundTargetName;val targetSlot=slot
             val number=audio.text("audioNo").toIntOrNull() ?: error("NO_AUDIO_NUMBER")
             val held=ticket("set_property",body=mediaJson("commond" to "101","commondParam" to mediaJson("soundType" to targetSlot,"nr" to number.toString()).toString(),"relatedFunctions" to null,"vcu" to captured.vin,"version" to "v2"))
             offer(review,mediaName(audio)+"\n"+writeNote,listOf(held)) {
-                if(!host.sendSound(captured,target,number,bytes)) false else {
+                if(!host.sendSound(captured,target,targetName,number,bytes)) false else {
                     val saved=send(held);val back=read("custom_audio_list",mapOf("settingFlag" to "1","vehicleAction" to targetSlot.toString()))
                     val bound=(back.obj()["actions"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.singleOrNull { it.text("code").toIntOrNull()==targetSlot }
                     payload=null;saved.ok && back.ok && bound?.text("audioId")==audio.text("id","audioId")
                 }
             }
-        } },enabled=!session.busy && payload!=null && selected!=null && device.isNotBlank() && actions.any { it.text("code").toIntOrNull()==slot }) }
+        } },enabled=!session.busy && payload!=null && selected!=null && soundTarget.isNotBlank() && actions.any { it.text("code").toIntOrNull()==slot }) }
     }
 }

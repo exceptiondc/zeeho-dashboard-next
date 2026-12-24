@@ -28,7 +28,7 @@ final class TailingConnection implements AutoCloseable {
     private final ExecutorService threads=Executors.newCachedThreadPool();
     private final CountDownLatch identified=new CountDownLatch(1),videoArrived=new CountDownLatch(1),mediaStarted=new CountDownLatch(1);
     private String phoneId;
-    private boolean videoPrefixSent;
+    private volatile boolean videoPrefixSent;
     private volatile Socket reverseControl;
     private boolean zeeho(){return profile.isZeeho();}
     private String brand(){return zeeho()?"极核":"台铃";}
@@ -217,7 +217,14 @@ final class TailingConnection implements AutoCloseable {
                     });
                 }
             }
-        }catch(Exception e){fail(e);}
+        }catch(Exception e){fail(channelError(port,e));}
+    }
+    private IOException channelError(int port, Exception error) {
+        IOException cause = error instanceof IOException ? (IOException)error : new IOException(error);
+        if (closed || (port == 10920 && video != null && video.isInputShutdown())) return cause;
+        diagnostic("channel-error", "warn", "port=" + port + ";error=" + InstrumentSocketDiagnostics.errorCode(error)
+                + ";mediaStarted=" + (mediaStarted.getCount() == 0) + ";firstFrameSent=" + videoPrefixSent);
+        return error instanceof EOFException ? new EOFException(brand()+" TCP "+port+" 连接已关闭") : cause;
     }
     private void zeehoKeepalive(Socket s) {
         try {
@@ -317,13 +324,19 @@ final class TailingConnection implements AutoCloseable {
         Socket s=video;
         if(s==null)throw new IOException("极核视频通道未连接");
         s.setSoTimeout(5000);
-        if(!TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8)))
-            throw new IOException("极核逐帧请求格式不匹配");
-        OutputStream out=s.getOutputStream();
-        if(!videoPrefixSent){out.write(new byte[8]);videoPrefixSent=true;}
-        out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(annexB.length).array());
-        out.write(annexB);
-        out.flush();
+        try {
+            if(!TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8)))
+                throw new IOException("极核逐帧请求格式不匹配");
+            OutputStream out=s.getOutputStream();
+            if(!videoPrefixSent)out.write(new byte[8]);
+            out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(annexB.length).array());
+            out.write(annexB);
+            out.flush();
+            videoPrefixSent=true;
+        } catch(IOException error) {
+            if (failure != null) throw failure;
+            throw channelError(10920,error);
+        }
     }
     void cancelVideoRead() {
         Socket socket=video;

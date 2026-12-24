@@ -120,13 +120,22 @@ internal fun rememberParkingPointAddress(
     val displayActive = session.display
     val requestActive = session.requestsActive
     val currentRequest = rememberUpdatedState(requestActive)
-    var address by remember(identity, displayActive, point, host) { mutableStateOf("") }
+    val currentPoint = rememberUpdatedState(point)
+    var address by remember(identity, displayActive, host) { mutableStateOf("") }
+    var attempted by remember(identity, displayActive, host) { mutableStateOf(false) }
     val latest = rememberUpdatedState(state)
-    // Keep the last accepted point address while focus pauses request work; retry on focus return.
-    LaunchedEffect(identity, displayActive, point, host) {
-        snapshotFlow { currentRequest.value }.distinctUntilChanged().collectLatest { activeRequest ->
-            if (!activeRequest || identity == null || point == null || host == null) return@collectLatest
-            val result = try { host.address(identity, point.latitude, point.longitude) }
+    // GPS can move every second; resolve the first visible fix once and reuse it for this session.
+    // A failed lookup may retry after the page returns to the foreground, but never per sample.
+    LaunchedEffect(identity, displayActive, host) {
+        snapshotFlow { currentRequest.value && currentPoint.value != null }.distinctUntilChanged().collectLatest { ready ->
+            if (!ready) {
+                if (address.isBlank()) attempted = false
+                return@collectLatest
+            }
+            if (identity == null || host == null || attempted) return@collectLatest
+            val target = currentPoint.value ?: return@collectLatest
+            attempted = true
+            val result = try { host.address(identity, target.latitude, target.longitude) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null }
             if (currentRequest.value && latest.value.mapVisible && latest.value.matchesHistory(identity)) address = result.orEmpty().take(512)
@@ -134,17 +143,17 @@ internal fun rememberParkingPointAddress(
     }
     return if (displayActive) address else ""
 }
-
 /** Shared settings and the parking layers sheet persist the same observable native map source. */
 @Composable
 internal fun ParkingMapProviderPreference(onUnavailable: () -> Unit) {
     val host = LocalHistoryHostPort.current
-    val providers = remember(host) { host?.supportedMapProviders()?.ifEmpty { listOf("amap", "amap2") } ?: listOf("amap", "amap2") }
+    val providers = remember(host) { host?.supportedMapProviders()?.ifEmpty { listOf("amap", "amap2", "amap3") } ?: listOf("amap", "amap2", "amap3") }
     val provider = host?.mapProvider() ?: providers.first()
     val labels = providers.map { id ->
         when (id) {
             "apple" -> stringResource(Res.string.parking_source_apple)
             "amap2" -> stringResource(Res.string.parking_source_amap2)
+            "amap3" -> stringResource(Res.string.parking_source_amap3)
             else -> stringResource(Res.string.parking_source_amap)
         }
     }

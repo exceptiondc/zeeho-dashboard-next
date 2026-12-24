@@ -73,7 +73,7 @@ internal fun HomeRecentChargeCard(repository: AppRepository, state: AppState, on
         if (days == 0) stringResource(Res.string.battery_recent_less_day) else stringResource(Res.string.battery_recent_days, days)
     }
     val short = listOfNotNull(dayText, range?.drivenKm?.let { batteryNumberText(it, 1) + " km" }).joinToString(" · ")
-    Card(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+    MediaHomeSurfaceCard(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         Column {
             BasicComponent(title = stringResource(Res.string.battery_recent_title),
                 summary = short.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.battery_recent_since) + " · " + it },
