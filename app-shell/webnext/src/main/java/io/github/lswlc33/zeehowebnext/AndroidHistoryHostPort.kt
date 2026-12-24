@@ -50,6 +50,7 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.lswlc33.zeehocoui.resources.*
 import org.jetbrains.compose.resources.stringResource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -225,7 +226,7 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
                         put("id", session.id); put("from", session.fromMs); put("to", session.toMs)
                         put("ended", session.ended); put("truncated", session.truncated); put("hidden", session.hidden)
                         session.minutes?.let { put("durMin", it) }
-                        val energy = (summary?.get("energy") as? JsonObject)?.takeUnless { session.truncated }
+                        val energy = summary?.get("energy") as? JsonObject
                         put("energy", energy ?: JsonNull)
                         put("kwh", energy?.get("totalKwh") ?: JsonNull)
                         chargeEta(session.points)?.let { eta -> put("eta", buildJsonObject {
@@ -277,7 +278,13 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
         val prefs = withContext(Dispatchers.IO) { CouiRangeStore.read(context, captured) }
         val trips = if (prefs.mode == "estimated") CouiDynamicRideHistory.load(context, state, captured, System.currentTimeMillis()) { id, params, valid ->
             if (!current(identity) || !valid()) CouiReply(code = "STALE_RESULT")
-            else nativeReply(repository.callFeature(identity, id, params))
+            else try {
+                nativeReply(repository.callFeature(identity, id, params))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                CouiReply(code = "FEATURE_REQUEST_FAILED")
+            }
         } else emptyList()
         val snapshot = withContext(Dispatchers.IO) {
             if (!current(identity) || !nativeMatches(captured, repository.state.value)) null
@@ -293,6 +300,8 @@ class AndroidHistoryHostPort(context: Context, private val repository: AppReposi
             daysSinceCharge = snapshot.usage.days, drivenKm = snapshot.usage.km, usedPercent = snapshot.usage.used,
             kmPerTenPercent = snapshot.usage.per10, lowReserve = snapshot.display.low, depleted = snapshot.display.empty).takeIf {
             current(identity) && nativeMatches(captured, repository.state.value)
+        }.also { readout ->
+            if (readout?.remainingKm != null) runCatching { MonitorService.refreshServiceReadingNow() }
         }
     }
 

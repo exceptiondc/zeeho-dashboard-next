@@ -51,8 +51,9 @@ class BatteryParityPolicyTest {
         assertTrue(batteryChargeEnergy(partial).partial)
         assertEquals(0.23, batteryChargeEnergy(partial).kwh)
         val clipped = JsonObject(partial + ("truncated" to JsonPrimitive(true)))
-        assertNull(batteryChargeEnergy(clipped).kwh)
+        assertEquals(0.23, batteryChargeEnergy(clipped).kwh)
         assertTrue(batteryChargeEnergy(clipped).partial)
+        assertNull(batteryChargeEnergy(legacy, truncated = true).kwh)
     }
 
     @Test fun chargeAdapterMakesUnknownStateAndInvalidTimeHardBreaks() {

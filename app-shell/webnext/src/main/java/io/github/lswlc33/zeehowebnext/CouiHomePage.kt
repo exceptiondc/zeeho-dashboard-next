@@ -327,7 +327,7 @@ fun CouiHomePage(
         nativeStatus?.let { status -> runCatching {
             val captured = NativeStore.snapshot(context)
             if (captured.vin == status.vin) CouiRangeStore.statusDisplay(
-                status, chargeLedger, CouiRangeStore.read(context, captured), System.currentTimeMillis()
+                context, status, chargeLedger, CouiRangeStore.read(context, captured), System.currentTimeMillis()
             ) else null
         }.getOrNull() }
     }

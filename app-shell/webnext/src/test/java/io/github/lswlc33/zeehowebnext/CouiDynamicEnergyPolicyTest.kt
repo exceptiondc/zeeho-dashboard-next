@@ -67,18 +67,52 @@ class CouiDynamicEnergyPolicyTest {
             epoch..(epoch + 60_000L),
             10.0,
         )
-        val unknown = CouiRideEnergyPolicy.dischargeTrip(
+        val gappedSmall = CouiRideEnergyPolicy.dischargeTrip(
             listOf(sample(epoch, 90.0), sample(epoch + 60_000L, 88.0, gap = true)),
             epoch..(epoch + 60_000L),
             10.0,
+        )
+        val gappedRide = CouiRideEnergyPolicy.dischargeTrip(
+            listOf(sample(epoch, 79.0), sample(epoch + 30_000L, 74.0, gap = true), sample(epoch + 60_000L, 67.0)),
+            epoch..(epoch + 60_000L),
+            12.6,
         )
 
         assertEquals("insufficient", exact.reason)
         assertNull(exact.trip)
         assertEquals("", accepted.reason)
         assertTrue(accepted.dSoc!! > 2.0)
-        assertEquals("unknown", unknown.reason)
-        assertNull(unknown.trip)
+        assertEquals("insufficient", gappedSmall.reason)
+        assertNull(gappedSmall.trip)
+        assertEquals("", gappedRide.reason)
+        assertEquals(12.0, gappedRide.trip?.dSoc)
+    }
+
+    @Test
+    fun rideInputFallsBackToInTripDischargeWhenEndpointsMiss() {
+        val epoch = 1_700_000_000_000L
+        fun sample(time: Long, value: Double?) = CouiHistoryPoint(time, value)
+        val lateConnect = CouiRideEnergyPolicy.dischargeTrip(
+            listOf(sample(epoch + 20 * 60_000L, 70.0), sample(epoch + 32 * 60_000L, 58.0)),
+            epoch..(epoch + 32 * 60_000L),
+            12.6,
+            ahSamples = listOf(sample(epoch + 20 * 60_000L, 35.0), sample(epoch + 32 * 60_000L, 28.94)),
+        )
+        val chargedThenDropped = CouiRideEnergyPolicy.dischargeTrip(
+            listOf(sample(epoch, 40.0), CouiHistoryPoint(epoch + 20_000L, 55.0, gapBefore = true), sample(epoch + 40_000L, 32.0)),
+            epoch..(epoch + 40_000L),
+            12.6,
+            ahSamples = listOf(
+                CouiHistoryPoint(epoch, 20.0),
+                CouiHistoryPoint(epoch + 20_000L, 27.5, gapBefore = true),
+                CouiHistoryPoint(epoch + 40_000L, 16.0),
+            ),
+        )
+
+        assertEquals("", lateConnect.reason)
+        assertEquals(6.06, lateConnect.trip?.dAh ?: Double.NaN, 1e-9)
+        assertEquals("", chargedThenDropped.reason)
+        assertEquals(11.5, chargedThenDropped.trip?.dAh ?: Double.NaN, 1e-9)
     }
 
     @Test

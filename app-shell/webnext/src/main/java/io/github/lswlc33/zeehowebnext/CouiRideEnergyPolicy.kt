@@ -63,16 +63,17 @@ internal object CouiRideEnergyPolicy {
         if (trip.last <= trip.first || km == null || !km.isFinite() || km <= 0.0 ||
             mass.isNaN() || !mass.isFinite() || mass <= 0.0) return CouiRideEnergyResult(reason = "insufficient")
         val rows = rideChartRows(samples, 0.0, 100.0)
-        if (rows.any { it.gapBefore && it.timeMs in trip }) return CouiRideEnergyResult(reason = "unknown")
-        val start = rideChartSocAt(rows, trip.first)
-        val end = rideChartSocAt(rows, trip.last)
-        val dSoc = if (start != null && end != null) start - end else null
-        if (dSoc != null && (!dSoc.isFinite() || dSoc < 0.0)) return CouiRideEnergyResult(reason = "unknown")
         val ahRows = rideChartRows(ahSamples, 0.0)
-        val ahStart = if (ahRows.isEmpty()) null else rideChartSocAt(ahRows, trip.first)
-        val ahEnd = if (ahRows.isEmpty()) null else rideChartSocAt(ahRows, trip.last)
-        val dAh = if (ahStart != null && ahEnd != null) ahStart - ahEnd else null
-        if (dAh != null && (!dAh.isFinite() || dAh < 0.0)) return CouiRideEnergyResult(reason = "unknown")
+        val charged = rows.any { it.gapBefore && it.timeMs in trip } || ahRows.any { it.gapBefore && it.timeMs in trip }
+        val start = if (charged) null else rideChartSocAt(rows, trip.first)
+        val end = if (charged) null else rideChartSocAt(rows, trip.last)
+        val endpointSoc = if (start != null && end != null) start - end else null
+        val ahStart = if (charged || ahRows.isEmpty()) null else rideChartSocAt(ahRows, trip.first)
+        val ahEnd = if (charged || ahRows.isEmpty()) null else rideChartSocAt(ahRows, trip.last)
+        val endpointAh = if (ahStart != null && ahEnd != null) ahStart - ahEnd else null
+        // 首尾对不上，或中间真实充电导致回升时，改用行程内放电累加，与骑行列表耗电口径一致。
+        val dAh = endpointAh?.takeIf { it.isFinite() && it >= 0.0 } ?: spanUsed(ahSamples, trip, Double.MAX_VALUE)
+        val dSoc = endpointSoc?.takeIf { it.isFinite() && it >= 0.0 } ?: spanUsed(samples, trip, 100.0)
         if (dAh != null) {
             if (dAh <= CouiRangePolicy.MIN_DISCHARGE_AH) return CouiRideEnergyResult(dSoc = dSoc, reason = "insufficient")
             val input = CouiDischargeTrip(trip.first, trip.last, km, dSoc ?: 0.0, mass, dAh)
@@ -82,6 +83,19 @@ internal object CouiRideEnergyPolicy {
         if (dSoc <= CouiRangePolicy.MIN_DISCHARGE_DSOC) return CouiRideEnergyResult(dSoc = dSoc, reason = "insufficient")
         val input = CouiDischargeTrip(trip.first, trip.last, km, dSoc, mass)
         return CouiRideEnergyResult(dSoc = dSoc, trip = input, reason = "")
+    }
+
+    /** 行程内只累加下降；充电回升不计入，缺测点保持跳过。 */
+    private fun spanUsed(points: List<CouiHistoryPoint>, trip: LongRange, maximum: Double): Double? {
+        if (trip.last <= trip.first) return null
+        val rows = rideChartRows(points, 0.0, maximum).filter { it.timeMs in trip && it.value?.isFinite() == true }
+        if (rows.size < 2) return null
+        var used = 0.0
+        rows.zipWithNext().forEach { (before, after) ->
+            val drop = (before.value ?: return@forEach) - (after.value ?: return@forEach)
+            if (drop > 0.0) used += drop
+        }
+        return used.takeIf { it.isFinite() && it >= 0.0 }
     }
 
     /** Compute Wh/km only from an upstream-validated full pack energy value. */

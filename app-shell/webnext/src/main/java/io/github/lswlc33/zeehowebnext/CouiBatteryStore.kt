@@ -140,14 +140,18 @@ internal object CouiBatteryStore {
             val calculated = withTimeoutOrNull(20_000) {
                 CouiBatteryCalculator.calculate(context, ledger, rawOcv, nominal, scale)
             } ?: JSONObject().put("error", true)
+            // 保护板过夜充电中间会断开，积分曲线不完整时改用起止安时回填。
+            val analyzed = if (!calculated.optBoolean("error") && ExternalBatteryHistory.remembered(context, captured.vin)) {
+                CouiBmsChargeAnalysis.apply(calculated, ledger, nominal, scale)
+            } else calculated
             currentCoroutineContext().ensureActive()
             if (NativeStore.receiptState(captured) != 1 || key.generation != BatteryHistory.generation() ||
                 key.panelRevision != PanelStore.revision()) return@withLock CouiBatteryData(error = true)
-            val rows = calculated.optJSONObject("summaries") ?: JSONObject()
-            val displayRows = calculated.optJSONObject("displaySummaries") ?: JSONObject()
+            val rows = analyzed.optJSONObject("summaries") ?: JSONObject()
+            val displayRows = analyzed.optJSONObject("displaySummaries") ?: JSONObject()
             val data = CouiBatteryData(ledger, history, rows.keys().asSequence().associateWith { rows.getJSONObject(it) },
-                calculated.optJSONObject("capacity"), calculated.optJSONObject("health"), calculated.optJSONObject("ocv"),
-                nominal, scale, !history.optBoolean("ok", true) || !rawOcv.optBoolean("ok", true) || calculated.optBoolean("error"), limited,
+                analyzed.optJSONObject("capacity"), analyzed.optJSONObject("health"), analyzed.optJSONObject("ocv"),
+                nominal, scale, !history.optBoolean("ok", true) || !rawOcv.optBoolean("ok", true) || analyzed.optBoolean("error"), limited,
                 displayRows.keys().asSequence().associateWith { displayRows.getJSONObject(it) })
             if (!data.error) {
                 // 失败不入缓存；换范围只读相应时间桶，不重建健康/OCV与每场摘要。

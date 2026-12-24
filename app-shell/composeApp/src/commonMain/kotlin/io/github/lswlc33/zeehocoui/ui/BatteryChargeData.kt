@@ -24,14 +24,16 @@ internal data class BatteryChargeEnergy(
 
 /** Use the projected session energy, not a second integral over the displayed curve. */
 internal fun batteryChargeEnergy(session: JsonObject?, truncated: Boolean = false): BatteryChargeEnergy {
-    if (truncated || session?.text("truncated") == "true") return BatteryChargeEnergy(null, null, null, null, partial = true)
     val energy = session?.get("energy") as? JsonObject
     val missing = energy?.number("missingMin")?.takeIf { it >= 0 }
     // An explicit null analysis is unknown; only legacy rows without an energy field can use kwh.
     val kwh = if (session?.containsKey("energy") == true) energy?.number("totalKwh") else session?.number("kwh")
+    val incomplete = truncated || session?.text("truncated") == "true"
+    // 曲线断开时只接受明确写出的补算电量；旧记录没有 energy 字段时继续留空。
+    if (incomplete && energy?.number("totalKwh") == null) return BatteryChargeEnergy(null, null, null, null, partial = true)
     return BatteryChargeEnergy(kwh?.takeIf { it >= 0 }, energy?.number("estimatedMin")?.takeIf { it >= 0 },
         energy?.number("observedMin")?.takeIf { it >= 0 }, missing,
-        partial = energy?.text("complete") == "false" || (missing ?: 0.0) > 1e-6)
+        partial = incomplete || energy?.text("complete") == "false" || (missing ?: 0.0) > 1e-6)
 }
 
 internal fun batteryChargeKwhText(value: Double?): String = androidRideNumber(value, 3)

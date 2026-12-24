@@ -93,6 +93,9 @@ internal object CouiRangeStore {
     @Volatile private var lastRangeCacheKey: String = ""
     @Volatile private var lastRangeCacheAt: Long = 0L
     @Volatile private var lastRangeCacheResult: JSONObject? = null
+    @Volatile private var lastDynamicVin: String = ""
+    @Volatile private var lastDynamicKmPerAh: Double? = null
+    @Volatile private var lastDynamicFullKm: Double? = null
 
     /** 在锁外（IO 线程）批量计算并写入小组件所需的充后统计与剩余续航，避免在 NativeStore.LOCK 内做 Keystore 解密引发卡顿。 */
     @JvmStatic
@@ -107,7 +110,8 @@ internal object CouiRangeStore {
         val now = System.currentTimeMillis()
         val prefs = runCatching { read(context, session) }.getOrElse { CouiRangePreferences() }
         val dynamicFullKm = if (prefs.mode == "estimated") readDynamicFullKm(context, session) else null
-        val cacheKey = "$vin|${prefs.mode}|${prefs.fullKm}|$dynamicFullKm|$soc|$totalM|$rangeM|$charge"
+        val remainingAh = ExternalBatteryHistory.lastSample(context, vin)?.remainingAh
+        val cacheKey = "$vin|${prefs.mode}|${prefs.fullKm}|$dynamicFullKm|$soc|$remainingAh|$totalM|$rangeM|$charge"
         val cached = lastRangeCacheResult
         if (cached != null && cacheKey == lastRangeCacheKey && now - lastRangeCacheAt < 30_000L) {
             for (k in arrayOf("chargeDays", "chargeKm", "chargeUsed", "per10", "remaining", "perAh")) {
@@ -117,20 +121,18 @@ internal object CouiRangeStore {
         }
         val ledger = runCatching { readChargeLedger(context, session) }.getOrElse { ChargeLedger() }
         val totalKm = totalM.takeIf { it >= 0 }?.let { it / 1000.0 }
-        val reading = CouiRangeReading(
+        val reading = overlayExternalReading(context, vin, CouiRangeReading(
             soc.takeIf { it.isFinite() && it in 0.0..100.0 },
             when (charge) { 1 -> true; 0, 2 -> false; else -> null },
             totalKm,
             packet.optLong("vehicleAt", old.updatedAt),
             packet.optLong("batteryAt", old.batteryAt),
-        )
+        ))
         val rows = ledger.sessions.filter { it.ended }.mapNotNull { it.rangeCycle }
         val usage = CouiRangePolicy.usage(rows.maxByOrNull { it.endAt }, reading, now)
-        // Reuse the foreground dynamic full-range estimate cached for this vehicle so background
-        // polling keeps remaining range updated as SOC changes without falling back to charge anchors.
-        val estimate = if (prefs.mode == "estimated" && dynamicFullKm != null && reading.soc != null) {
-            val rem = kotlin.math.floor((dynamicFullKm * CouiRangePolicy.usable(reading.soc) / 100.0) * 10.0 + 0.5) / 10.0
-            CouiRangeEstimate(fullKm = dynamicFullKm, remainingKm = rem, basis = "dynamic", reason = "")
+        // 前台算出的骑行效率优先；进程重启后回退到已保存的满电续航。
+        val estimate = if (prefs.mode == "estimated") {
+            cachedDynamicEstimate(vin, reading, dynamicFullKm)
         } else CouiRangeEstimate()
         fun homeApiKm(raw: String): Double? = runCatching {
             if (raw.isBlank()) null else number(JSONObject(raw).opt("hmiRidableMile"))?.takeIf { it >= 0.0 }
@@ -185,13 +187,11 @@ internal object CouiRangeStore {
             }
         }
         val totalKm = homeJson?.let { number(it, "totalRideMile") } ?: status.totalMile.takeIf { it >= 0 }?.let { it / 1000.0 }
-        val reading = CouiRangeReading(soc, charging, totalKm, status.updatedAt, status.batteryAt)
+        val reading = overlayExternalReading(context, vin, CouiRangeReading(soc, charging, totalKm, status.updatedAt, status.batteryAt))
         val apiKm = homeJson?.let { number(it, "hmiRidableMile") }
             ?: status.rangeMile.takeIf { it >= 0 }?.let { it / 1000.0 }
-        val estimate = if (prefs.mode == "estimated" && session != null) {
-            val ledger = runCatching { readChargeLedger(context, session) }.getOrElse { ChargeLedger() }
-            estimate(ledger, reading, System.currentTimeMillis())
-        } else CouiRangeEstimate()
+        val persistedFullKm = if (prefs.mode == "estimated" && session != null) readDynamicFullKm(context, session) else null
+        val estimate = if (prefs.mode == "estimated") cachedDynamicEstimate(vin, reading, persistedFullKm) else CouiRangeEstimate()
         val display = CouiRangePolicy.display(prefs, reading, apiKm, estimate)
         return display.value ?: Double.NaN
     }
@@ -227,9 +227,6 @@ internal object CouiRangeStore {
         )
     }
 
-    private fun estimate(ledger: ChargeLedger, reading: CouiRangeReading, now: Long) = CouiRangePolicy.estimate(
-        ledger.sessions.filter { it.ended }.mapNotNull { it.rangeCycle }, reading, now, ledger.current?.rangeCycle)
-
     fun snapshot(state: CouiState, ledger: ChargeLedger, prefs: CouiRangePreferences,
         manualAh: Double? = null, now: Long = System.currentTimeMillis(),
         dischargeTrips: List<CouiDischargeTrip> = state.dischargeTrips): CouiRangeSnapshot {
@@ -252,11 +249,64 @@ internal object CouiRangeStore {
         val loaded = withExternalSoc(context, captured.vin, snapshot(state, ledger, read(context, captured),
             if (nominal.optString("src") == "manual") number(nominal.opt("ah")) else null,
             dischargeTrips = dischargeTrips))
-        if (loaded.preferences.mode != "estimated" || loaded.reading.remainingAh == null) return loaded
-        val estimate = CouiRangePolicy.estimateDynamic(dischargeTrips, loaded.reading, System.currentTimeMillis())
-        val display = CouiRangePolicy.display(loaded.preferences, loaded.reading, null, estimate)
-        return loaded.copy(estimate = estimate, display = display)
+        val result = if (loaded.preferences.mode != "estimated" || loaded.reading.remainingAh == null) loaded
+        else {
+            val estimate = CouiRangePolicy.estimateDynamic(dischargeTrips, loaded.reading, System.currentTimeMillis())
+            val display = CouiRangePolicy.display(loaded.preferences, loaded.reading, null, estimate)
+            loaded.copy(estimate = estimate, display = display)
+        }
+        if (result.preferences.mode == "estimated") rememberDynamicEstimate(captured.vin, result.estimate)
+        return result
     }
+
+    /** 软件估算续航只缓存骑行效率，通知栏再按当前剩余安时或电量重算剩余里程。 */
+    private fun rememberDynamicEstimate(vin: String, estimate: CouiRangeEstimate) {
+        if (vin.isBlank()) return
+        if (estimate.kmPerAh == null && estimate.fullKm == null) return
+        lastDynamicVin = vin
+        lastDynamicKmPerAh = estimate.kmPerAh
+        lastDynamicFullKm = estimate.fullKm
+        lastRangeCacheAt = 0L
+    }
+
+    private fun cachedDynamicEstimate(vin: String, reading: CouiRangeReading, persistedFullKm: Double? = null): CouiRangeEstimate {
+        val empty = CouiRangeEstimate(basis = "dynamic", reason = "no-history")
+        val remainingAh = reading.remainingAh?.takeIf { it.isFinite() && it >= 0.0 }
+        val kmPerAh = lastDynamicKmPerAh?.takeIf { vin.isNotBlank() && vin == lastDynamicVin && it.isFinite() && it > 0.0 }
+        if (kmPerAh != null && remainingAh != null) {
+            val remaining = roundedKm(kmPerAh * CouiRangePolicy.usableAh(remainingAh, reading.nominalAh))
+            return CouiRangeEstimate(
+                fullKm = lastDynamicFullKm,
+                remainingKm = remaining,
+                basis = "dynamic",
+                reason = "",
+                kmPerAh = kmPerAh,
+            )
+        }
+        val fullKm = lastDynamicFullKm?.takeIf { vin == lastDynamicVin && it.isFinite() && it > 0.0 }
+            ?: persistedFullKm?.takeIf { it.isFinite() && it > 0.0 }
+            ?: return empty
+        val soc = reading.soc?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: return empty.copy(reason = "no-reading")
+        return CouiRangeEstimate(
+            fullKm = fullKm,
+            remainingKm = roundedKm(fullKm * CouiRangePolicy.usable(soc) / 100.0),
+            basis = "dynamic",
+            reason = "",
+        )
+    }
+
+    /** 已配对保护板时，通知栏剩余续航也改用嘉佰达电量和剩余安时。 */
+    private fun overlayExternalReading(context: Context, vin: String, reading: CouiRangeReading): CouiRangeReading {
+        val sample = ExternalBatteryHistory.lastSample(context, vin)
+        val soc = sample?.soc?.toDouble() ?: ExternalBatteryHistory.lastSoc(context, vin)?.toDouble() ?: reading.soc
+        return reading.copy(
+            soc = soc,
+            remainingAh = sample?.remainingAh ?: reading.remainingAh,
+            nominalAh = sample?.nominalAh ?: reading.nominalAh,
+        )
+    }
+
+    private fun roundedKm(value: Double) = kotlin.math.floor(value * 10.0 + 0.5) / 10.0
 
     /** 已配对保护板时，续航改用嘉佰达电量，不再沿用车辆上报的不准电量。 */
     fun withExternalSoc(context: Context, vin: String, snapshot: CouiRangeSnapshot): CouiRangeSnapshot {

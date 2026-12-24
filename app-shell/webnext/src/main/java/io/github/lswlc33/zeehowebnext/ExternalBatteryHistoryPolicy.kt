@@ -29,9 +29,15 @@ internal object ExternalBatteryHistoryPolicy {
     const val TEMP_STEP = 1.0
     const val DELTA_STEP_V = 0.005
     const val CHARGE_GAP_MS = 3 * 60_000L
+    /** 过夜充电中间不断开超过该窗口，才允许用起止读数拼回一场。 */
+    const val CHARGE_STITCH_MAX_MS = 36L * 60 * 60_000
     const val CHARGE_CURRENT_A = 0.05
     const val CHARGE_SOC_RISE = 2
     const val CHARGE_AH_RISE = 0.30
+    /** 拔枪后电量允许的静置回落，避免把刚好掉 1% 的结束点丢掉。 */
+    const val CHARGE_END_SOC_SLACK = 1
+    const val CHARGE_END_AH_SLACK = 0.10
+    const val HEALTH_MIN_DSOC = 5
 
     fun rangeMs(range: String): Long = when (range) {
         "3d" -> 3L * 86_400_000
@@ -141,29 +147,55 @@ internal object ExternalBatteryHistoryPolicy {
         return socRise || ahRise
     }
 
+    /** 拔枪后的结束点：电量基本持平，且电流没有转成放电。 */
+    fun chargeSettled(before: ExternalBatterySample, after: ExternalBatterySample): Boolean {
+        if (charging(after)) return false
+        if (after.current != null && after.current > CHARGE_CURRENT_A) return false
+        val socHeld = before.soc == null || after.soc == null || after.soc >= before.soc - CHARGE_END_SOC_SLACK
+        val ahHeld = before.remainingAh == null || after.remainingAh == null ||
+            after.remainingAh >= before.remainingAh - CHARGE_END_AH_SLACK
+        return socHeld && ahHeld
+    }
+
+    fun sessionRose(rows: List<ExternalBatterySample>): Boolean =
+        rows.size >= 2 && chargeRose(rows.first(), rows.last())
+
+    /**
+     * 按保护板采样切充电场次。
+     * 插上时连一次、回家后断开、早上拔枪再连上，只要电量或安时明显上升，就拼成一场。
+     * 骑行回馈造成的短暂负电流如果电量没涨，不会留下记录。
+     */
     fun chargeSessions(samples: List<ExternalBatterySample>, now: Long): List<List<ExternalBatterySample>> {
         val ordered = trim(samples, now)
-        val sessions = mutableListOf<MutableList<ExternalBatterySample>>()
+        val sessions = mutableListOf<List<ExternalBatterySample>>()
         var current = mutableListOf<ExternalBatterySample>()
         var previous: ExternalBatterySample? = null
         fun close() {
-            if (current.size >= 2) sessions += current
+            if (sessionRose(current)) sessions += current.toList()
             current = mutableListOf()
         }
         ordered.forEach { sample ->
             val last = previous
-            if (last != null && sample.timeMs - last.timeMs > CHARGE_GAP_MS) {
-                // 回家充电时蓝牙会断：用离开前和回来后的电量/安时差补记一场充电。
-                if (chargeRose(last, sample)) {
-                    if (current.isEmpty()) current += last
+            val gapMs = if (last == null) 0L else sample.timeMs - last.timeMs
+            if (last != null && gapMs > CHARGE_GAP_MS) {
+                val stitch = gapMs <= CHARGE_STITCH_MAX_MS && chargeRose(last, sample)
+                if (stitch) {
+                    // 离开前最后一条和回来后第一条共同构成这场充电的起止。
+                    if (current.isEmpty() || current.last().timeMs != last.timeMs) current += last
                     current += sample
-                    close()
+                    if (!charging(sample)) close()
                     previous = sample
                     return@forEach
                 }
                 close()
             }
-            if (charging(sample)) current += sample else close()
+            when {
+                charging(sample) -> current += sample
+                current.isNotEmpty() -> {
+                    if (chargeSettled(current.last(), sample)) current += sample
+                    close()
+                }
+            }
             previous = sample
         }
         close()
@@ -173,16 +205,65 @@ internal object ExternalBatteryHistoryPolicy {
     fun bridgedCharge(rows: List<ExternalBatterySample>): Boolean =
         rows.zipWithNext().any { (before, after) -> after.timeMs - before.timeMs > CHARGE_GAP_MS }
 
+    /** 中间断开时不能积分功率，改用起止安时或电量差估算充入电量。 */
+    fun chargeEnergyKwh(rows: List<ExternalBatterySample>): Double? {
+        if (rows.size < 2) return null
+        val first = rows.first()
+        val last = rows.last()
+        val voltages = rows.mapNotNull { it.voltage?.takeIf { value -> value.isFinite() && value > 0.0 } }
+        val avgVoltage = when {
+            voltages.isNotEmpty() -> voltages.average()
+            first.voltage != null && last.voltage != null -> (first.voltage + last.voltage) / 2.0
+            else -> first.voltage ?: last.voltage
+        }?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        val chargedAh = chargedAh(first, last) ?: return null
+        return (chargedAh * avgVoltage / 1000.0).takeIf { it.isFinite() && it >= 0.0 }
+    }
+
+    fun chargedAh(first: ExternalBatterySample, last: ExternalBatterySample): Double? {
+        val dAh = if (first.remainingAh != null && last.remainingAh != null) last.remainingAh - first.remainingAh else null
+        if (dAh != null && dAh >= CHARGE_AH_RISE) return dAh
+        val dSoc = if (first.soc != null && last.soc != null) last.soc - first.soc else null
+        val nominal = last.nominalAh ?: first.nominalAh
+        if (dSoc != null && dSoc >= CHARGE_SOC_RISE && nominal != null && nominal > 0.0) {
+            return nominal * dSoc / 100.0
+        }
+        return null
+    }
+
+    /** 用起止安时和电量差反推容量；过夜充电通常能覆盖足够电量区间。 */
+    fun chargeCapacityAh(rows: List<ExternalBatterySample>): Double? {
+        if (rows.size < 2) return null
+        val first = rows.first()
+        val last = rows.last()
+        val dSoc = if (first.soc != null && last.soc != null) last.soc - first.soc else return null
+        val dAh = if (first.remainingAh != null && last.remainingAh != null) last.remainingAh - first.remainingAh else return null
+        if (dSoc < HEALTH_MIN_DSOC || dAh < CHARGE_AH_RISE) return null
+        return (dAh / (dSoc / 100.0)).takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    fun connectedMinutes(rows: List<ExternalBatterySample>): Double {
+        if (rows.size < 2) return 0.0
+        return rows.zipWithNext().sumOf { (before, after) ->
+            val gap = after.timeMs - before.timeMs
+            if (gap in 1..CHARGE_GAP_MS) gap / 60_000.0 else 0.0
+        }
+    }
+
     fun chargePoint(sample: ExternalBatterySample): JSONObject {
         val current = sample.current?.let { kotlin.math.abs(it) }
         val power = sample.power?.let { kotlin.math.abs(it) }
             ?: if (sample.voltage != null && current != null) sample.voltage * current else null
-        return JSONObject().put("t", sample.timeMs)
+        val row = JSONObject().put("t", sample.timeMs)
             .put("soc", sample.soc ?: JSONObject.NULL)
             .put("v", sample.voltage ?: JSONObject.NULL)
             .put("a", current ?: JSONObject.NULL)
             .put("w", power ?: JSONObject.NULL)
             .put("state", 1)
+        sample.remainingAh?.takeIf { it.isFinite() && it >= 0.0 }?.let { row.put("ah", it) }
+        sample.nominalAh?.takeIf { it.isFinite() && it > 0.0 }?.let { row.put("nomAh", it) }
+        sample.temperature?.takeIf { it.isFinite() }?.let { row.put("temp", it) }
+        return row
     }
 
     fun span(samples: List<ExternalBatterySample>, from: Long, to: Long): JSONObject {
