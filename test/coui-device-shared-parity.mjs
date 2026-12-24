@@ -125,7 +125,8 @@ test('manual Wi-Fi OTA uses a user-requested read and rechecks the same route be
   assert.match(ota, /feedback.host\(DeviceHostAction.MeterDetect, mapOf\("wifiOta" to "true", "revision" to meter.text\("revision"\)/);
   assert.match(ota, /val canPush = .* !wifiNeedsCheck/);
   assert.match(host, /generation.get\(\) != serial \|\| meterRevision != revision/);
-  assert.equal(ota.match(/enabled = canPush/g)?.length, 2);
+  assert.equal(ota.match(/enabled = canPush/g)?.length, 1, '所有车型统一使用一个推送入口');
+  assert.doesNotMatch(ota, /if \(!ae3\) item\("(connection|flash)"\)|MeterPhoneOta/, 'OTA 入口不再按车型或协议拆分');
   assert.match(route, /findMeterWifi\(context, allowCandidate = false/);
   assert.match(route, /!allowCandidate \|\| caps.hasCapability\(NetworkCapabilities.NET_CAPABILITY_WIFI_P2P\)/);
   assert.match(route, /!validated && local != null/);

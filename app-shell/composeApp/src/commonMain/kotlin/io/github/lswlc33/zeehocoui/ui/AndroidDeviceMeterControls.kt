@@ -11,6 +11,7 @@ import io.github.suqi8.coui.kmp.basic.*
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.preference.*
+import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -21,7 +22,13 @@ internal data class AndroidDeviceMeterSnapshot(
     val version: String? = null, val actualSpeed: Boolean? = null, val cardCount: Int? = null,
     val opacity: Int? = null, val audioVersion: String? = null, val key: AndroidDeviceMeterKeyDraft? = null,
 )
-internal data class AndroidDeviceMeterReview(val title: StringResource, val command: DeviceHostCommand, val summary: StringResource)
+internal data class AndroidDeviceMeterReview(
+    val title: StringResource,
+    val command: DeviceHostCommand,
+    val summary: StringResource,
+    val firmwareVersion: String = "",
+    val vehicleVersion: String = "",
+)
 
 /**
  * 仪表固件版本按数字比较：只接受完整的 `WS.<数字>.<数字>`，与 Android 端 MeterDisplayWire.atLeast 同规则。
@@ -58,6 +65,19 @@ internal fun AndroidDeviceMeterReviewDialog(review: AndroidDeviceMeterReview?, f
     }
     CouiOverlayDialog(show = review != null, title = review?.let { stringResource(it.title) }.orEmpty(),
         summary = review?.let { stringResource(it.summary) }, onDismissRequest = dismiss) {
+        if (review != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+                Text(stringResource(Res.string.device_wiring_firmware_version), style = COUITheme.textStyles.bodyS,
+                    color = COUITheme.colorScheme.labelSecondary)
+                Text(review.firmwareVersion.ifBlank { "—" }, style = COUITheme.textStyles.bodyM,
+                    color = COUITheme.colorScheme.labelPrimary)
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(Res.string.device_wiring_vehicle_version), style = COUITheme.textStyles.bodyS,
+                    color = COUITheme.colorScheme.labelSecondary)
+                Text(review.vehicleVersion.ifBlank { "—" }, style = COUITheme.textStyles.bodyM,
+                    color = COUITheme.colorScheme.labelPrimary)
+            }
+        }
         DialogButtonBar(negative = DialogButtonBarAction(stringResource(Res.string.device_parity_cap_cancel)) { dismiss() },
             positive = DialogButtonBarAction(stringResource(confirm), enabled = valid, recommended = true) {
                 val request = review; dismiss()

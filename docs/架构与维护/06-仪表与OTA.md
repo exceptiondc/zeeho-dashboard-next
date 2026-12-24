@@ -1,6 +1,6 @@
 # 仪表与 OTA
 
-本文说明仪表显示能力的版本门控、孪生仪表（功率圆环 / Boost / 测速）的数据来源，以及手机 OTA 与离线整包刷写的实现边界。结论：**仪表能力按固件版本做"数字比较"门控，OTA 面向全部自有车型、按区间校验整包尺寸，刷写固定"传完触发"且只有一次不可逆确认**。
+本文说明仪表显示能力的版本门控、孪生仪表（功率圆环 / Boost / 测速）的数据来源，以及手机 OTA 与离线整包刷写的实现边界。结论：**仪表能力按固件版本做"数字比较"门控，OTA 不再按车型或包体尺寸预设拦截，刷写固定"传完触发"且只有一次不可逆确认**。
 
 ## 仪表显示能力与版本门控
 
@@ -35,68 +35,42 @@
 
 | 位置 | 职责 |
 | --- | --- |
-| `composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceGaugePages.kt` | 共享仪表页与设置页 |
-| `composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceGaugePages.kt` + `composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/platform/DeviceHostPort.kt` | 仪表会话、生命周期与连接能力 |
-| `composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceGaugePages.kt` + `AndroidDeviceGaugeBoost.kt` + `AndroidDeviceGaugeFormula.kt` | 仪表展示策略、Boost 与圆环公式 |
-| `composeApp/src/commonMain/kotlin/io/github/lswlc33/zeehocoui/ui/AndroidDeviceGaugePages.kt` | GPS 测速与 IMU 融合页面接线 |
+| `webnext/.../CouiGaugePage.kt` `CouiGaugeSettingsPage.kt` | 仪表页与设置页 |
+| `webnext/.../CouiGaugeSession.java` `CouiGaugeLifecycle.kt` | 会话、前后台与重连 |
+| `webnext/.../CouiGaugePolicy.java` `CouiGaugePowerPolicy.kt` | 功率圆环算法与省电策略 |
+| `webnext/.../CouiGaugeImuGpsFusion.kt` | GPS 测速与 IMU 融合 |
+| `composeApp/.../ui/AndroidDeviceGauge*.kt` | 共享 Boost、圆环公式与页面 |
 
 原则：观测缺失保持未知（不补 0），功率由同帧有效电压与电流派生，重启/切账号后重新建立证据；具体门控以 `CouiGaugePolicy`/机型判据为准，不从"页面能打开"推导实车可用。
 
-## 固件检查与订阅
+## OTA：车辆范围与确认
 
-进入或返回「固件更新」不自动检查。首次显示「尚未检查」，底部悬浮栏的「检查更新」同步官方清单和所有启用的订阅。检查结果直接体现在列表和空状态中，不弹出消息。返回页面时只复用本次会话中同一账号与车辆的官方数据，订阅清单按车型和地址缓存。官方仪表信息的当前版本只用于更新比对。固件中心和刷写页不显示当前仪表版本，保留固件包和目标版本。官方 Tab 合并仪表任务、官方内容包和原厂存档。优先按 SHA-256 去重，缺少摘要时按当前车型、规范化版本、文件名和精确字节数匹配。相同包优先使用有效的官方地址，并保留存档镜像。版本相同而摘要不同的包分别展示。原厂存档在官方接口失败时仍可展示。
+`webnext/.../MeterOtaPolicy.kt` 只判断车辆使用范围：非演示、非共享的自有车辆均可进入手机 OTA 与离线整包刷写。推送前不再按 `vehicleType` 车型白名单、固件包尺寸区间、已观察到的分区数或 MD5 校验点数量做兼容性拦截；是否接受由仪表侧决定。
 
-内置原厂存档按当前车辆的 `vehicleType` 精确匹配，忽略空格和大小写。AE3 系列的 T507 存档为 `SW.1.03.91`，AE4 Max MY25 为 `SW.1.00.65`，AE5 系列为 `SW.1.01.15`。没有匹配存档的车型仍可查询官方接口和选择本地文件。清单标记 `localOnly: true` 的包只供下载和校验，与官方结果合并后也保留此限制。
-
-齿轮进入订阅源管理。初次使用时默认启用 WS 固件订阅，删除后可通过原 URL 手动加回。点击「编辑订阅」可以修改原来的 HTTPS 地址和标签名称，保留位置和启用状态。保存后立即写入本机，启用的订阅更换地址时重新加载清单。名称留空时自动使用清单名称，首次加载前显示域名。加载失败时可返回固件更新页点「检查更新」重试。清单地址使用 HTTPS，最多保存 8 个源。清单上限 256 KiB、100 条，包上限 512 MiB。请求不携带账号或车辆标识，固件的重定向逐跳验证 HTTPS。清单示例使用合成值。
-
-~~~json
-{
-  "name": "示例来源",
-  "packages": [
-    {
-      "models": ["AE5", "AE5I", "AE5IPRO"],
-      "version": "SW.1.01.15",
-      "name": "dash.bin",
-      "size": 128,
-      "url": "https://example.org/dash.bin",
-      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "notes": "更新说明",
-      "testStatus": "测试状态"
-    }
-  ]
-}
-~~~
-
-固件按数字版本排序。当前版本已知、且前缀相同才标记新版本、当前版本或历史版本。下载可取消，切换 Tab 继续下载。订阅包同时核对长度和 SHA-256。官方包缺少 SHA-256 时按精确长度校验，Android 交接后还执行原有包结构校验。校验后的 App 私有文件进入刷写页，需连接仪表后手动确认。自有车辆可通过底部悬浮栏的「本地固件刷写」选择文件。下载和刷写共用横向进度条，传输开始后自动定位到页首。仅在已知进度时显示一个百分比，等待仪表响应时只显示阶段。
-
-## OTA 使用范围
-
-- 手机 OTA 与离线整包推送面向全部自有车辆。车型缺失也可操作，共享车辆与演示车辆不可刷写。手机 OTA 发送当前车辆的实际车型字段。
-- 根据包内容区分格式。GEMINI 整包校验通过后可以推送，T507 原厂包仅供本地校验。请自行核对仪表与固件是否匹配。
-- 固件下载来源和仪表显示、按键等专属控制仍按相应车型提供。
+- 所有车型共用同一个推送入口，统一按通用整包校验，不为其他车型追加 AE3 本地包分支；演示车辆与共享车辆不放行。
+- AE5i 专属的仪表显示与自定义按键控制仍只对 `AE5I` 生效，不随 OTA 放开。
+- 所有车型合并为一个「推送」入口：选包后统一弹确认框，展示**固件版本**（选中包内版本）与**车辆版本**（归一化车型 `vehicleType`，缺失显示 `—`）；点击确认后才开始连接、传输。账号/车辆或网络变化会使确认与任务失效。
 
 ## OTA：刷写行为
 
-- 固定「传完触发刷写」（`flash=true`）：`MeterPushSettings` 偏好、"仅推包/传完刷写"开关已删除。`ota_settings` 路由用于订阅源管理。
-- 仍保留一次不可逆确认（`cmota_confirm_flash`）：点按钮先确认再传输，这是唯一人工确认，不要因为"默认刷写"而删。
-- `body done` 只表示手机写完包体。连接建立后由后台读取线程持续接收仪表回包（`MeterPackPusher.Receiver`）。大小帧（大小恰好 3 位时补换行）和文件名各写出后等待 1 秒，正文按 256 KiB 分块写出。随后进行动态排空落盘：至少等待 3 秒，且连续 2 秒未再收到仪表回包（任意字节，含 ASCII ACK 和 `82 86 96`）才允许发送 `OTA`；排空期间断线、读取异常，或持续回包超过 25 秒均中止，不发送 `OTA`。排空完成后复核会话与路由，在原连接发送 `OTA`。首次写出并刷新后记录 `→ OTA`，仅上报一次 100% 传输进度。
-- Android 离线整包每次发送指令后观察 2 秒。仅在原连接持续静默、会话和路由仍有效时补发指令，最多补发两次。日志以 `→ OTA; attempt=2` 和 `→ OTA; attempt=3` 记录。收到任意数据、读写异常、断线、取消或会话失效均停止补发。不会重连或重传固件，手机 OTA 与 iOS 维持原协议。
-- 此通道没有已核实的安装确认帧。仪表可能已经开始刷写但没有回包，收到数据也可能是错误响应。请保持供电、查看仪表提示并在重启后核对版本，勿因应用未收到确认就重新推送。
+- 固定「传完触发刷写」（`flash=true`）：`MeterPushSettings` 偏好、"仅推包/传完刷写"开关、设置页、顶栏齿轮与 `ota_settings` 路由都已删除。
+- 仍保留一次不可逆确认（`cmota_confirm_flash`）：确认框展示固件版本与车辆版本，点确认后再传输，这是唯一人工确认，不要因为"默认刷写"而删。
+- `body done` 只表示手机写完包体。连接建立后由后台读取线程持续接收仪表回包（`MeterPackPusher.Receiver`，对齐 ZEEWHO KeyOTA 的 `_KeyOtaSocketSession`）：大小帧与文件名帧后各等待 1 秒（大小恰好 6 位时补换行），正文按 128 KiB 分块写出。随后进行动态排空落盘：至少等待 3.5 秒，且连续 2 秒未再收到仪表回包（任意字节，含 ACK `82 86 96`）才允许发送 `OTA`；排空期间断线、读取异常，或持续回包超过 25 秒均中止，不发送 `OTA`。排空完成后复核会话与路由，在同一连接发一次 `OTA`。只有指令写出并刷新后才记录 `→ OTA` 并报 100%。
+- 指令发出后最多观察 15 秒。收到数据、无响应、连接中断都不能证明已刷写或重启；该通道没有已核实的安装确认格式，也不另发重启指令。状态不明时保持供电，先核对仪表提示与版本，**禁止自动重发**。
 - Android 共享页运行日志有相对毫秒数，自动显示最新一行，"复制日志"可复制最近 200 条；应用日志里搜「仪表固件推送」或 `source:meter-pack-push`，按运行号区分。只记录阶段、连接方式、耗时、字节数与有限错误类型，不保存响应原文、固件内容或 Wi-Fi 名称。
-- `trigger write begin` = 准备写指令，`→ OTA` = 本地写出并刷新；停在 `stage=trigger` 时无法确定仪表是否接收，勿直接重推。停在 `stage=drain` 表示排空阶段断线、读异常或持续回包超过 25 秒而中止，未发送 `OTA`。排空日志形如 `drain complete; acks=…; received=…; waitedMs=…`。`observation ended; received=0` 表示三次请求后仍未收到响应。
+- `trigger write begin` = 准备写指令，`→ OTA` = 本地写出并刷新；停在 `stage=trigger` 时无法确定仪表是否接收，勿直接重推。停在 `stage=drain` 表示排空阶段断线、读异常或持续回包超过 25 秒而中止，未发送 `OTA`。排空日志形如 `drain complete; acks=…; received=…; waitedMs=…`。开头的 `+OTA` 只表示计划刷写；`no reply (normal)` 不是成功回执。
 
 ## OTA：整包与连接
 
-- Android 的 GEMINI 整包接受 80–143 MiB。分区表须有 19 项。升级脚本按实际分区偏移和长度逐块核对读取范围、校验长度及 MD5，每个非空分区须完整覆盖。FLASH_DRIVER 和 GD32_APP 分别整段读取，由分区表校验摘要。AE4 Max MY25 原包有 71 个分块校验点，AE5 原包有 74 个，校验点数量随分块方式变化。
-- Android 在选包和推送前都会校验。分块存在缺口、重复、越界或摘要不符时禁止推送。订阅包还须通过下载长度和 SHA-256 校验。iOS 对订阅存档执行下载校验，并遵循仅供本地校验标记。
+- 选包后不再按车型选择校验分支、包体大小区间、车型档案或预设分区/校验点数量放行；`KNOWN_PACK_PROFILES` 只保留为实测归档与排查参考。所有车型统一使用 `MeterPackVerify`（检查 ZIP/内层包结构、包内 MD5SUM、uImage CRC、分区表 MD5、脚本 MD5 与 payload 结构），结构不完整的包判为 `packageReady=false`。
+- 包内版本解析用于确认框展示；无法解析时显示 `—`，不因为缺少版本号而追加兼容性拦截。真正的安装结果仍以仪表回执与重启后版本为准。
 - 手机 OTA 走 `MeterOtaWire`（TCP 10950）；离线整包走 `MeterPackPusher.java`。Android 侧连接：系统 WLAN 已连接就不必再扫 Wi-Fi Direct；OTA 页可把未通过互联网验证的非标准热点列为候选，优先同子网唯一 DHCP/网关，两者都缺时只给子网第一个主机地址；地址冲突、VPN 或路由有歧义不尝试连接，不按 `CF` 字样放行、不扫网段与端口。
-- 唯一已识别的仪表热点优先于未验证的候选网络。已识别热点的离线整包刷写不要求 10950 版本回执。网络、手机和仪表地址不变时，系统临时隐藏热点名称不会中断传输。
-- 只有用户确认热点归属后才能单独点「核对仪表连接」读取版本，界面只提示仪表是否响应；非标准热点必须先读到有效手机 OTA 版本回执，刷写后还要在同一路由复核版本。切网络、退后台或切换账号/车辆后重读。版本回执不证明硬件型号或固件兼容。
+- 手机 OTA 的 START 元数据 `vehicleType` 使用当前车辆归一化车型（缺失时沿用 `AE5I`），不再把所有车型写死为 AE5I；确认框中的车辆版本展示同一车型值。
+- 只有用户确认热点归属后才能单独点「读取仪表版本」；非标准热点必须先读到有效手机 OTA 版本回执，刷写后还要在同一路由复核版本。切网络、退后台或切换账号/车辆后重读。版本回执不证明硬件型号或固件兼容。
 
 ## 文案口径
 
-危险功能横幅只写**方法与注意事项**：进入仪表升级模式（先按住 DOWN，再按住 SET/Enter 约 10 秒，直到屏幕显示 OTA Update；反序进入 BT960）、连接方式、电量/充电/Ready 条件、不可逆、包来源。不再出现限定机型平台、具体固件版本、离线升级端口号与"仅支持 xxx 平台"一类表述。「开始刷写」默认使用离线整包，原厂包还可选择「手机 OTA（原厂包）」。
+危险功能横幅只写**方法与注意事项**：进入仪表升级模式（先按住 DOWN，再按住 SET/Enter 约 10 秒，直到屏幕显示 OTA Update；反序进入 BT960）、连接方式、电量/充电/Ready 条件、不可逆、包来源。不再出现限定机型平台、具体固件版本、离线升级端口号与"仅支持 xxx 平台"一类表述。按钮文案：所有车型统一为一个「推送」入口。固件检查页只保留一句「检查当前车辆的仪表固件是否有可用更新。」。
 
 ## 边界与坑
 
@@ -110,9 +84,8 @@
 ```bash
 node test/coui-meter-display-wire-contract.mjs     # javac/java 直接编译生产 MeterDisplayWire
 node test/coui-meter-version-kotlin-parity.mjs     # 共享页 meterVersionAtLeast 真值表
-node test/coui-meter-ota-policy-contract.mjs        # 全车型推送 + 文案与"仅推包"移除
-node test/coui-meter-pack-profile-contract.mjs      # 尺寸区间（合成字节数）
-node test/coui-meter-pack-pusher-contract.mjs       # 假连接核对补发、断线、路由失效与进度上报
+node test/coui-meter-ota-policy-contract.mjs        # 车辆范围 + 确认框版本展示 + 文案
+node test/coui-meter-pack-profile-contract.mjs      # 包自检与去除预设尺寸门控（合成字节数）
 node test/coui-detail-presentation-contract.mjs     # OTA 页接线、路由、包校验
 node test/coui-gauge-contract.mjs                   # 仪表会话与页面
 ```
