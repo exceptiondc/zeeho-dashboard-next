@@ -13,7 +13,7 @@ assert.match(page, /MeterPhoneOta|MeterPack|flash|verify/);
 assert.match(page, /onOpen\(\"ota_push\"\)/);
 const center = page.slice(page.indexOf('internal fun AndroidDeviceFirmwarePage('), page.indexOf('internal fun AndroidDeviceFirmwareSourcesPage('));
 assert.equal(center.match(/FloatingEditToolbarItem\(/g)?.length, 2);
-assert.doesNotMatch(center, /LaunchedEffect\(|rememberDevicePageFeedback|\.notice\(|[sS]nackbar|\.showMessage\(/);
+assert.doesNotMatch(center, /rememberDevicePageFeedback|\.notice\(|[sS]nackbar|\.showMessage\(/);
 assert.match(center, /!checked -> Res\.string\.device_parity_firmware_unchecked/);
 assert.match(center, /lastOfficial\?\.takeIf \{ it\.first == handle\?\.identity \}/);
 assert.match(center, /floatingToolbar = \{\s*FloatingEditToolbar\(visible = true, materialEffect = true\)/);

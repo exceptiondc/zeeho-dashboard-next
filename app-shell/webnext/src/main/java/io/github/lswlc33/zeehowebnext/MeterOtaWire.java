@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.concurrent.*;
 
-/** GEMINI phone-service OTA (TCP 10950, aligned with SW.1.01.15); vehicleType comes from the selected vehicle. */
+/** AE5I Gemini phone-service OTA, as implemented by SW.1.01.15 on TCP 10950. */
 final class MeterOtaWire implements AutoCloseable {
     static final int PORT = 10950;
     private static final int VERSION = 0x10000011, VERSION_ACK = 0x80000011;
@@ -76,8 +76,7 @@ final class MeterOtaWire implements AutoCloseable {
         long total = file.length();
         if (total <= 0 || total > MAX_FILE) throw new IOException("固件大小无效");
         byte[] metadata = new JSONObject().put("fileName", fileName).put("version", version)
-            .put("md5", md5).put("fileSize", total)
-            .put("vehicleType", vehicleType == null || vehicleType.trim().isEmpty() ? "AE5I" : vehicleType)
+            .put("md5", md5).put("fileSize", total).put("vehicleType", vehicleType)
             .toString().getBytes(StandardCharsets.UTF_8);
         started = true;
         send(1, START, metadata);

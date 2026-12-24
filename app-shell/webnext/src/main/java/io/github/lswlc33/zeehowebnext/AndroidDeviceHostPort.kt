@@ -817,7 +817,14 @@ private class AndroidDeviceHostSession(
         if (!source.isFile || source.length() != file.bytes || file.bytes !in 1..MeterOtaWire.MAX_FILE) {
             throw AppFailure("DEVICE_PACKAGE_INVALID")
         }
-        return loadMeterPackage(localOnly) { file.name to source }
+        return loadMeterPackage(localOnly) {
+            val copy = runInterruptible(Dispatchers.IO) {
+                val target = File.createTempFile("ota-load-", ".pkg", host.app.cacheDir)
+                try { source.copyTo(target, overwrite = true); target }
+                catch (failure: Throwable) { target.delete(); throw failure }
+            }
+            file.name to copy
+        }
     }
 
     private suspend fun loadMeterPackage(verificationOnly: Boolean = false, source: suspend () -> Pair<String, File>): Boolean {

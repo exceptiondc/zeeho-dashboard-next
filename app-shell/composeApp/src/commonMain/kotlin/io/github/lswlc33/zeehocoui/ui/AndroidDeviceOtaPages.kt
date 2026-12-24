@@ -138,6 +138,8 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
         if (refreshing || downloading != null) return
         refreshing = true
         result = null
+        center?.feeds?.keys?.filter { it.first == model }?.toList()?.forEach { center.feeds.remove(it) }
+        center?.lastOfficial = null
         scope.launch {
             try {
                 coroutineScope {
@@ -157,6 +159,10 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
         }
     }
 
+    LaunchedEffect(center, model) {
+        if (center?.checkedModels?.add(model) == true) check()
+    }
+
     fun download(pkg: AndroidDeviceFirmwarePackage, label: String) {
         val page = handle ?: return
         if (center == null || center.downloadInProgress || !page.active() || client == null || files == null) return
@@ -169,6 +175,14 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
         failure = null
         downloadJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                val cached = files.cachedFirmware(pkg.name, pkg.sha256)
+                if (cached != null) {
+                    if (page.active() && center.activeRoute() == "ota") {
+                        center.stage(DownloadedFirmware(page.identity, pkg, label, cached))
+                        onOpen("ota_push")
+                    } else cached.discard()
+                    return@launch
+                }
                 for ((index, url) in urls.withIndex()) {
                     try {
                         var received = 0L
@@ -263,6 +277,13 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
                     FirmwareVersionStatus.Available -> Res.string.ota_available
                 }
                 val active = downloadTab == tab && downloading == pkg
+                var cached by remember(files, pkg.sha256) { mutableStateOf(false) }
+                LaunchedEffect(files, pkg.sha256, refreshing) {
+                    cached = false
+                    val local = files?.cachedFirmware(pkg.name, pkg.sha256)
+                    cached = local != null
+                    local?.discard()
+                }
                 val size = pkg.sizeBytes?.let { stringResource(Res.string.ota_mib, firmwareMiB(it)) }
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -283,7 +304,7 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
                                     files != null && client != null && center?.downloadInProgress == false && firmwareHost(pkg.url) != null,
                                     colors = if (status == Res.string.ota_new) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
                                     minWidth = 0.dp, materialBackdrop = false) {
-                                    Text(stringResource(Res.string.ota_download))
+                                    Text(stringResource(if (cached) Res.string.ota_flash_title else Res.string.ota_download))
                                 }
                             }
                         }
