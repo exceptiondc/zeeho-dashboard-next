@@ -10,6 +10,7 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -785,7 +786,7 @@ private class IosDeviceHostSession(
                 fd = IosMeterNetworkClient.openConnectedSocketInternal(host, selectedMeterPort, 5_000)
                     ?: return DeviceHostResult("DEVICE_NOT_CONNECTED", false)
                 if (!meterOtaSendFrame(fd, 1, 0x10000011, ByteArray(0), 5_000)) return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
-                meterOtaAccept(fd, 0x80000011, 5_000) ?: return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
+                meterOtaAccept(fd, 0x80000011.toInt(), 5_000) ?: return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
                 val metadata = buildJsonObject {
                     put("fileName", "package.pkg")
                     put("version", version)
@@ -794,9 +795,9 @@ private class IosDeviceHostSession(
                     put("vehicleType", model)
                 }.toString().encodeToByteArray()
                 if (!meterOtaSendFrame(fd, 1, 0x10000001, metadata, 15_000)) return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
-                meterOtaAccept(fd, 0x80000001, 15_000) ?: return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
+                meterOtaAccept(fd, 0x80000001.toInt(), 15_000) ?: return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
                 if (!meterOtaSendFrame(fd, 1, 0x10000002, ByteArray(0), 15_000)) return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
-                meterOtaAccept(fd, 0x80000002, 15_000) ?: return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
+                meterOtaAccept(fd, 0x80000002.toInt(), 15_000) ?: return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
                 var offset = 0
                 while (offset < payload.size) {
                     val end = minOf(offset + 4096, payload.size)
@@ -806,9 +807,9 @@ private class IosDeviceHostSession(
                     if (offset % (256 * 1024) == 0 && !repository.featureIdentityCurrent(identity)) return DeviceHostResult("STALE_RESULT", false)
                 }
                 if (!meterOtaSendFrame(fd, 1, 0x10000003, ByteArray(0), 15_000)) return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
-                meterOtaAccept(fd, 0x80000003, 15_000) ?: return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
-                meterOtaAccept(fd, 0x80000004, 60_000) ?: return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
-                if (!meterOtaSendFrame(fd, 2, 0x80000004, ByteArray(0), 5_000)) return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
+                meterOtaAccept(fd, 0x80000003.toInt(), 15_000) ?: return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
+                meterOtaAccept(fd, 0x80000004.toInt(), 60_000) ?: return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
+                if (!meterOtaSendFrame(fd, 2, 0x80000004.toInt(), ByteArray(0), 5_000)) return DeviceHostResult("DEVICE_REQUEST_FAILED", false)
             } else {
                 val header = "START OTA " + size
                 val reply = if (file != null) IosMeterNetworkClient.sendFirmware(host, selectedMeterPort, header, file, progress)

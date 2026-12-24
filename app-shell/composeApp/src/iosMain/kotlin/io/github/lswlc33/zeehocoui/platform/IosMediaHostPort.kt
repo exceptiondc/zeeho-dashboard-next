@@ -972,7 +972,7 @@ public class IosMediaHostPort(
         paintFinishOverride: String?,
         fallback: @Composable (Modifier) -> Unit,
     ) {
-        RenderIosArtwork(identity, modifier, paintColorOverride, paintFinishOverride, fallback)
+        RenderIosArtwork(identity, modifier, paintColorOverride, paintFinishOverride, fallback = fallback)
     }
 
     @Composable
@@ -1096,7 +1096,7 @@ private fun IosModelViewer3D(
         val html = iosModelViewerHtml(modelPath, paintColor, paintFinish)
         runCatching {
             manager.createDirectoryAtURL(dir, withIntermediateDirectories = true, attributes = null, error = null)
-            if (!html.iosData().writeToURL(page, options = NSDataWritingAtomic, error = null)) return null to ""
+            if (!html.encodeToByteArray().iosData().writeToURL(page, options = NSDataWritingAtomic, error = null)) return null to ""
         }.onFailure { return null to "" }
         return page to html
     }
