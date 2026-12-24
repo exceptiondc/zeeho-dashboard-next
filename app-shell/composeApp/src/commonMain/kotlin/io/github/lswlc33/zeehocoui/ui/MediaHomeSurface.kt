@@ -115,16 +115,18 @@ internal fun CurrentMediaArtworkBackgroundHost(
     }
     val rootWallpaper = if (active) true else parentRootWallpaper
     val surface = if (active) MediaHomeAppearance(enabled = true, alpha = MEDIA_ARTWORK_SURFACE_ALPHA) else parentSurface
-    val backdrop = if (active) null else parentBackdrop
+    val artworkBackdrop = if (active) rememberPageBackdrop() else null
     CompositionLocalProvider(
         LocalMediaRootWallpaper provides rootWallpaper,
         LocalMediaHomeSurface provides surface,
-        LocalMediaWallpaperBackdrop provides backdrop,
+        LocalMediaWallpaperBackdrop provides if (active) artworkBackdrop else parentBackdrop,
         LocalMediaArtworkSurface provides active,
     ) {
         Box(modifier.fillMaxSize()) {
             if (active) {
-                Box(Modifier.matchParentSize().background(COUITheme.colorScheme.backgroundWithCard)) {
+                Box(Modifier.matchParentSize()
+                    .then(if (artworkBackdrop != null) Modifier.layerBackdrop(artworkBackdrop) else Modifier)
+                    .background(COUITheme.colorScheme.backgroundWithCard)) {
                     displayedArtwork?.let { image ->
                         val artworkModifier = Modifier.matchParentSize().graphicsLayer {
                             scaleX = MEDIA_ARTWORK_ROTATION_SCALE

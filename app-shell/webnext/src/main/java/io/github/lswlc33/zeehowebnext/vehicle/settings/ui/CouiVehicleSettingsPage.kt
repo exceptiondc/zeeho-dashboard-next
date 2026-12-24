@@ -517,7 +517,7 @@ fun CouiVehicleSettingsPage(
                 true
             } else false
         },
-        pageHost = { sharedContent, sharedOverlays ->
+        pageHost = { sharedContent, sharedOverlays, listState ->
     CouiPage(title = stringResource(R.string.cv_title), onBack = onBack, modifier = modifier,
         transparentBackground = onBack == null && LocalRootWallpaper.current,
         snackbarHostState = snackbar.takeIf { appFeedback == null },

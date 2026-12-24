@@ -23,6 +23,7 @@ public fun AndroidDevicePage(
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
     state: AppState? = null,
     repository: AppRepository? = null,
+    searchFocus: String? = null,
 ) {
     val observed = repository?.state?.collectAsState()?.value ?: state
     val identity = runCatching { repository?.captureFeatureIdentity() }.getOrNull()
@@ -35,15 +36,15 @@ public fun AndroidDevicePage(
         DisposableEffect(cloud, host) { onDispose { cloud?.close(); host?.close() } }
         CompositionLocalProvider(LocalAndroidDeviceCloud provides cloud, LocalDeviceHostSession provides host) {
             when (route) {
-                "controller" -> AndroidDeviceControllerPage(observed, onBack, modifier)
-                "external_devices" -> AndroidDeviceExternalPage(onBack, modifier)
-                "inductive" -> AndroidDeviceInductivePage(observed, onBack, modifier)
-                "inductive3" -> AndroidDeviceInductive3Page(observed, onBack, modifier)
+                "controller" -> AndroidDeviceControllerPage(observed, onBack, modifier, searchFocus)
+                "external_devices" -> AndroidDeviceExternalPage(onBack, modifier, searchFocus)
+                "inductive" -> AndroidDeviceInductivePage(observed, onBack, modifier, searchFocus in setOf("inductive-unlock", "inductive-pair"))
+                "inductive3" -> AndroidDeviceInductive3Page(observed, onBack, modifier, searchFocus in setOf("inductive-unlock-3", "inductive3-pair"))
                 "gauge" -> AndroidDeviceGaugePage(observed, onBack, onOpen, modifier)
                 "gauge_settings" -> AndroidDeviceGaugeSettingsPage(onBack, onOpen, modifier)
                 "vehicle_share" -> AndroidDeviceSharePage(observed, onBack, modifier)
                 "vehicle_nfc" -> AndroidDeviceNfcPage(observed, onBack, modifier)
-                "ota" -> AndroidDeviceFirmwarePage(onBack, onOpen, modifier, observed)
+                "ota" -> AndroidDeviceFirmwarePage(onBack, onOpen, modifier, observed, searchFocus)
                 "ota_push" -> AndroidDeviceOtaPushPage(onBack, modifier, observed, identity,
                     wsFirmware = observed != null && usesWsFirmware(observed, repository))
                 "ota_settings" -> AndroidDeviceFirmwareSourcesPage(onBack, modifier, observed)
