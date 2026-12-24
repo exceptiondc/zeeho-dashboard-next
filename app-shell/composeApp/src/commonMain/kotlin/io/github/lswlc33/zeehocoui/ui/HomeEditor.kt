@@ -122,7 +122,7 @@ internal fun HomeEditor(show: Boolean, order: List<String>, close: () -> Unit, s
 }
 
 @Composable
-internal fun HomeShortcut(id: String, ws: Boolean, open: (CouiRoute) -> Unit) {
+internal fun HomeShortcut(id: String, open: (CouiRoute) -> Unit) {
     MediaHomeSurfaceCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
         if (id == "links") {
             val host = LocalAppHostCapabilities.current
@@ -137,8 +137,6 @@ internal fun HomeShortcut(id: String, ws: Boolean, open: (CouiRoute) -> Unit) {
                         Text(stringResource(Res.string.media_cm_cast_title))
                     }
                 }
-                if (ws && host.carWithin) BasicComponent(title = stringResource(Res.string.home_ws),
-                    summary = stringResource(Res.string.media_cl_keys_group), onClick = { open(CouiRoute.VehicleLinkSettings) })
             }
         } else BasicComponent(title = stringResource(homeTiles.getValue(id)), onClick = {
             open(when (id) { "battery" -> CouiRoute.Battery; "ride" -> CouiRoute.Ride; else -> CouiRoute.Tire })

@@ -229,7 +229,34 @@ internal object IosMeterNetworkClient {
         return true
     }
 
-    private fun openConnectedSocket(host: String, port: Int, timeoutMs: Int): Int? = memScoped {
+    fun openMeterApps(host: String, phone: String, delegate: IosMeterAppsDelegate, validate: () -> Unit): MeterAppConnection {
+        val fd = checkNotNull(openConnectedSocket(host, HKTP_PORT, 3_000, phone))
+        val started = kotlin.time.TimeSource.Monotonic.markNow()
+        return object : MeterAppConnection {
+            override fun readExactly(count: Int): ByteArray {
+                val result = ByteArray(count)
+                var offset = 0
+                while (offset < count) {
+                    validate()
+                    check(started.elapsedNow().inWholeSeconds < 45)
+                    val chunk = readAvailable(fd, 10_000, count - offset)
+                    check(chunk.isNotEmpty())
+                    chunk.copyInto(result, offset)
+                    offset += chunk.size
+                }
+                return result
+            }
+            override fun write(frame: ByteArray) {
+                validate()
+                check(started.elapsedNow().inWholeSeconds < 45 && writeAll(fd, frame, 10_000))
+            }
+            override fun sign(seed: ByteArray, challenge: ByteArray): ByteArray =
+                checkNotNull(delegate.sign(seed.iosData(), challenge.iosData())).iosBytes(64)
+            override fun close() { platform.posix.close(fd) }
+        }
+    }
+
+    private fun openConnectedSocket(host: String, port: Int, timeoutMs: Int, local: String? = null): Int? = memScoped {
         val fd = socket(AF_INET, SOCK_STREAM, 0)
         if (fd < 0) return null
         val flags = fcntl(fd, F_GETFL, 0)
@@ -238,6 +265,15 @@ internal object IosMeterNetworkClient {
         val addr = alloc<sockaddr_in>()
         memset(addr.ptr, 0, sizeOf<sockaddr_in>().convert())
         addr.sin_family = AF_INET.convert()
+        if (local != null) {
+            addr.sin_addr.s_addr = checkNotNull(parseIpv4NetworkOrder(local))
+            val enabled = alloc<IntVar>().apply { value = 1 }
+            if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, enabled.ptr, sizeOf<IntVar>().convert()) != 0 ||
+                bind(fd, addr.ptr.reinterpret(), sizeOf<sockaddr_in>().convert()) != 0) {
+                close(fd)
+                return null
+            }
+        }
         addr.sin_port = htons(port.toUShort())
         val ipv4 = parseIpv4NetworkOrder(host)
         if (ipv4 == null) {

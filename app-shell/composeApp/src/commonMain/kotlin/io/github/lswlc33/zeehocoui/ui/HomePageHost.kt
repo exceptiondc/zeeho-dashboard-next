@@ -586,7 +586,7 @@ internal fun HomePage(
                 fallback.homeArtworkDoubleTap(homeArtGestureIdentity, openGaugeFromArt), contentDescription = dashboard.vehicleName) }
         }, order = if (readOnlyPreview) homeOrder("default") - "links" else order.map {
             if (it == "charging" && !vehicleModel.charging) "last_charge" else it
-        }, shortcut = { HomeShortcut(it, ws, onOpen) }, platform = HomeDashboardPlatformSlots(afterControls = {
+        }, shortcut = { HomeShortcut(it, onOpen) }, platform = HomeDashboardPlatformSlots(afterControls = {
             if (!readOnlyPreview && external != null && showExternal && parkingIdentity != null) item(key = "external_device") {
                 val snapshot = external.value
                 if (snapshot.hasHomeTelemetry) AndroidDeviceExternalTelemetry(snapshot, onClick = {

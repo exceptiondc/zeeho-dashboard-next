@@ -2,6 +2,8 @@
 
 package io.github.lswlc33.zeehocoui.platform
 
+import io.github.lswlc33.zeehocoui.data.AppFailure
+import io.github.lswlc33.zeehocoui.theme.CouiThemePreferenceKeys
 import io.github.lswlc33.zeehocoui.data.AppFeatureIdentity
 import io.github.lswlc33.zeehocoui.data.AppRepository
 import io.github.lswlc33.zeehocoui.data.text
@@ -32,6 +34,11 @@ import platform.darwin.NSObject
 import platform.posix.memcpy
 import kotlin.coroutines.resume
 
+public interface IosMeterAppsDelegate {
+    public fun wifiAddress(): String?
+    public fun sign(seed: NSData, challenge: NSData): NSData?
+}
+
 /**
  * Full iOS DeviceHostPort implementation:
  * - Gauge settings & GPS speed (NSUserDefaults + CoreLocation)
@@ -41,16 +48,18 @@ import kotlin.coroutines.resume
  */
 public class IosDeviceHostPort(
     private val repository: AppRepository,
+    private val meterApps: IosMeterAppsDelegate?,
     private val presenter: () -> UIViewController?,
 ) : DeviceHostPort {
     override fun open(identity: AppFeatureIdentity, route: String): DeviceHostSession =
-        IosDeviceHostSession(repository, identity, route, presenter)
+        IosDeviceHostSession(repository, identity, route, meterApps, presenter)
 }
 
 private class IosDeviceHostSession(
     private val repository: AppRepository,
     private val identity: AppFeatureIdentity,
     private val route: String,
+    private val meterApps: IosMeterAppsDelegate?,
     private val presenter: () -> UIViewController?,
 ) : DeviceHostSession {
     private val defaults = NSUserDefaults.standardUserDefaults
@@ -83,6 +92,63 @@ private class IosDeviceHostSession(
 
     private val mutable = MutableStateFlow(initialSnapshot())
     override val state: StateFlow<DeviceHostSnapshot> = mutable.asStateFlow()
+
+    private val appObservers = if (route != "app_center" || meterApps == null) emptyList() else {
+        val center = NSNotificationCenter.defaultCenter
+        scope.launch {
+            while (!closed) {
+                val phone = meterApps.wifiAddress().orEmpty()
+                if (state.value.meter.text("wifiPhone") != phone) updateAppNetwork(phone)
+                delay(1_000)
+            }
+        }
+        listOf(UIApplicationWillResignActiveNotification, UIApplicationDidBecomeActiveNotification).map { event ->
+            center.addObserverForName(event, null, NSOperationQueue.mainQueue) {
+                mutable.update { it.copy(foreground = event == UIApplicationDidBecomeActiveNotification) }
+                updateAppNetwork(meterApps.wifiAddress().orEmpty())
+            }
+        }
+    }
+
+    private fun updateAppNetwork(phone: String) {
+        val address = when (phone.substringBeforeLast('.')) {
+            "192.168.0", "192.168.49" -> phone.substringBeforeLast('.') + ".1"
+            else -> ""
+        }
+        val revision = (++meterRevision).toString()
+        mutable.update { it.copy(meter = buildJsonObject {
+            put("revision", revision)
+            put("wifiPhone", phone)
+            put("wifiAddress", address.takeIf { it != phone }.orEmpty())
+        }) }
+    }
+
+    private fun requireWsVehicle() {
+        val modes = NSUserDefaults(suiteName = CouiThemePreferenceKeys.STORE)
+            .stringForKey(CouiThemePreferenceKeys.WS_VEHICLES).orEmpty().split(',')
+        if (closed || route != "app_center" || !state.value.foreground || !repository.featureIdentityCurrent(identity) ||
+            identity.vin.isBlank() || repository.featureSha256(identity.vin.encodeToByteArray()) !in modes)
+            throw AppFailure("STALE_RESULT")
+    }
+
+    override suspend fun pickMeterAppFile(key: Boolean): ByteArray? {
+        requireWsVehicle()
+        return pickBinaryFile(listOf(UTTypeData), if (key) HK_KEY_LIMIT else HKP_LIMIT)?.second
+    }
+
+    override fun openMeterApps(revision: String): MeterAppConnection {
+        val delegate = checkNotNull(meterApps)
+        val meter = state.value.meter
+        val phone = meter.text("wifiPhone")
+        val address = meter.text("wifiAddress")
+        fun validate() {
+            requireWsVehicle()
+            if (address.isBlank() || revision != state.value.meter.text("revision") ||
+                meter != state.value.meter || delegate.wifiAddress() != phone) throw AppFailure("STALE_RESULT")
+        }
+        validate()
+        return IosMeterNetworkClient.openMeterApps(address, phone, delegate, ::validate)
+    }
 
     private fun initialSnapshot(): DeviceHostSnapshot {
         val formula = defaults.stringForKey(KEY_POWER_FORMULA).orEmpty()
@@ -959,11 +1025,11 @@ private class IosDeviceHostSession(
         return DeviceHostResult("DEVICE_SAVED", true)
     }
 
-    private suspend fun pickBinaryFile(types: List<platform.UniformTypeIdentifiers.UTType>): Pair<String, ByteArray>? =
+    private suspend fun pickBinaryFile(types: List<platform.UniformTypeIdentifiers.UTType>, limit: Int? = null): Pair<String, ByteArray>? =
         withContext(Dispatchers.Main.immediate) {
             val vc = presenter() ?: return@withContext null
             val url = suspendCancellableCoroutine<NSURL?> { cont ->
-                val picker = UIDocumentPickerViewController(forOpeningContentTypes = types, asCopy = true).apply {
+                val picker = UIDocumentPickerViewController(forOpeningContentTypes = types, asCopy = limit == null).apply {
                     allowsMultipleSelection = false
                 }
                 val del = BinaryPickerDelegate { pickedUrl ->
@@ -981,9 +1047,9 @@ private class IosDeviceHostSession(
             val scoped = runCatching { url.startAccessingSecurityScopedResource() }.getOrDefault(false)
             try {
                 val name = (url.lastPathComponent ?: "file.bin").take(200)
-                val limit = 64 * 1024 * 1024
+                val maxBytes = limit ?: 64 * 1024 * 1024
                 val bytes = withContext(Dispatchers.Default) {
-                    runCatching { iosReadBounded(url, limit) }.getOrNull()
+                    runCatching { iosReadBounded(url, maxBytes) }.getOrNull()
                 } ?: return@withContext null
                 if (bytes.isEmpty()) return@withContext null
                 name to bytes
@@ -994,6 +1060,7 @@ private class IosDeviceHostSession(
 
     override fun close() {
         closed = true
+        appObservers.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }
         firmwareFile?.discard(); firmwareFile = null
         pickedPackageBytes?.fill(0); pickedPackageBytes = null
         pickedAudioBytes?.fill(0); pickedAudioBytes = null
