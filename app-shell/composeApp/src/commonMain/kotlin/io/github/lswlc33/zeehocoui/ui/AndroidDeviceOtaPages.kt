@@ -42,7 +42,7 @@ internal data class DeviceFirmwareMetadata(
 internal class DeviceFirmwareCheck(
     private val active: () -> Boolean,
     private val read: suspend (String, Map<String, String>) -> AppReply,
-    private val notice: (String) -> Unit,
+    private val onResult: (String) -> Unit,
 ) {
     var busy by mutableStateOf(false)
         private set
@@ -90,9 +90,8 @@ internal class DeviceFirmwareCheck(
             val failureCode = (failure as? AppFailure)?.code ?: "DEVICE_REQUEST_FAILED"
             if (failureCode !in setOf("STALE", "STALE_RESULT")) code = failureCode
         } finally { busy = false }
-        // 短反馈不等待 Snackbar 消失；取消或身份过期的结果不得通知到后续页面。
         currentCoroutineContext().ensureActive()
-        if (active()) code?.let(notice)
+        if (active()) code?.let(onResult)
     }
 }
 
@@ -104,15 +103,18 @@ private fun firmwareMiB(bytes: Long): String {
 }
 
 @Composable
-internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> Unit, modifier: Modifier = Modifier, state: AppState? = null) {
-    val feedback = rememberDevicePageFeedback()
+internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> Unit, modifier: Modifier = Modifier, state: AppState? = null, searchFocus: String? = null) {
+    val listState = rememberLazyListState()
+    val flashAlpha = rememberSubpageSearchFlashAlpha(searchFocus != null, listState, 0)
+    val highlightColor = searchFocusHighlightColor()
     val handle = LocalAndroidDeviceCloud.current
     val model = androidDeviceMeterModel(state)
     val owned = androidDeviceOwnedMeter(state)
-    val firmwareCheck = remember(handle, feedback) {
+    var result by remember(handle, model) { mutableStateOf<String?>(null) }
+    val firmwareCheck = remember(handle, model) {
         DeviceFirmwareCheck({ handle?.active() == true }, { endpoint, params ->
             checkNotNull(handle).read(endpoint, params)
-        }, feedback.notice)
+        }, { result = it })
     }
     val files = LocalFirmwareFiles.current
     val center = LocalFirmwareCenter.current
@@ -125,7 +127,6 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
     val source = sources.firstOrNull { it.url == selected }
     val tab = source?.url ?: stockFeedUrl
     var refreshing by remember { mutableStateOf(false) }
-    var checking by remember { mutableStateOf<Job?>(null) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     var downloading by remember { mutableStateOf<AndroidDeviceFirmwarePackage?>(null) }
     var downloadTab by remember { mutableStateOf("") }
@@ -134,12 +135,18 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
     val progress by progressFlow.collectAsState()
 
     fun check() {
-        if (refreshing) return
+        if (refreshing || downloading != null) return
         refreshing = true
-        checking = scope.launch {
+        result = null
+        center?.feeds?.keys?.filter { it.first == model }?.toList()?.forEach { center.feeds.remove(it) }
+        center?.lastOfficial = null
+        scope.launch {
             try {
                 coroutineScope {
-                    if (handle != null) launch { firmwareCheck.check() }
+                    if (handle != null) launch {
+                        firmwareCheck.check()
+                        if (handle.active()) firmwareCheck.metadata?.let { center?.lastOfficial = handle.identity to it }
+                    }
                     if (client != null && center != null) for (url in listOf(stockFeedUrl) + sources.map { it.url }) launch {
                         val feed = try { client.readFirmwareFeed(url, model) }
                         catch (_: TimeoutCancellationException) { null }
@@ -151,9 +158,9 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
             } finally { refreshing = false }
         }
     }
-    LaunchedEffect(client, handle, model, sources.map { it.url }) {
-        checking?.cancelAndJoin()
-        check()
+
+    LaunchedEffect(center, model) {
+        if (center?.checkedModels?.add(model) == true) check()
     }
 
     fun download(pkg: AndroidDeviceFirmwarePackage, label: String) {
@@ -168,6 +175,14 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
         failure = null
         downloadJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                val cached = files.cachedFirmware(pkg.name, pkg.sha256)
+                if (cached != null) {
+                    if (page.active() && center.activeRoute() == "ota") {
+                        center.stage(DownloadedFirmware(page.identity, pkg, label, cached))
+                        onOpen("ota_push")
+                    } else cached.discard()
+                    return@launch
+                }
                 for ((index, url) in urls.withIndex()) {
                     try {
                         var received = 0L
@@ -206,17 +221,18 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
         }
     }
 
-    val metadata = firmwareCheck.metadata
+    val metadata = firmwareCheck.metadata ?: center?.lastOfficial?.takeIf { it.first == handle?.identity }?.second
     val installed = metadata?.info?.text("softwareVersion", "currentVersion").orEmpty()
     val stock = center?.feeds?.get(model to stockFeedUrl)
     val feed = center?.feeds?.get(model to tab)
     val official = mergeOfficialFirmware(metadata?.instrumentPackages.orEmpty() + metadata?.officialPackages.orEmpty(), stock?.packages.orEmpty(), model)
     val packages = if (source == null) official else feed?.packages.orEmpty()
-    val officialUnavailable = center?.feeds?.containsKey(model to stockFeedUrl) == true && stock == null &&
-        (metadata == null || (metadata.infoFailed && metadata.contentFailed))
+    val checked = center?.feeds?.containsKey(model to tab) == true || (source == null && metadata != null)
+    val unavailable = if (source != null) feed == null
+        else stock == null && (metadata == null || (metadata.infoFailed && metadata.contentFailed))
 
     CouiPage(title = stringResource(Res.string.device_parity_firmware_title), onBack = { downloadJob?.cancel(); onBack() }, modifier = modifier,
-        wide = isWideWindow(), snackbarHostState = feedback.snackbar, actions = {
+        wide = isWideWindow(), actions = {
             IconButton(onClick = { onOpen("ota_settings") }, enabled = downloading == null) {
                 Icon(CouiMaterialSymbols.Settings, stringResource(Res.string.ota_sources), Modifier.size(22.dp))
             }
@@ -233,13 +249,16 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
             TabRowWithContour(tabs = listOf(stringResource(Res.string.ota_official)) + sources.map { it.name },
                 selectedTabIndex = sources.indexOfFirst { it.url == tab } + 1,
                 onTabSelected = { selected = sources.getOrNull(it - 1)?.url ?: stockFeedUrl },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp))
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).searchFocusFlashOverlay(flashAlpha, highlightColor, 14.dp))
         }
         if (refreshing) item("checking") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) }
         if (packages.isEmpty() && !refreshing) item("firmware_empty") {
             val text = when {
                 model.isBlank() -> Res.string.device_acceptance_fwc_no_vehicle
-                source != null && feed == null || officialUnavailable -> Res.string.ota_feed_failed
+                !checked -> Res.string.device_parity_firmware_unchecked
+                unavailable -> Res.string.ota_feed_failed
+                source == null && result == "DEVICE_FIRMWARE_CURRENT" -> Res.string.device_acceptance_fwc_current
+                source == null && result == "DEVICE_FIRMWARE_AVAILABLE" -> Res.string.device_acceptance_fwc_no_official_packages
                 else -> Res.string.ota_empty
             }
             EmptyState(title = stringResource(text), modifier = Modifier.fillMaxWidth().padding(16.dp))
@@ -258,6 +277,13 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
                     FirmwareVersionStatus.Available -> Res.string.ota_available
                 }
                 val active = downloadTab == tab && downloading == pkg
+                var cached by remember(files, pkg.sha256) { mutableStateOf(false) }
+                LaunchedEffect(files, pkg.sha256, refreshing) {
+                    cached = false
+                    val local = files?.cachedFirmware(pkg.name, pkg.sha256)
+                    cached = local != null
+                    local?.discard()
+                }
                 val size = pkg.sizeBytes?.let { stringResource(Res.string.ota_mib, firmwareMiB(it)) }
                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -278,7 +304,7 @@ internal fun AndroidDeviceFirmwarePage(onBack: () -> Unit, onOpen: (String) -> U
                                     files != null && client != null && center?.downloadInProgress == false && firmwareHost(pkg.url) != null,
                                     colors = if (status == Res.string.ota_new) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
                                     minWidth = 0.dp, materialBackdrop = false) {
-                                    Text(stringResource(Res.string.ota_download))
+                                    Text(stringResource(if (cached) Res.string.ota_flash_title else Res.string.ota_download))
                                 }
                             }
                         }
@@ -311,6 +337,7 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
     DisposableEffect(client) { onDispose { client?.close() } }
     val model = androidDeviceMeterModel(state)
     val scope = rememberCoroutineScope()
+    var removal by remember(center) { mutableStateOf<FirmwareSource?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var editingUrl by remember { mutableStateOf<String?>(null) }
     var draftUrl by remember { mutableStateOf("") }
@@ -354,6 +381,19 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
                 Icon(COUIIcons.Add, stringResource(Res.string.ota_add), Modifier.size(24.dp))
             }
         }, overlays = {
+            val pending = removal
+            CouiOverlayDialog(show = pending != null, title = stringResource(Res.string.ota_remove),
+                summary = stringResource(Res.string.ota_remove_question, pending?.name.orEmpty()),
+                onDismissRequest = { removal = null }) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction(stringResource(Res.string.ios_cancel), recommended = true) { removal = null },
+                    positive = DialogButtonBarAction(stringResource(Res.string.ota_remove),
+                        enabled = pending != null && pending in sources && refreshingUrl != pending.url) {
+                        if (pending != null && pending in sources && refreshingUrl != pending.url) center?.saveSources(sources - pending)
+                        removal = null
+                    },
+                )
+            }
             CouiOverlayDialog(show = showEditor, title = stringResource(if (editingUrl == null) Res.string.ota_add else Res.string.ota_edit),
                 onDismissRequest = { showEditor = false }, customContent = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -395,7 +435,7 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
                         onCheckedChange = { enabled -> center?.saveSources(sources.map { if (it.url == source.url) it.copy(enabled = enabled) else it }) }) }
                     item { BasicComponent(title = stringResource(Res.string.ota_edit), enabled = canEdit, onClick = { edit(source) }) }
                     item { BasicComponent(title = stringResource(Res.string.ota_remove), enabled = refreshingUrl != source.url,
-                        onClick = { center?.saveSources(sources - source) }) }
+                        onClick = { removal = source }) }
                 }
             }
         }
@@ -405,6 +445,7 @@ internal fun AndroidDeviceFirmwareSourcesPage(onBack: () -> Unit, modifier: Modi
 @Composable
 internal fun AndroidDeviceOtaPushPage(
     onBack: () -> Unit, modifier: Modifier = Modifier, state: AppState? = null, identity: AppFeatureIdentity? = null,
+    wsFirmware: Boolean = false,
 ) {
     val model = androidDeviceMeterModel(state)
     val owned = androidDeviceOwnedMeter(state)
@@ -425,9 +466,19 @@ internal fun AndroidDeviceOtaPushPage(
     val listState = rememberLazyListState()
     LaunchedEffect(transferring) { if (transferring) listState.scrollToItem(0) }
     val ready = meter["packageReady"] == JsonPrimitive(true)
-    val canPush = owned && host.foreground && linked && !busy && !connecting && !wifiNeedsCheck && ready
     val center = LocalFirmwareCenter.current
     val session = LocalDeviceHostSession.current
+    val showTransport = owned && wsFirmware
+    var bluetooth by remember(identity, showTransport) { mutableStateOf(false) }
+    val defaultPort = (session?.defaultFlashPort ?: 10086).toString()
+    var port by remember(identity, defaultPort) { mutableStateOf(defaultPort) }
+    val validPort = (port.toIntOrNull() ?: 0) in 1..65535
+    val sppAvailable = session?.supportsBluetoothOta == true
+    val paired = (meter["pairedMeters"] as? JsonArray)?.mapNotNull { it as? JsonObject }
+    var selected by remember(bluetooth, paired) { mutableStateOf("") }
+    val peer = paired?.firstOrNull { it.text("id") == selected }
+    val canSend = host.foreground && !busy && !connecting && ready
+    val canPush = owned && canSend && if (bluetooth) sppAvailable && peer != null else linked && !wifiNeedsCheck
     var downloaded by remember { mutableStateOf<DownloadedFirmware?>(null) }
     var downloadReady by remember { mutableStateOf(false) }
     var importedPackageId by remember { mutableStateOf("") }
@@ -446,7 +497,7 @@ internal fun AndroidDeviceOtaPushPage(
         finally { if (!accepted) pending.file.discard() }
     }
     val showingDownload = downloaded?.takeIf { !downloadReady || importedPackageId == meter.text("packageId") }
-    var review by remember { mutableStateOf<AndroidDeviceMeterReview?>(null) }
+    var review by remember(bluetooth, selected, sppAvailable) { mutableStateOf<AndroidDeviceMeterReview?>(null) }
     var leave by remember { mutableStateOf(false) }
     LaunchedEffect(meter.text("revision"), host.foreground) { if (review?.command?.params?.get("revision") != meter.text("revision") || !host.foreground) review = null }
     fun back() { if (busy && !readingWifi && phase != "verify") leave = true else onBack() }
@@ -457,17 +508,27 @@ internal fun AndroidDeviceOtaPushPage(
         onDispose { registerBack(null) }
     }
     fun offer(action: DeviceHostAction) {
-        // 2026-12-09 起固定「传完触发刷写」，不再有仅推包分支：确认框一律说明会刷写、不可逆。
+        if (action == DeviceHostAction.MeterBluetoothPush) {
+            if (!canPush || !bluetooth || peer == null) return
+            review = AndroidDeviceMeterReview(Res.string.ota_spp_send, DeviceHostCommand(action, mapOf(
+                "packageId" to meter.text("packageId"), "revision" to meter.text("revision"), "id" to selected, "flash" to "true",
+            )), Res.string.ota_spp_confirm, peer.text("name"))
+            return
+        }
+        // Wi-Fi 传完自动请求刷写。
+        if (action == DeviceHostAction.MeterFlash && !validPort) return
         val title = if (action == DeviceHostAction.MeterPhoneOta) Res.string.device_parity_cmota_phone_ota else Res.string.device_parity_cmota_flash
         val summary = if (action == DeviceHostAction.MeterPhoneOta) Res.string.device_wiring_phone_confirm else Res.string.device_parity_cmota_confirm_flash
         review = AndroidDeviceMeterReview(title, DeviceHostCommand(action, mapOf("packageId" to meter.text("packageId"),
-            "revision" to meter.text("revision"), "flash" to "true")), summary)
+            "revision" to meter.text("revision"), "flash" to "true") +
+            (if (action == DeviceHostAction.MeterFlash) mapOf("port" to port) else emptyMap())), summary)
     }
     CouiPage(title = stringResource(Res.string.ota_flash_title),
         onBack = ::back, modifier = modifier, listState = listState, snackbarHostState = feedback.snackbar,
         overlays = {
             AndroidDeviceMeterReviewDialog(review, feedback) { review = null }
-            CouiOverlayDialog(show = leave, title = stringResource(Res.string.device_wiring_leave), summary = stringResource(Res.string.device_wiring_leave_body), onDismissRequest = { leave = false }) {
+            CouiOverlayDialog(show = leave, title = stringResource(Res.string.device_wiring_leave), summary = stringResource(
+                if (phase == "spp_install") Res.string.ota_spp_unknown else Res.string.device_wiring_leave_body), onDismissRequest = { leave = false }) {
                 DialogButtonBar(negative = DialogButtonBarAction(stringResource(Res.string.ota_stay), recommended = true) { leave = false },
                     positive = DialogButtonBarAction(stringResource(Res.string.ota_leave)) { leave = false; onBack() })
             }
@@ -478,6 +539,8 @@ internal fun AndroidDeviceOtaPushPage(
                     if (transferring) {
                         val percent = if (phase == "data") (meter["progress"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 100) else null
                         OtaProgress(stringResource(when (phase) {
+                            "spp_install" -> Res.string.ota_spp_install
+                            "spp_verify" -> Res.string.device_acceptance_cmota_phase_verify
                             "port_wait" -> Res.string.device_acceptance_cmota_phase_port_wait
                             "data" -> if (percent == 100) Res.string.device_acceptance_cmota_phase_wait else Res.string.device_acceptance_cmota_phase_data
                             "drain", "trigger" -> Res.string.device_wiring_flash_drain
@@ -487,6 +550,9 @@ internal fun AndroidDeviceOtaPushPage(
                         Text(stringResource(Res.string.ota_keep_power), style = COUITheme.textStyles.bodyS, color = COUITheme.colorScheme.labelSecondary)
                     } else {
                         Text(when {
+                            meter.text("result") == "spp_unknown" -> stringResource(Res.string.ota_spp_unknown)
+                            meter.text("result") == "spp_installing" && meter.text("error").isBlank() ->
+                                stringResource(Res.string.ota_spp_installing, meter.text("sppHash"))
                             meter.text("result") == "flash_not_sent" -> stringResource(Res.string.device_wiring_flash_not_sent)
                             meter.text("result") == "flash_unconfirmed" -> stringResource(Res.string.device_wiring_flash_unconfirmed)
                             meter.text("result") == "outcome_unknown" -> stringResource(Res.string.device_wiring_transfer_unknown)
@@ -501,6 +567,14 @@ internal fun AndroidDeviceOtaPushPage(
                     }
                 }
             }
+        }
+        if (showTransport && !transferring) item("transport") {
+            SegmentButton(items = listOf(stringResource(Res.string.ota_wifi), stringResource(Res.string.ota_bluetooth)),
+                selectedIndex = if (bluetooth) 1 else 0, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+                onSelectedIndexChange = { if (!busy && !connecting) {
+                    if (it == 1 && meter["scanning"] == JsonPrimitive(true)) feedback.host(DeviceHostAction.MeterStop, emptyMap())
+                    bluetooth = it == 1
+                } })
         }
         item("package") {
             val transfer = showingDownload
@@ -534,7 +608,22 @@ internal fun AndroidDeviceOtaPushPage(
                     title = stringResource(Res.string.device_wiring_target), summary = meter.text("targetVersion")) }
             }
         }
-        item("connection") {
+        if (bluetooth) item("paired_meters") {
+            RowsCard {
+                if (!sppAvailable) item { BasicComponent(summary = stringResource(Res.string.ota_spp_unavailable)) }
+                else {
+                    item { BasicComponent(title = stringResource(Res.string.ota_spp_devices),
+                        summary = stringResource(if (paired?.isEmpty() == true) Res.string.ota_spp_empty else Res.string.ota_spp_pair),
+                        enabled = !busy && host.foreground, onClick = {
+                            feedback.host(DeviceHostAction.MeterBluetoothPeers, emptyMap())
+                        }) }
+                    paired.orEmpty().forEach { device -> item {
+                        RadioButtonPreference(title = device.text("name"), selected = selected == device.text("id"),
+                            enabled = !busy && host.foreground, onClick = { selected = device.text("id") })
+                    } }
+                }
+            }
+        } else item("connection") {
             val scanning = meter["scanning"] == JsonPrimitive(true)
             val peers = (meter["peers"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             RowsCard {
@@ -637,10 +726,26 @@ internal fun AndroidDeviceOtaPushPage(
                         Text(stringResource(Res.string.device_parity_cmota_warn_title), style = COUITheme.textStyles.headlineXS,
                             color = COUITheme.colorScheme.error)
                     }
-                    Text(stringResource(Res.string.device_parity_cmota_warn_lines), style = COUITheme.textStyles.bodyM)
-                    Button(onClick = { offer(DeviceHostAction.MeterFlash) }, enabled = canPush, modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) { Text(stringResource(Res.string.ota_flash_start)) }
-                    Button(onClick = { offer(DeviceHostAction.MeterPhoneOta) }, enabled = canPush, modifier = Modifier.fillMaxWidth(),
+                    Text(stringResource(if (bluetooth) Res.string.ota_spp_warn else Res.string.device_parity_cmota_warn_lines),
+                        style = COUITheme.textStyles.bodyM)
+                    if (!bluetooth && !busy) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InputView(value = port, onValueChange = { value ->
+                                if (value.length <= 5 && value.all { it in '0'..'9' }) port = value
+                            }, title = stringResource(Res.string.ota_flash_port), modifier = Modifier.weight(1f))
+                            Button(onClick = { port = defaultPort }, enabled = port != defaultPort, materialBackdrop = false) {
+                                Text(stringResource(Res.string.ota_port_reset))
+                            }
+                        }
+                        if (!validPort) Text(stringResource(Res.string.ota_port_invalid), color = COUITheme.colorScheme.error,
+                            style = COUITheme.textStyles.bodyS)
+                    }
+                    Button(onClick = { offer(if (bluetooth) DeviceHostAction.MeterBluetoothPush else DeviceHostAction.MeterFlash) },
+                        enabled = canPush && (bluetooth || validPort), modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColorsPrimary(), materialBackdrop = false) {
+                        Text(stringResource(if (bluetooth) Res.string.ota_spp_send else Res.string.ota_flash_start))
+                    }
+                    if (!bluetooth) Button(onClick = { offer(DeviceHostAction.MeterPhoneOta) }, enabled = canPush, modifier = Modifier.fillMaxWidth(),
                         materialBackdrop = false) { Text(stringResource(Res.string.device_parity_cmota_phone_ota)) }
                 }
             }
@@ -667,7 +772,7 @@ internal fun AndroidDeviceOtaPushPage(
                 }
             }
         }
-        if (!transferring && owned && (ae3 || model == "AE5I") && meter["wifiNeedsCheck"] != JsonPrimitive(true)) item("meter_controls") {
+        if (!bluetooth && !transferring && owned && (ae3 || model == "AE5I") && meter["wifiNeedsCheck"] != JsonPrimitive(true)) item("meter_controls") {
             AndroidDeviceMeterControls(onReview = { review = it }, feedback = feedback, audioOnly = ae3)
         }
     }

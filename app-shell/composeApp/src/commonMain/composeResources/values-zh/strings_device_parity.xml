@@ -107,8 +107,8 @@
     <string name="device_parity_cgs_music_category">当前媒体</string>
     <string name="device_parity_cgs_music_card_visible">显示音乐卡片</string>
     <string name="device_parity_cgs_music_card_visible_summary">有媒体信息时，在孪生仪表中显示当前音乐卡片。</string>
-    <string name="device_parity_cgs_media_artwork_background">应用封面背景</string>
-    <string name="device_parity_cgs_media_artwork_background_summary">将当前封面作为主页背景。</string>
+    <string name="device_parity_cgs_media_artwork_background">全局音乐封面壁纸</string>
+    <string name="device_parity_cgs_media_artwork_background_summary">播放音乐时使用封面作为全局壁纸，并覆盖自定义壁纸；暂停时停止动效。</string>
     <string name="device_parity_cgs_speed_category">速度</string>
     <string name="device_parity_cgs_title">仪表设置</string>
     <string name="device_parity_ch_need_vehicle">云端记录需要先在主界面选择车辆。本机历史只读取已绑定车辆的私有记录。</string>
@@ -126,7 +126,7 @@
     <string name="device_parity_cmota_carinfo">车机信息</string>
     <string name="device_parity_cmota_copy">复制</string>
     <string name="device_parity_cmota_device">设备名</string>
-    <string name="device_parity_cmota_flash">离线整包刷写（默认使用这个）</string>
+    <string name="device_parity_cmota_flash">推送</string>
     <string name="device_parity_cmota_link">连接仪表</string>
     <string name="device_parity_cmota_link_none">尚未连接</string>
     <string name="device_parity_cmota_log">运行日志</string>

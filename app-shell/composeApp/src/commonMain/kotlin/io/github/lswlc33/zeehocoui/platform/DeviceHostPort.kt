@@ -49,6 +49,11 @@ public enum class DeviceExternalNearbyRssi(val dbm: Int) {
 
 public interface DeviceHostSession {
     public val state: StateFlow<DeviceHostSnapshot>
+    public val defaultFlashPort: Int get() = 10086
+    public val supportsBluetoothOta: Boolean get() = false
+    public suspend fun pickMeterAppFile(key: Boolean): ByteArray? = null
+    /** Called on a worker thread. Validate the captured route before each write. */
+    public fun openMeterApps(revision: String): MeterAppConnection = error("HOST_REQUIRED")
     public suspend fun perform(command: DeviceHostCommand): DeviceHostResult
     public suspend fun loadFirmware(file: FirmwareFile, localOnly: Boolean = false): Boolean = false
     /** Immediately revoke callbacks and queued writes, then release the platform transport. */
@@ -64,6 +69,7 @@ public enum class DeviceHostAction {
     GaugeConnect, GaugeDisconnect, GaugeFormula, GaugeMaxPower, GaugeBoostStyle, GaugeBoostThreshold, GaugeGps, GaugeMaxInputPower,
     InductiveRefresh, InductivePair,
     MeterDetect, MeterPickPackage, MeterScan, MeterStop, MeterConnect, MeterFlash, MeterPhoneOta,
+    MeterBluetoothPeers, MeterBluetoothPush,
     MeterActualSpeed, MeterCardCount, MeterOpacity, MeterKey, MeterPickAudio, MeterAudio, MeterCopyLog,
 }
 

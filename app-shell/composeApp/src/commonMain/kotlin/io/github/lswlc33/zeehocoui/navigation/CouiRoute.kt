@@ -17,6 +17,10 @@ public sealed interface CouiRoute : NavKey {
     @Serializable public data object VehicleBind : CouiRoute { override val path: String = "vehicle_bind" }
     @Serializable public data object History : CouiRoute { override val path: String = "history" }
     @Serializable public data object Settings : CouiRoute { override val path: String = "settings" }
+    @Serializable public data class VehicleSettingsFocus(public val focus: String) : CouiRoute {
+        init { require(focus.matches(Regex("[A-Za-z0-9_.-]{1,120}"))) }
+        override val path: String get() = "settings?focus=$focus"
+    }
     @Serializable public data object Appearance : CouiRoute { override val path: String = "appearance" }
     @Serializable public data object SystemSurfaces : CouiRoute { override val path: String = "system_surfaces" }
     @Serializable public data object Capabilities : CouiRoute { override val path: String = "capabilities" }
@@ -55,6 +59,7 @@ public sealed interface CouiRoute : NavKey {
     @Serializable public data object Cache : CouiRoute { override val path: String = "cache" }
     @Serializable public data object Automation : CouiRoute { override val path: String = "automation" }
     @Serializable public data object Tasks : CouiRoute { override val path: String = "tasks" }
+    @Serializable public data object AppCenter : CouiRoute { override val path: String = "app_center" }
     @Serializable public data object Ota : CouiRoute { override val path: String = "ota" }
     @Serializable public data object OtaPush : CouiRoute { override val path: String = "ota_push" }
     @Serializable public data object OtaSettings : CouiRoute { override val path: String = "ota_settings" }
@@ -108,6 +113,8 @@ public sealed interface CouiRoute : NavKey {
 }
 
 public fun parseCouiRoute(path: String): CouiRoute {
+    val settingsFocus = Regex("settings\\?focus=([A-Za-z0-9_.-]{1,120})").matchEntire(path)
+    if (settingsFocus != null) return CouiRoute.VehicleSettingsFocus(settingsFocus.groupValues[1])
     couiRoutesByPath[path]?.let { return it }
     if (path.startsWith("ride_day/")) return path.substringAfter('/').takeIf { it.isNotBlank() }?.let { CouiRoute.RideDay(it) }
         ?: CouiRoute.Feature(path)
@@ -129,7 +136,7 @@ public fun parseCouiRoute(path: String): CouiRoute {
 private val couiRoutesByPath: Map<String, CouiRoute> by lazy {
     listOf(
         CouiRoute.Home, CouiRoute.Accounts, CouiRoute.AddToken, CouiRoute.Vehicles, CouiRoute.VehicleBind, CouiRoute.History,
-        CouiRoute.Settings, CouiRoute.Appearance, CouiRoute.SystemSurfaces, CouiRoute.Capabilities, CouiRoute.IosDiagnostics,
+        CouiRoute.Settings, CouiRoute.VehicleSettingsFocus("focus"), CouiRoute.Appearance, CouiRoute.SystemSurfaces, CouiRoute.Capabilities, CouiRoute.IosDiagnostics,
         CouiRoute.Ride, CouiRoute.Charge, CouiRoute.Tire, CouiRoute.Audio, CouiRoute.AudioMarket,
         CouiRoute.SoundApplyLocal, CouiRoute.Battery, CouiRoute.BatteryHistory, CouiRoute.BatteryTelemetryHistory,
         CouiRoute.BigMap, CouiRoute.Location, CouiRoute.Mall, CouiRoute.Cast, CouiRoute.CarLife, CouiRoute.CarPlay, CouiRoute.VehicleLink,
@@ -138,7 +145,7 @@ private val couiRoutesByPath: Map<String, CouiRoute> by lazy {
         CouiRoute.VehicleShare, CouiRoute.VehicleNfc, CouiRoute.Wallpapers, CouiRoute.WallpaperExperimental,
         CouiRoute.Themes, CouiRoute.ThemeDetail("1", 1),
         CouiRoute.HomeWallpaper, CouiRoute.VehicleModel, CouiRoute.VehicleModelPaint, CouiRoute.Logs, CouiRoute.Cache, CouiRoute.Automation,
-        CouiRoute.Tasks, CouiRoute.Ota, CouiRoute.OtaPush, CouiRoute.OtaSettings, CouiRoute.CustomDriveMode, CouiRoute.Controller,
+        CouiRoute.Tasks, CouiRoute.AppCenter, CouiRoute.Ota, CouiRoute.OtaPush, CouiRoute.OtaSettings, CouiRoute.CustomDriveMode, CouiRoute.Controller,
         CouiRoute.ExternalDevices, CouiRoute.Inductive, CouiRoute.Gauge, CouiRoute.Catalog,
     ).associateBy { it.path }
 }
