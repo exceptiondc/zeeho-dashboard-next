@@ -32,7 +32,45 @@ internal data class IosMeterTcpReply(
 internal object IosMeterNetworkClient {
     const val DEFAULT_OTA_PORT = 10950
     const val DEFAULT_PXC_PORT = 10930
-    private val CANDIDATE_HOSTS = listOf("192.168.0.1", "192.168.49.1", "192.168.1.1")
+
+    internal fun openConnectedSocketInternal(host: String, port: Int, timeoutMs: Int): Int? =
+        openConnectedSocket(host, port, timeoutMs)
+
+    internal fun writeAllInternal(fd: Int, bytes: ByteArray, timeoutMs: Int): Boolean =
+        writeAll(fd, bytes, timeoutMs)
+
+    internal fun closeInternal(fd: Int) { close(fd) }
+
+    internal fun readExactInternal(fd: Int, count: Int, timeoutMs: Int): ByteArray? {
+        if (count <= 0) return ByteArray(0)
+        val out = ByteArray(count)
+        var offset = 0
+        val deadline = platform.Foundation.NSDate().timeIntervalSince1970 * 1000.0 + timeoutMs.coerceAtLeast(100)
+        while (offset < count) {
+            val remainingMs = (deadline - platform.Foundation.NSDate().timeIntervalSince1970 * 1000.0).toInt()
+            if (remainingMs <= 0) return null
+            val chunk = readAvailable(fd, remainingMs, count - offset)
+            if (chunk.isEmpty()) return null
+            chunk.copyInto(out, offset)
+            offset += chunk.size
+        }
+        return out
+    }
+
+    internal fun readHttpBodyInternal(fd: Int, timeoutMs: Int, max: Int): String? {
+        val buffer = StringBuilder()
+        val deadline = platform.Foundation.NSDate().timeIntervalSince1970 * 1000.0 + timeoutMs.coerceAtLeast(200)
+        while (platform.Foundation.NSDate().timeIntervalSince1970 * 1000.0 < deadline && buffer.length <= max + 1024) {
+            val chunk = readAvailable(fd, 80, maxBytes = 512)
+            if (chunk.isEmpty()) break
+            buffer.append(chunk.decodeToString())
+        }
+        val text = buffer.toString()
+        val marker = "\r\n\r\n"
+        val end = text.indexOf(marker)
+        if (end < 0 || !text.startsWith("HTTP/1.1 200 OK")) return null
+        return text.substring(end + marker.length).take(max)
+    }
 
     suspend fun discoverMeters(): List<IosMeterEndpoint> = withContext(Dispatchers.IO) {
         val found = mutableListOf<IosMeterEndpoint>()
