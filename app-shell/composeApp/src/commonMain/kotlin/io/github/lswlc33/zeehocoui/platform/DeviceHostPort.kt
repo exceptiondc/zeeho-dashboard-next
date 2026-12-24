@@ -16,6 +16,7 @@ public interface DeviceHostPort {
 
 public interface DeviceHostSession {
     public val state: StateFlow<DeviceHostSnapshot>
+    public val supportsBluetoothOta: Boolean get() = false
     public suspend fun perform(command: DeviceHostCommand): DeviceHostResult
     public suspend fun loadFirmware(file: FirmwareFile, localOnly: Boolean = false): Boolean = false
     /** Immediately revoke callbacks and queued writes, then release the platform transport. */
@@ -31,6 +32,7 @@ public enum class DeviceHostAction {
     GaugeConnect, GaugeDisconnect, GaugeFormula, GaugeMaxPower, GaugeBoostStyle, GaugeBoostThreshold, GaugeGps, GaugeMaxInputPower,
     InductiveRefresh, InductivePair,
     MeterDetect, MeterPickPackage, MeterScan, MeterStop, MeterConnect, MeterFlash, MeterPhoneOta,
+    MeterBluetoothPeers, MeterBluetoothPush,
     MeterActualSpeed, MeterCardCount, MeterOpacity, MeterKey, MeterPickAudio, MeterAudio, MeterCopyLog,
 }
 

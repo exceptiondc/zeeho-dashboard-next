@@ -713,7 +713,7 @@ private val mediaCarLifeActions = listOf(
 
 
 @Composable
-private fun usesWsFirmware(state: AppState): Boolean {
-    val key = vehicleModeKey(LocalMediaRepository.current, state.selectedVin) ?: return false
+internal fun usesWsFirmware(state: AppState, repository: AppRepository? = LocalMediaRepository.current): Boolean {
+    val key = vehicleModeKey(repository, state.selectedVin) ?: return false
     return key in LocalCouiThemePreferences.current.wsVehicles.split(',')
 }

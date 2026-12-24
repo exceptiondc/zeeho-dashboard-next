@@ -97,6 +97,11 @@ class AndroidDeviceFeedbackTest {
         assertEquals(listOf(FirmwareSource(url, "example.org")), storedFirmwareSources("$url\n$url"))
         assertFalse(storedFirmwareSources("""[{"url":"$url","name":"Dev","enabled":false}]""").single().enabled)
         assertTrue(storedFirmwareSources(stockFeedUrl).isEmpty())
+        val old = "https://zeeho-firmware.pages.dev/subscriptions"
+        assertTrue(storedFirmwareSources("$old/stock.json").isEmpty())
+        assertEquals(listOf(FirmwareSource(wsFeedUrl, "My WS", false, false)),
+            storedFirmwareSources("""[{"url":"$old/ws.json","name":"My WS","enabled":false,"useFeedName":false}]"""))
+        assertEquals(listOf(wsFeedUrl), storedFirmwareSources("$old/ws.json\n$wsFeedUrl").map { it.url })
     }
 
     @Test fun defaultWsSourceCanBeDeletedPermanently() {

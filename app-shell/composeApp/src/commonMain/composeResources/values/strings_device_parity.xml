@@ -99,8 +99,8 @@
     <string name="device_parity_cgs_music_category">Current media</string>
     <string name="device_parity_cgs_music_card_visible">Show music card</string>
     <string name="device_parity_cgs_music_card_visible_summary">Show the current media card on the twin gauge when media metadata is available.</string>
-    <string name="device_parity_cgs_media_artwork_background">Apply artwork background</string>
-    <string name="device_parity_cgs_media_artwork_background_summary">Use the current artwork as the background on Home.</string>
+    <string name="device_parity_cgs_media_artwork_background">Global music artwork wallpaper</string>
+    <string name="device_parity_cgs_media_artwork_background_summary">Use artwork as the global wallpaper while music plays and override custom wallpaper; pause stops the animation.</string>
     <string name="device_parity_cgs_speed_category">Speed</string>
     <string name="device_parity_cgs_title">Gauge settings</string>
     <string name="device_parity_ch_need_vehicle">Cloud history requires a vehicle selected on the home screen. Local history is read only for the bound vehicle.</string>

@@ -1166,6 +1166,8 @@ internal fun AndroidMediaWallpaperExperimentalPage(state:AppState,onBack:()->Uni
 @Composable
 internal fun AndroidMediaHomeWallpaperPage(onBack:()->Unit,modifier:Modifier) {
     val session=rememberAndroidMediaSession();val snapshot by session.host.snapshot.collectAsState()
+    val themePreferences = LocalCouiThemePreferences.current
+    val updateThemePreferences = LocalCouiThemePreferencesUpdater.current
     var config by remember(session) { mutableStateOf(MediaHomeAppearance()) }
     LaunchedEffect(session) { session.host.loadAppearance(session.identity);config=session.host.snapshot.value.home }
     fun save(value:MediaHomeAppearance,image:MediaAsset?=null,remove:Boolean=false) { session.launch {
@@ -1175,6 +1177,7 @@ internal fun AndroidMediaHomeWallpaperPage(onBack:()->Unit,modifier:Modifier) {
     CouiPage(title=stringResource(Res.string.media_app_custom_wallpaper_title),modifier=modifier,onBack=onBack,overlays={ AndroidMediaSessionOverlays(session) },snackbarHostState=session.snackbar) {
         if(session.unconfirmed) item("unconfirmed") { AndroidMediaNote(stringResource(Res.string.media_host_unconfirmed)) }
         item("home_wallpaper_controls") { AndroidMediaCard {
+            item { SwitchPreference(title=stringResource(Res.string.device_parity_cgs_media_artwork_background),summary=stringResource(Res.string.device_parity_cgs_media_artwork_background_summary),checked=themePreferences.currentMediaArtworkBackgroundEnabled,onCheckedChange={ updateThemePreferences(themePreferences.copy(currentMediaArtworkBackgroundEnabled=it)) }) }
             item { SwitchPreference(title=stringResource(Res.string.media_home_wallpaper_enabled),summary=stringResource(Res.string.media_home_wallpaper_enabled_summary),checked=config.enabled,enabled=!session.busy,onCheckedChange={ val next=config.copy(enabled=it);config=next;save(next) }) }
             item { ArrowPreference(title=stringResource(Res.string.media_home_wallpaper_choose),summary=config.imageName.ifBlank { stringResource(Res.string.media_home_wallpaper_no_image) },enabled=config.enabled && !session.busy,onClick={ session.launch {
                 if(MediaCapability.Files !in host.capabilities) { feedback(Res.string.media_host_native_unsupported);return@launch }

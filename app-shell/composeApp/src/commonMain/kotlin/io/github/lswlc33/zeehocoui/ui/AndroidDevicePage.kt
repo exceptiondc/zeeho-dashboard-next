@@ -44,7 +44,8 @@ public fun AndroidDevicePage(
                 "vehicle_share" -> AndroidDeviceSharePage(observed, onBack, modifier)
                 "vehicle_nfc" -> AndroidDeviceNfcPage(observed, onBack, modifier)
                 "ota" -> AndroidDeviceFirmwarePage(onBack, onOpen, modifier, observed)
-                "ota_push" -> AndroidDeviceOtaPushPage(onBack, modifier, observed, identity)
+                "ota_push" -> AndroidDeviceOtaPushPage(onBack, modifier, observed, identity,
+                    wsFirmware = observed != null && usesWsFirmware(observed, repository))
                 "ota_settings" -> AndroidDeviceFirmwareSourcesPage(onBack, modifier, observed)
                 "tire" -> AndroidDeviceTirePage(observed, onBack, modifier)
                 else -> error("Unsupported Android device page: $route")
@@ -74,6 +75,10 @@ internal fun deviceNotice(code: String) = when (code) {
     "DEVICE_NOT_CONNECTED" -> Res.string.device_wiring_disconnected
     "DEVICE_WIFI_VERSION_FAILED" -> Res.string.device_wiring_wifi_failed
     "DEVICE_WIFI_OPTIONAL_VERSION_FAILED" -> Res.string.device_wiring_wifi_optional_failed
+    "DEVICE_SPP_UNAVAILABLE" -> Res.string.ota_spp_unavailable
+    "DEVICE_SPP_PACKAGE" -> Res.string.ota_spp_package
+    "DEVICE_SPP_UNKNOWN" -> Res.string.ota_spp_unknown
+    "DEVICE_SPP_FAILED" -> Res.string.ota_spp_failed
     "DEVICE_PACKAGE_INVALID" -> Res.string.device_wiring_package_failed
     "DEVICE_FILE_TOO_LARGE" -> Res.string.device_wiring_file_large
     "HOST_REQUIRED" -> Res.string.device_wiring_host_required

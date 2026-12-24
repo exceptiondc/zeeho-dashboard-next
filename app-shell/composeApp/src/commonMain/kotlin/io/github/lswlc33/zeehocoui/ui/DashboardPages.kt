@@ -109,8 +109,9 @@ internal fun DashboardPage(
         }
     }
     CurrentMediaArtworkBackgroundHost(
-        enabled = preferences.currentMediaArtworkBackgroundEnabled && tab == 0,
+        enabled = preferences.currentMediaArtworkBackgroundEnabled,
         artwork = currentMediaSnapshot?.artwork,
+        playing = currentMediaSnapshot?.playing == true,
     ) {
         val twinGaugeSupported = remember(state.vehicle?.raw) {
             meterInductiveGeneration(null, state.vehicle?.raw) != 3

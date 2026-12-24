@@ -177,7 +177,8 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
         formatGaugeRideMode(metric("modeRaw")?.toInt()), androidDeviceNumber(metric("voltageV"), 1, "V"), androidDeviceNumber(current, 1, "A"), androidDeviceNumber(power, 0, "W"))
     val currentMediaHost = LocalCurrentMediaHostPort.current
     val currentMediaSnapshot by currentMediaHost.snapshot.collectAsState()
-    val musicCardVisible = LocalCouiThemePreferences.current.musicCardVisible
+    val themePreferences = LocalCouiThemePreferences.current
+    val musicCardVisible = themePreferences.musicCardVisible
     var mediaAccessRequired by remember { mutableStateOf(currentMediaHost.accessRequired) }
     var showCurrentMediaAccessDialog by remember { mutableStateOf(false) }
     var currentMediaAccessPrompted by remember { mutableStateOf(false) }
@@ -210,8 +211,9 @@ internal fun AndroidDeviceGaugePage(state: AppState?, onBack: () -> Unit, onOpen
         }
     }
     CurrentMediaArtworkBackgroundHost(
-        enabled = true,
+        enabled = themePreferences.currentMediaArtworkBackgroundEnabled,
         artwork = currentMediaSnapshot?.artwork,
+        playing = currentMediaSnapshot?.playing == true,
     ) {
         Box(modifier.fillMaxSize().background(if (LocalMediaRootWallpaper.current) Color.Transparent else COUITheme.colorScheme.background)) {
     CouiPage(title = stringResource(Res.string.device_parity_cg_title), onBack = onBack,

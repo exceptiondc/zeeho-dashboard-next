@@ -66,7 +66,6 @@ internal fun ProfileUpdateCard(
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         val status = when {
                             model.phase == ProfileUpdatePhase.AVAILABLE -> stringResource(Res.string.profile_update_cuu_available, model.availableVersion)
-                            model.phase == ProfileUpdatePhase.LATEST -> stringResource(Res.string.profile_update_cuu_latest)
                             model.phase == ProfileUpdatePhase.FAILED -> stringResource(Res.string.profile_update_cuu_failed)
                             else -> null
                         }
@@ -91,7 +90,7 @@ internal fun ProfileUpdateCard(
                                 },
                             )
                             Button(onClick = { invoke(actions.cancel) }, modifier = Modifier.fillMaxWidth(),
-                                enabled = !readOnly, colors = ButtonDefaults.buttonColorsPrimary()) {
+                                enabled = !readOnly, colors = ButtonDefaults.buttonColors(), materialBackdrop = false) {
                                 Text(stringResource(Res.string.profile_update_cuu_cancel_download))
                             }
                         } else LoadingButton(
@@ -100,6 +99,7 @@ internal fun ProfileUpdateCard(
                                     if (model.stableChannel) Res.string.profile_update_stable_open
                                     else Res.string.profile_update_ci_open
                                 } else if (available) Res.string.profile_update_cuu_download
+                                else if (model.phase == ProfileUpdatePhase.LATEST) Res.string.profile_update_cuu_latest
                                 else Res.string.profile_update_cuu_check),
                             onClick = { invoke(if (available) actions.download else actions.check) },
                             modifier = Modifier.fillMaxWidth(),

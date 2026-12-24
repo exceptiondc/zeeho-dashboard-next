@@ -4,6 +4,7 @@ package io.github.lswlc33.zeehocoui.platform
 
 import io.github.lswlc33.zeehocoui.data.AppFeatureIdentity
 import io.github.lswlc33.zeehocoui.data.AppRepository
+import io.github.lswlc33.zeehocoui.data.text
 import io.github.lswlc33.zeehocoui.ui.AndroidDeviceGaugeFormula
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -67,9 +68,12 @@ private class IosDeviceHostSession(
     private var selectedMeterHost: String? = null
     private var selectedMeterPort: Int = IosMeterNetworkClient.DEFAULT_OTA_PORT
     private var selectedMeterName: String = ""
+    private var meterRevision = 0
     private var pickedPackageName: String = ""
     private var pickedPackageBytes: ByteArray? = null
-    private var pickedPackageVersion: String = ""
+    private var firmwareFile: FirmwareFile? = null
+    private var packageLocalOnly = false
+    private var meterPackageId = 0
     private var pickedAudioName: String = ""
     private var pickedAudioBytes: ByteArray? = null
     private val meterLogs = mutableListOf<String>()
@@ -80,6 +84,7 @@ private class IosDeviceHostSession(
     private fun initialSnapshot(): DeviceHostSnapshot {
         val formula = defaults.stringForKey(KEY_POWER_FORMULA).orEmpty()
         val maxPower = defaults.integerForKey(KEY_MAX_POWER).toInt().takeIf { it in 1000..30000 } ?: 8000
+        val maxInputPower = defaults.integerForKey(KEY_MAX_INPUT_POWER).toInt().takeIf { it in 500..50000 } ?: 4000
         val boostStyle = defaults.stringForKey(KEY_BOOST_STYLE).orEmpty().ifBlank { "warp" }
         val boostThreshold = defaults.integerForKey(KEY_BOOST_THRESHOLD).toInt().takeIf { it in 1000..30000 } ?: 5000
         val gpsMode = defaults.stringForKey(KEY_GPS_MODE).orEmpty().ifBlank { "off" }
@@ -87,6 +92,7 @@ private class IosDeviceHostSession(
         return DeviceHostSnapshot(
             powerFormula = formula,
             maxPowerW = maxPower,
+            maxInputPowerW = maxInputPower,
             boostStyle = boostStyle,
             boostThresholdW = boostThreshold,
             useGpsAbove45 = gpsMode != "off",
@@ -108,6 +114,7 @@ private class IosDeviceHostSession(
         return when (command.action) {
             DeviceHostAction.GaugeFormula -> handleGaugeFormula(command.params["formula"].orEmpty())
             DeviceHostAction.GaugeMaxPower -> handleGaugeMaxPower(command.params["watts"].orEmpty())
+            DeviceHostAction.GaugeMaxInputPower -> handleGaugeMaxInputPower(command.params["watts"].orEmpty())
             DeviceHostAction.GaugeBoostStyle -> handleGaugeBoostStyle(command.params["style"].orEmpty())
             DeviceHostAction.GaugeBoostThreshold -> handleGaugeBoostThreshold(command.params["watts"].orEmpty())
             DeviceHostAction.GaugeGps -> handleGaugeGps(command.params["mode"].orEmpty())
@@ -131,7 +138,6 @@ private class IosDeviceHostSession(
             DeviceHostAction.ExternalForget -> handleExternalForget()
             DeviceHostAction.ExternalPermissionSettings -> openAppSettings()
 
-            DeviceHostAction.FirmwareCatalog -> openFirmwareCatalog(command.params["model"].orEmpty())
 
             DeviceHostAction.InductiveRefresh -> handleInductiveRefresh()
             DeviceHostAction.InductivePair -> handleInductivePair(command.params)
@@ -141,8 +147,9 @@ private class IosDeviceHostSession(
             DeviceHostAction.MeterConnect -> handleMeterConnect(command.params["id"].orEmpty())
             DeviceHostAction.MeterDetect -> handleMeterDetect()
             DeviceHostAction.MeterPickPackage -> handleMeterPickPackage()
-            DeviceHostAction.MeterFlash -> handleMeterPushOta(phoneOta = false)
-            DeviceHostAction.MeterPhoneOta -> handleMeterPushOta(phoneOta = true)
+            DeviceHostAction.MeterBluetoothPeers, DeviceHostAction.MeterBluetoothPush -> DeviceHostResult("DEVICE_SPP_UNAVAILABLE")
+            DeviceHostAction.MeterFlash -> handleMeterPushOta(command, phoneOta = false)
+            DeviceHostAction.MeterPhoneOta -> handleMeterPushOta(command, phoneOta = true)
             DeviceHostAction.MeterActualSpeed -> handleMeterDisplayCmd("ACTUAL_SPEED " + (command.params["enabled"] ?: "0"))
             DeviceHostAction.MeterCardCount -> handleMeterDisplayCmd("CARD_COUNT " + (command.params["count"] ?: "3"))
             DeviceHostAction.MeterOpacity -> handleMeterDisplayCmd("OPACITY " + (command.params["opacity"] ?: "80"))
@@ -167,6 +174,15 @@ private class IosDeviceHostSession(
         defaults.setInteger(watts.toLong(), forKey = KEY_MAX_POWER)
         defaults.synchronize()
         mutable.update { it.copy(maxPowerW = watts) }
+        return DeviceHostResult("DEVICE_SAVED", true)
+    }
+
+    private fun handleGaugeMaxInputPower(wattsStr: String): DeviceHostResult {
+        val watts = wattsStr.trim().toIntOrNull()?.takeIf { it in 500..50000 }
+            ?: return DeviceHostResult("FAILED", false)
+        defaults.setInteger(watts.toLong(), forKey = KEY_MAX_INPUT_POWER)
+        defaults.synchronize()
+        mutable.update { it.copy(maxInputPowerW = watts) }
         return DeviceHostResult("DEVICE_SAVED", true)
     }
 
@@ -480,13 +496,6 @@ private class IosDeviceHostSession(
         return DeviceHostResult("DEVICE_SAVED", true)
     }
 
-    private fun openFirmwareCatalog(model: String): DeviceHostResult {
-        val normalized = model.trim().lowercase().takeIf { it.isNotBlank() } ?: "ae5"
-        val url = NSURL.URLWithString("https://wintsa123.github.io/zeeho-3d-models/firmware/?model=" + normalized)
-            ?: return DeviceHostResult("FAILED", false)
-        UIApplication.sharedApplication.openURL(url, options = emptyMap<Any?, Any?>(), completionHandler = null)
-        return DeviceHostResult("DEVICE_SAVED", true)
-    }
 
     private suspend fun handleInductiveRefresh(): DeviceHostResult {
         val authorized = ble.isAuthorized()
@@ -543,6 +552,7 @@ private class IosDeviceHostSession(
     ) {
         mutable.update { snap ->
             val cur = snap.meter.toMutableMap()
+            cur["revision"] = JsonPrimitive(meterRevision.toString())
             scanning?.let { cur["scanning"] = JsonPrimitive(it) }
             connected?.let { cur["connected"] = JsonPrimitive(it) }
             connecting?.let { cur["connecting"] = JsonPrimitive(it) }
@@ -555,9 +565,10 @@ private class IosDeviceHostSession(
             selectedMeterHost?.let { cur["groupOwner"] = JsonPrimitive(it); cur["peerName"] = JsonPrimitive(selectedMeterName) }
             if (pickedPackageName.isNotBlank()) {
                 cur["packageName"] = JsonPrimitive(pickedPackageName)
-                cur["packageBytes"] = JsonPrimitive((pickedPackageBytes?.size ?: 0).toString())
-                cur["packageReady"] = JsonPrimitive(pickedPackageBytes?.isNotEmpty() == true)
-                cur["targetVersion"] = JsonPrimitive(pickedPackageVersion)
+                cur["packageBytes"] = JsonPrimitive((firmwareFile?.bytes ?: pickedPackageBytes?.size?.toLong() ?: 0L).toString())
+                cur["localOnly"] = JsonPrimitive(packageLocalOnly)
+                cur["packageReady"] = JsonPrimitive(!packageLocalOnly && (firmwareFile != null || pickedPackageBytes?.isNotEmpty() == true))
+                cur["packageId"] = JsonPrimitive(meterPackageId.toString())
             }
             if (pickedAudioName.isNotBlank()) cur["audioName"] = JsonPrimitive(pickedAudioName)
             cur["peers"] = buildJsonArray {
@@ -579,17 +590,13 @@ private class IosDeviceHostSession(
         updateMeterState(scanning = true, error = "")
         val endpoints = IosMeterNetworkClient.discoverMeters()
         discoveredMeters = endpoints
-        if (endpoints.isNotEmpty() && selectedMeterHost == null) {
-            selectedMeterHost = endpoints.first().host
-            selectedMeterPort = endpoints.first().port
-            selectedMeterName = endpoints.first().name
-        }
         appendMeterLog("[iOS LAN/P2P] Found " + endpoints.size + " reachable instrument(s).")
-        updateMeterState(scanning = false, connected = endpoints.isNotEmpty())
+        updateMeterState(scanning = false)
         return DeviceHostResult("DEVICE_SAVED", true)
     }
 
     private fun handleMeterStop(): DeviceHostResult {
+        meterRevision++
         selectedMeterHost = null
         appendMeterLog("[iOS LAN/P2P] Disconnected.")
         updateMeterState(scanning = false, connected = false, connecting = false, busy = false)
@@ -598,9 +605,11 @@ private class IosDeviceHostSession(
 
     private suspend fun handleMeterConnect(id: String): DeviceHostResult {
         val ep = discoveredMeters.firstOrNull { it.id == id } ?: return DeviceHostResult("DEVICE_NOT_CONNECTED", false)
+        val revision = ++meterRevision
         selectedMeterHost = ep.host; selectedMeterPort = ep.port; selectedMeterName = ep.name
-        updateMeterState(connecting = true, error = "")
+        updateMeterState(connecting = true, connected = false, error = "")
         val reply = IosMeterNetworkClient.exchangeText(ep.host, ep.port, "VERSION")
+        if (closed || revision != meterRevision || !repository.featureIdentityCurrent(identity)) return DeviceHostResult("STALE_RESULT", false)
         if (!reply.ok) {
             appendMeterLog("[iOS LAN/P2P] Connect failed: " + reply.error)
             updateMeterState(connecting = false, connected = false, error = "DEVICE_NOT_CONNECTED")
@@ -628,12 +637,11 @@ private class IosDeviceHostSession(
     private suspend fun handleMeterPickPackage(): DeviceHostResult {
         val picked = pickBinaryFile(listOf(UTTypeData)) ?: return DeviceHostResult("CANCELLED", false)
         if (picked.second.size > 64 * 1024 * 1024) return DeviceHostResult("DEVICE_FILE_TOO_LARGE", false)
+        if (closed || !repository.featureIdentityCurrent(identity)) return DeviceHostResult("STALE_RESULT", false)
+        firmwareFile?.discard(); firmwareFile = null
+        packageLocalOnly = false
         pickedPackageName = picked.first; pickedPackageBytes = picked.second
-        pickedPackageVersion = runCatching {
-            if (picked.second.size < 0x80 || picked.second.decodeToString(0, 6) != "GEMINI") return@runCatching ""
-            val end = (0x40 until 0x80).firstOrNull { picked.second[it] == 0.toByte() } ?: 0x80
-            picked.second.decodeToString(0x40, end).takeIf { it.matches(Regex("[A-Za-z0-9._-]{1,64}")) }.orEmpty()
-        }.getOrDefault("")
+        meterPackageId++
         appendMeterLog("[iOS] Selected package: " + pickedPackageName + " (" + picked.second.size + " B)")
         updateMeterState(error = "")
         return DeviceHostResult("DEVICE_SAVED", true)
@@ -648,21 +656,66 @@ private class IosDeviceHostSession(
         return DeviceHostResult("DEVICE_SAVED", true)
     }
 
-    private suspend fun handleMeterPushOta(phoneOta: Boolean): DeviceHostResult {
-        val bytes = pickedPackageBytes ?: return DeviceHostResult("DEVICE_PACKAGE_INVALID", false)
-        val host = selectedMeterHost ?: "192.168.0.1"
-        val header = (if (phoneOta) "START PHONE_OTA " else "START OTA ") + bytes.size
-        appendMeterLog("[iOS LAN/P2P] Pushing " + bytes.size + " B to " + host + ":" + selectedMeterPort)
-        updateMeterState(busy = true, phase = "data", progress = 0, result = "", error = "")
-        val reply = IosMeterNetworkClient.sendBinary(host, selectedMeterPort, header, bytes) { pct ->
-            scope.launch { updateMeterState(busy = true, phase = "data", progress = pct) }
+    override suspend fun loadFirmware(file: FirmwareFile, localOnly: Boolean): Boolean {
+        if (closed || !repository.featureIdentityCurrent(identity) || repository.state.value.vehicle?.shared != false) return false
+        if (file.bytes !in 1..512L * 1024 * 1024 || state.value.meter["busy"] == JsonPrimitive(true)) return false
+        firmwareFile?.discard()
+        firmwareFile = file
+        packageLocalOnly = localOnly
+        pickedPackageBytes = null
+        pickedPackageName = file.name
+        meterPackageId++
+        appendMeterLog("[OTA] Verified download ready: bytes=${file.bytes}")
+        IosAppLog.event("meter-pack-push", "仪表固件推送", "downloadVerified bytes=${file.bytes}")
+        updateMeterState(error = "")
+        return true
+    }
+
+    private suspend fun handleMeterPushOta(command: DeviceHostCommand, phoneOta: Boolean): DeviceHostResult {
+        val meter = state.value.meter
+        if (command.params["flash"] != "true" || command.params["packageId"] != meterPackageId.toString() ||
+            command.params["revision"].orEmpty() != meter.text("revision") || repository.state.value.vehicle?.shared != false) {
+            return DeviceHostResult("STALE_RESULT", false)
         }
+        if (meter["busy"] == JsonPrimitive(true)) return DeviceHostResult("DEVICE_BUSY", false)
+        if (meter["connected"] != JsonPrimitive(true)) return DeviceHostResult("DEVICE_NOT_CONNECTED", false)
+        if (packageLocalOnly) return DeviceHostResult("DEVICE_PACKAGE_INVALID", false)
+        val file = firmwareFile
+        val bytes = pickedPackageBytes
+        val size = file?.bytes ?: bytes?.size?.toLong() ?: return DeviceHostResult("DEVICE_PACKAGE_INVALID", false)
+        val host = selectedMeterHost ?: return DeviceHostResult("DEVICE_NOT_CONNECTED", false)
+        val header = (if (phoneOta) "START PHONE_OTA " else "START OTA ") + size
+        val run = IosAppPlatform().randomId()
+        fun trace(detail: String, failed: Boolean = false) =
+            IosAppLog.event("meter-pack-push", "仪表固件推送", "run=$run $detail", failed)
+        appendMeterLog("[OTA] connect phone=$phoneOta bytes=$size port=$selectedMeterPort")
+        trace("started phone=$phoneOta bytes=$size")
+        var milestone = -1
+        updateMeterState(busy = true, phase = "data", progress = 0, result = "", error = "")
+        val progress: (Int) -> Unit = { pct ->
+            val step = pct / 25
+            if (step > milestone) {
+                milestone = step
+                trace("sent=$pct%")
+                scope.launch { appendMeterLog("[OTA] sent=$pct%") }
+            }
+            scope.launch { if (state.value.meter["busy"] == JsonPrimitive(true)) updateMeterState(progress = pct) }
+        }
+        val reply = try {
+            if (file != null) IosMeterNetworkClient.sendFirmware(host, selectedMeterPort, header, file, progress)
+            else IosMeterNetworkClient.sendBinary(host, selectedMeterPort, header, checkNotNull(bytes), onProgress = progress)
+        } catch (failure: Throwable) {
+            trace("interrupted", true)
+            throw failure
+        } finally { updateMeterState(busy = false, phase = "") }
         if (!reply.ok) {
+            trace("transfer-failed", true)
             appendMeterLog("[iOS LAN/P2P] Transfer failed: " + reply.error)
             updateMeterState(busy = false, error = "DEVICE_NOT_CONNECTED")
             return DeviceHostResult("DEVICE_NOT_CONNECTED", false)
         }
-        appendMeterLog("[iOS LAN/P2P] Transfer complete: " + reply.text)
+        trace("transferred replyReceived=${reply.text.isNotBlank()}")
+        appendMeterLog("[OTA] transfer complete, replyReceived=${reply.text.isNotBlank()}")
         updateMeterState(busy = false, progress = 100, result = "transferred", error = "")
         return DeviceHostResult("DEVICE_SAVED", true)
     }
@@ -723,6 +776,7 @@ private class IosDeviceHostSession(
 
     override fun close() {
         closed = true
+        firmwareFile?.discard(); firmwareFile = null
         stopGpsUpdates()
         ble.close()
         scope.cancel()
@@ -731,6 +785,7 @@ private class IosDeviceHostSession(
     private companion object {
         private const val KEY_POWER_FORMULA = "zeehocoui.gauge.formula.v1"
         private const val KEY_MAX_POWER = "zeehocoui.gauge.max_power.v1"
+        private const val KEY_MAX_INPUT_POWER = "zeehocoui.gauge.max_input_power.v1"
         private const val KEY_BOOST_STYLE = "zeehocoui.gauge.boost_style.v1"
         private const val KEY_BOOST_THRESHOLD = "zeehocoui.gauge.boost_threshold.v1"
         private const val KEY_GPS_MODE = "zeehocoui.gauge.gps_mode.v1"
