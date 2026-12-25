@@ -16,6 +16,29 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** 车机信号探测的失效判断：句柄还在但读不到采样时，视为连接已经失效。 */
+internal object VehicleBleRssiProbePolicy {
+    /** 发起连接后超过该时间仍未连上，允许重新连接。 */
+    const val CONNECT_TIMEOUT_MS = 30_000L
+
+    /** 正在连接且超过超时时间，才判定这次连接卡住。 */
+    fun connectTimedOut(connecting: Boolean, connectStartedAtMs: Long, nowMs: Long): Boolean =
+        connecting && connectStartedAtMs > 0L && nowMs - connectStartedAtMs > CONNECT_TIMEOUT_MS
+
+    /**
+     * 已连接后长时间没有新的 RSSI，视为句柄失效。
+     * 刚连上还没采到第一笔时，用连接成功时间起算。
+     */
+    fun sampleStale(lastRssiAtMs: Long, connectedAtMs: Long, nowMs: Long): Boolean {
+        val anchor = when {
+            lastRssiAtMs > 0L -> lastRssiAtMs
+            connectedAtMs > 0L -> connectedAtMs
+            else -> return false
+        }
+        return nowMs - anchor > ExternalReconnectPolicy.RSSI_FRESH_MS
+    }
+}
+
 /** 本 App 自己连上车机后按固定间隔读取连接 RSSI，供保护板近距离判断。 */
 @SuppressLint("MissingPermission")
 internal class VehicleBleRssiProbe(context: Context) {
@@ -27,6 +50,8 @@ internal class VehicleBleRssiProbe(context: Context) {
     private var gatt: BluetoothGatt? = null
     private var started = false
     private var connecting = false
+    private var connectStartedAtMs = 0L
+    private var connectedAtMs = 0L
     @Volatile private var lastRssi: Int? = null
     @Volatile private var lastRssiAtMs = 0L
 
@@ -57,13 +82,18 @@ internal class VehicleBleRssiProbe(context: Context) {
     private val tick = object : Runnable {
         override fun run() {
             if (!started) return
+            val now = SystemClock.elapsedRealtime()
+            // 小米冻住进程后句柄可能还在，但底层已经失效；先拆掉再连，避免一直空读。
+            if (VehicleBleRssiProbePolicy.connectTimedOut(connecting, connectStartedAtMs, now)) {
+                resetLink("connect-timeout")
+            } else if (gatt != null && !connecting &&
+                VehicleBleRssiProbePolicy.sampleStale(lastRssiAtMs, connectedAtMs, now)
+            ) {
+                resetLink("sample-stale")
+            }
             val current = gatt
             if (current == null) connect()
-            else runCatching { current.readRemoteRssi() }
-                .onFailure {
-                    append("rssi request failed")
-                    Log.w(TAG, "Vehicle RSSI read request failed", it)
-                }
+            else requestRssi(current)
             main.postDelayed(this, READ_INTERVAL_MS)
         }
     }
@@ -76,14 +106,30 @@ internal class VehicleBleRssiProbe(context: Context) {
             return
         }
         connecting = true
+        connectStartedAtMs = SystemClock.elapsedRealtime()
         append("connecting ${device.address}")
         Log.i(TAG, "Vehicle RSSI probe connecting to ${device.address}")
         gatt = device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE)
         if (gatt == null) {
             connecting = false
+            connectStartedAtMs = 0L
             append("connectGatt returned null")
             Log.w(TAG, "Vehicle RSSI probe connectGatt returned null")
         }
+    }
+
+    /** 读取失败或系统拒绝请求时，关掉旧句柄并马上重连。 */
+    private fun requestRssi(current: BluetoothGatt) {
+        val accepted = runCatching { current.readRemoteRssi() }.getOrElse { error ->
+            append("rssi request failed")
+            Log.w(TAG, "Vehicle RSSI read request failed", error)
+            false
+        }
+        if (accepted) return
+        append("rssi request rejected")
+        Log.w(TAG, "Vehicle RSSI read request rejected")
+        resetLink("rssi-request")
+        if (started) connect()
     }
 
     private fun findVehicle(): BluetoothDevice? {
@@ -100,11 +146,13 @@ internal class VehicleBleRssiProbe(context: Context) {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             main.post {
                 connecting = false
+                connectStartedAtMs = 0L
                 if (g !== gatt) return@post
                 if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
+                    connectedAtMs = SystemClock.elapsedRealtime()
                     append("connected")
                     Log.i(TAG, "Vehicle RSSI probe connected")
-                    runCatching { g.readRemoteRssi() }
+                    requestRssi(g)
                 } else {
                     append("disconnected status=$status state=$newState")
                     Log.w(TAG, "Vehicle RSSI probe disconnected status=$status state=$newState")
@@ -114,22 +162,36 @@ internal class VehicleBleRssiProbe(context: Context) {
         }
 
         override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                lastRssi = rssi
-                lastRssiAtMs = SystemClock.elapsedRealtime()
-                append("rssi=$rssi")
-                Log.i(TAG, "Vehicle RSSI $rssi dBm")
-            } else {
-                append("rssi failed status=$status")
-                Log.w(TAG, "Vehicle RSSI read failed status=$status")
+            main.post {
+                if (g !== gatt) return@post
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    lastRssi = rssi
+                    lastRssiAtMs = SystemClock.elapsedRealtime()
+                    append("rssi=$rssi")
+                    Log.i(TAG, "Vehicle RSSI $rssi dBm")
+                } else {
+                    append("rssi failed status=$status")
+                    Log.w(TAG, "Vehicle RSSI read failed status=$status")
+                    resetLink("rssi-status")
+                    if (started) connect()
+                }
             }
         }
+    }
+
+    /** 拆掉失效连接，并清掉过期采样，避免继续用旧信号判断近距离。 */
+    private fun resetLink(reason: String) {
+        append("link reset reason=$reason")
+        Log.w(TAG, "Vehicle RSSI probe resetting link reason=$reason")
+        closeGatt()
     }
 
     private fun closeGatt() {
         val old = gatt
         gatt = null
         connecting = false
+        connectStartedAtMs = 0L
+        connectedAtMs = 0L
         lastRssi = null
         lastRssiAtMs = 0L
         runCatching { old?.disconnect() }
