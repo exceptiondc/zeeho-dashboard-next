@@ -22,6 +22,13 @@
     <string name="cext_delta">压差 · mV</string>
     <string name="cext_temperature">温度 · °C</string>
     <string name="cext_charge_state">充放状态</string>
+    <string name="cext_charge_start">开始充电</string>
+    <string name="cext_full_in">预计充满</string>
+    <string name="cext_full_at">预计完成</string>
+    <string name="cext_charge_minutes">%1$d 分</string>
+    <string name="cext_charge_hours">%1$d 小时</string>
+    <string name="cext_charge_hours_minutes">%1$d 小时 %2$d 分</string>
+    <string name="cext_charge_estimate_note">开始充电优先取云端充电信号，充满时长与完成钟点由保护板读数估算，仅供参考</string>
     <string name="cext_charging">充电中</string>
     <string name="cext_discharging">放电中</string>
     <string name="cext_idle">静置</string>

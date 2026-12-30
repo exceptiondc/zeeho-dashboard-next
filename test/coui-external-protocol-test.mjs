@@ -30,7 +30,8 @@ const dir = path.join(root, 'app-shell/webnext/src/main/java/io/github/lswlc33/z
 try {
   const compile = spawnSync(java, ['-Dfile.encoding=UTF-8', '-cp', compiler, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
     '-no-stdlib', '-no-reflect', '-classpath', [std, annotations].join(path.delimiter), '-d', classes,
-    path.join(dir, 'ExternalDeviceModels.kt'), path.join(dir, 'ExternalDeviceProtocol.kt'), path.join(root, 'test/coui-external-protocol-contract.kt'),
+    path.join(dir, 'ExternalDeviceModels.kt'), path.join(dir, 'ExternalDeviceProtocol.kt'), path.join(dir, 'CouiExternalChargeEstimate.kt'),
+    path.join(root, 'test/coui-external-protocol-contract.kt'),
     path.join(root, 'test/coui-external-connection-contract.kt'), path.join(root, 'test/coui-external-scan-contract.kt')],
     {encoding:'utf8', timeout:90000, maxBuffer:2*1024*1024});
   if (compile.error) throw compile.error;

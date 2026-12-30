@@ -48,6 +48,10 @@ class ExternalDeviceController internal constructor(
         nearbyRssiDbm = store.nearbyRssiDbm(),
     ))
     val state: StateFlow<ExternalDevicesState> = mutableState.asStateFlow()
+    /** 云端充电态（充电中/已充满/未充电）、充电功率与当前充电段起点，仅作保护板充电估算输入。 */
+    @Volatile private var cloudCharging: Boolean? = null
+    @Volatile private var cloudPowerW: Double? = null
+    @Volatile private var cloudChargeStartedAtMs: Long? = null
     private val manager = app.getSystemService(BluetoothManager::class.java)
     private val adapter get() = manager?.adapter
     private var foreground = false
@@ -262,8 +266,10 @@ class ExternalDeviceController internal constructor(
         if (!store.clear()) { setError(ExternalError.STORAGE_FAILED); return }
         ExternalBatteryHistory.clear(app, vehicleVin)
         secret = null
+        cloudCharging = null; cloudPowerW = null; cloudChargeStartedAtMs = null
         mutableState.value = state.value.copy(remembered = null, lastSoc = null, lastSocAtMs = 0,
-            reading = ExternalReading(), lastDataAtMs = 0, stale = false)
+            reading = ExternalReading(), lastDataAtMs = 0, stale = false,
+            chargeEstimate = ExternalChargeEstimate())
         syncKeepAlive()
     }
     /** 保存并立刻按新的采样间隔刷新；非法秒数直接拒绝。 */
@@ -635,13 +641,29 @@ class ExternalDeviceController internal constructor(
             if (hasLive) runCatching { MonitorService.refreshServiceReadingNow() }
             if (merged.hasSample()) store.saveLastReading(merged, if (hasLive) wall else state.value.lastDataAtMs.takeIf { it > 0 } ?: wall)
             if (hasLive) ExternalBatteryHistory.record(app, vehicleVin, merged, wall)
+            val chargeEstimate = if (hasLive) computeChargeEstimate(wall) else state.value.chargeEstimate
             mutableState.value = state.value.copy(reading = merged,
                 lastDataAtMs = if (hasLive) wall else state.value.lastDataAtMs,
                 lastSoc = soc ?: state.value.lastSoc, lastSocAtMs = if (soc != null) wall else state.value.lastSocAtMs,
                 connection = if (hasLive) ExternalConnectionState.CONNECTED else state.value.connection,
-                stale = false, error = if (hasLive) null else state.value.error)
+                stale = false, error = if (hasLive) null else state.value.error,
+                chargeEstimate = chargeEstimate)
         }
     }
+    /** 前台会话同步云端充电态、功率与云端充电段起点；只重算保护板估算，不触发蓝牙连接。 */
+    fun updateCloudCharge(charging: Boolean?, powerW: Double?, startedAtMs: Long? = null) {
+        if (cloudCharging == charging && cloudPowerW == powerW && cloudChargeStartedAtMs == startedAtMs) return
+        cloudCharging = charging
+        cloudPowerW = powerW
+        cloudChargeStartedAtMs = startedAtMs
+        mutableState.value = state.value.copy(chargeEstimate = computeChargeEstimate())
+    }
+    private fun computeChargeEstimate(nowMs: Long = System.currentTimeMillis()): ExternalChargeEstimate =
+        CouiExternalChargeEstimate.compute(
+            ExternalBatteryHistory.samples(app, vehicleVin), nowMs,
+            cloudCharging = cloudCharging, cloudPowerW = cloudPowerW,
+            cloudChargeStartedAtMs = cloudChargeStartedAtMs,
+        )
     private fun expireMetrics(now: Long) {
         if (lastLiveAt == 0L) return
         val r = state.value.reading

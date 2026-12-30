@@ -22,6 +22,13 @@
     <string name="cext_delta">Cell delta · mV</string>
     <string name="cext_temperature">Temperature · °C</string>
     <string name="cext_charge_state">Charge state</string>
+    <string name="cext_charge_start">Charge started</string>
+    <string name="cext_full_in">Full in</string>
+    <string name="cext_full_at">Est. done</string>
+    <string name="cext_charge_minutes">%1$d min</string>
+    <string name="cext_charge_hours">%1$d h</string>
+    <string name="cext_charge_hours_minutes">%1$d h %2$d min</string>
+    <string name="cext_charge_estimate_note">Charge start prefers the cloud charging signal; full time and ETA are estimated from BMS readings</string>
     <string name="cext_charging">Charging</string>
     <string name="cext_discharging">Discharging</string>
     <string name="cext_idle">Idle</string>

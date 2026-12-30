@@ -348,6 +348,7 @@ class Poller {
 }
 class BatteryHistory { static void flush(Context context) {} }
 class VehicleBleRssiProbeHost { static void start(Context context) {} static void stop() {} }
+class ExternalDeviceBackgroundSession { static void ensure(Context context) {} }
 class ExternalDeviceKeepAliveService { static void sync(Context context) {} }
 class AppState { static boolean foreground=true; }
 class WebCache {

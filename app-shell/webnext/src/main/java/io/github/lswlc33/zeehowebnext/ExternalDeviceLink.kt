@@ -2,6 +2,7 @@ package io.github.lswlc33.zeehowebnext
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import io.github.lswlc33.zeehocoui.data.*
 import io.github.lswlc33.zeehocoui.platform.*
 import io.github.lswlc33.zeehocoui.platform.DeviceExternalPollInterval
@@ -94,7 +95,8 @@ internal class ExternalDeviceLink(
     fun transport(): ExternalDeviceController {
         if (!current()) throw AppFailure("STALE_RESULT")
         controller?.let { return it }
-        val held = ExternalDeviceController(app, identity.vin, reconnectEnabled = false, ownerCurrent = ::current)
+        // 复用应用级会话：后台同步服务也能先于首屏打开重连，锁屏后同一实例继续工作。
+        val held = ExternalDeviceBackgroundSession.ensure(app, ownerCurrent = ::current) ?: throw AppFailure("STALE_RESULT")
         controller = held
         scope.launch {
             held.state.collect { value ->
@@ -103,6 +105,11 @@ internal class ExternalDeviceLink(
         }
         held.setForeground(foreground)
         return held
+    }
+
+    /** 前台会话把云端充电态、功率与云端充电段起点同步给当前控制器，不创建蓝牙会话。 */
+    fun syncCloudCharge(charging: Boolean?, powerW: Double?, startedAtMs: Long? = null) {
+        controller?.updateCloudCharge(charging, powerW, startedAtMs)
     }
 
     fun endDiscovery() { controller?.setPageVisible(false) }
@@ -116,7 +123,7 @@ internal class ExternalDeviceLink(
         if (closed) return
         closed = true
         scope.cancel()
-        controller?.close()
+        // 共享会话由后台持有；Activity 退役只释放 UI 投影，不中断锁屏自动重连。
         controller = null
         mutable.value = DeviceExternalSnapshot()
         onClosed(this)
@@ -151,6 +158,82 @@ internal class ExternalDeviceLink(
             balanceMask = reading.balanceMask, cellCount = reading.cellCount,
             cellVoltages = reading.cellVoltages.orEmpty(), temperatures = reading.temperatures.orEmpty(),
             pollIntervalSec = value.pollIntervalSec,
-            nearbyRssiDbm = value.nearbyRssiDbm)
+            nearbyRssiDbm = value.nearbyRssiDbm,
+            chargeStartedAtMs = value.chargeEstimate.startedAtMs,
+            chargeRemainingMin = value.chargeEstimate.remainingMinutes,
+            chargeFinishAtMs = value.chargeEstimate.finishAtMs)
+    }
+}
+
+/**
+ * 应用级保护板重连会话：后台常驻服务按已发布的原生身份即可启动，
+ * 前台首屏复用同一实例；锁屏、Activity 回收或首屏刷新未完成都不会中断自动重连。
+ */
+internal object ExternalDeviceBackgroundSession {
+    private const val TAG = "ExternalBmsSession"
+    @Volatile private var held: ExternalDeviceController? = null
+    @Volatile private var bound: Identity? = null
+    @Volatile private var foreground = false
+
+    /** Java 后台服务入口；只按已发布的原生身份与已记忆保护板决定是否启动。 */
+    @JvmStatic fun ensure(context: Context): ExternalDeviceController? = ensure(context, ownerCurrent = { true })
+
+    @Synchronized
+    internal fun ensure(context: Context, ownerCurrent: () -> Boolean): ExternalDeviceController? {
+        val app = context.applicationContext
+        val snapshot = NativeStore.snapshot(app)
+        val identity = Identity.of(snapshot)
+        if (snapshot.vin.isBlank() || snapshot.token.isBlank() || snapshot.vehicleToken.isBlank() ||
+            ExternalDeviceStore(app, externalVehicleSlot(identity.vin)).read() == null) {
+            retire()
+            return null
+        }
+        val current = held
+        if (current != null && bound == identity && current.state.value.remembered != null) {
+            current.setForeground(foreground)
+            current.enableRememberedReconnect()
+            return current
+        }
+        retire()
+        val created = ExternalDeviceController(app, identity.vin, reconnectEnabled = false,
+            ownerCurrent = {
+                ownerCurrent() && NativeStore.backgroundGeneration() == identity.generation &&
+                    Identity.of(NativeStore.snapshot(app)) == identity
+            })
+        bound = identity
+        held = created
+        created.setForeground(foreground)
+        created.enableRememberedReconnect()
+        Log.i(TAG, "BMS background session started")
+        return created
+    }
+
+    @Synchronized
+    fun foreground(value: Boolean) {
+        foreground = value
+        held?.setForeground(value)
+    }
+
+    @Synchronized
+    private fun retire() {
+        val current = held ?: return
+        held = null
+        bound = null
+        current.close()
+        Log.i(TAG, "BMS background session retired")
+    }
+
+    private data class Identity(
+        val vin: String, val accountId: String, val token: String, val uid: String,
+        val vehicleAccountId: String, val vehicleToken: String, val vehicleUid: String,
+        val epoch: Long, val vehicleEpoch: Long, val generation: Long,
+    ) {
+        companion object {
+            fun of(session: NativeStore.Session) = Identity(
+                session.vin, session.accountId, session.token, session.uid,
+                session.vehicleAccountId, session.vehicleToken, session.vehicleUid,
+                session.epoch, session.vehicleEpoch, NativeStore.backgroundGeneration(),
+            )
+        }
     }
 }

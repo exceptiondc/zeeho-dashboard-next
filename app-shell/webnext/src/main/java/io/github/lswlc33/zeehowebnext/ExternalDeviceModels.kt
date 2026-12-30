@@ -67,6 +67,23 @@ data class ExternalDevicesState(
     val pollIntervalSec: Int = 20,
     /** 当前车机近距离重连门槛，dBm。 */
     val nearbyRssiDbm: Int = ExternalReconnectPolicy.NEARBY_RSSI_DBM,
+    /** 由保护板读数推算的充电时间；未知字段保持 null，不猜钟点。 */
+    val chargeEstimate: ExternalChargeEstimate = ExternalChargeEstimate(),
+)
+
+/** 保护板一次历史采样；缺字段保持未知，不拿 0 补齐。 */
+data class ExternalBatterySample(
+    val timeMs: Long,
+    val soc: Int? = null,
+    val voltage: Double? = null,
+    val current: Double? = null,
+    val power: Double? = null,
+    val temperature: Double? = null,
+    val charging: Boolean = false,
+    val remainingAh: Double? = null,
+    val nominalAh: Double? = null,
+    /** 单体压差，单位伏特。 */
+    val deltaVoltage: Double? = null,
 )
 
 /** 记忆、选中或收到旧样本不等于本轮已发现并连接；指标未知不影响连接资格。 */

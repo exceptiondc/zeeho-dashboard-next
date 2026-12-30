@@ -3,21 +3,6 @@ package io.github.lswlc33.zeehowebnext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 保护板一次历史采样；缺字段保持未知，不拿 0 补齐。 */
-internal data class ExternalBatterySample(
-    val timeMs: Long,
-    val soc: Int? = null,
-    val voltage: Double? = null,
-    val current: Double? = null,
-    val power: Double? = null,
-    val temperature: Double? = null,
-    val charging: Boolean = false,
-    val remainingAh: Double? = null,
-    val nominalAh: Double? = null,
-    /** 单体压差，单位伏特。 */
-    val deltaVoltage: Double? = null,
-)
-
 /** 保护板历史的纯规则：采样间隔、时间窗和报表字段，不碰磁盘。 */
 internal object ExternalBatteryHistoryPolicy {
     const val RETENTION_MS = 365L * 24 * 60 * 60_000

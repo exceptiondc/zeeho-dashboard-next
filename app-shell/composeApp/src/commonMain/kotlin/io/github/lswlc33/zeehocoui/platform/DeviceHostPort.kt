@@ -101,6 +101,10 @@ public data class DeviceExternalSnapshot(
     val cellVoltages: List<Double> = emptyList(), val temperatures: List<Double> = emptyList(),
     val pollIntervalSec: Int = DeviceExternalPollInterval.DEFAULT_SEC,
     val nearbyRssiDbm: Int = DeviceExternalNearbyRssi.DEFAULT_DBM,
+    /** 保护板充电估算（毫秒时间戳与剩余分钟），未知保持 null。 */
+    val chargeStartedAtMs: Long? = null,
+    val chargeRemainingMin: Double? = null,
+    val chargeFinishAtMs: Long? = null,
 ) {
     /** 爱车页优先使用的保护板电量：实时值优先，否则用最后一次成功读数。 */
     val displaySoc: Int? get() = soc?.takeIf { it in 0..100 } ?: lastSoc?.takeIf { it in 0..100 }

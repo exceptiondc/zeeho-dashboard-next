@@ -109,6 +109,8 @@ private class AndroidDeviceHostPort(val context: Context, val repository: AppRep
 
     override fun homeExternal(identity: AppFeatureIdentity): StateFlow<DeviceExternalSnapshot>? {
         val now = repository.state.value
+        // 应用级会话无需等首屏刷新结束；后台同步服务也可独立启动并持有它。
+        ExternalDeviceBackgroundSession.ensure(app)
         val link = external(identity) ?: return null
         // 缓存电量可以立刻给首页；蓝牙重连仍等前台且首屏刷新结束，避免启动时抢扫描。
         if (foreground && !now.busy && !now.vehicleListRefreshing) link.fromHome()
@@ -138,9 +140,15 @@ private class AndroidDeviceHostPort(val context: Context, val repository: AppRep
         held.setPageVisible(true)
     }
 
+    /** 把云端充电态、功率与充电段起点交给当前保护板会话，只用于估算展示，不触发连接。 */
+    internal fun syncCloudCharge(charging: Boolean?, powerW: Double?, startedAtMs: Long? = null) {
+        externalLink?.syncCloudCharge(charging, powerW, startedAtMs)
+    }
+
     fun updateForeground(value: Boolean) {
         if (foreground == value) return
         foreground = value
+        ExternalDeviceBackgroundSession.foreground(value)
         externalLink?.foreground(value)
         sessions.toList().forEach { it.foreground(value) }
     }
@@ -200,6 +208,8 @@ private class AndroidDeviceHostSession(
     private var pairing: DevicePairingActor? = null
     private var external: ExternalDeviceLink? = null
     private var externalJob: Job? = null
+    private var cloudChargeQueryAtMs = 0L
+    private var cloudChargeStartedAt: Long? = null
     private var gpsManager: LocationManager? = null
     private var gpsListener: LocationListener? = null
     private var gps: Pair<Double, Long>? = null
@@ -242,6 +252,24 @@ private class AndroidDeviceHostSession(
                 delay(1_000)
                 if (!identityCurrent()) { close(); break }
                 if (host.foreground) { publishGauge(); if (meterPage) publishMeterLink() }
+                // 云端充电态、功率与云端充电段起点按当前车辆身份隔离，只作保护板充电估算输入。
+                val cloud = NativeStore.status(app)
+                if (cloud.vin == identity.vin) {
+                    val charging = cloud.chargeKnown.takeIf { it }?.let { cloud.charge == 1 }
+                    val nowMs = System.currentTimeMillis()
+                    if (charging != true) {
+                        cloudChargeStartedAt = null
+                        cloudChargeQueryAtMs = 0L
+                    } else if (cloudChargeStartedAt == null || nowMs - cloudChargeQueryAtMs >= 60_000L) {
+                        cloudChargeStartedAt = ChargeLog.currentChargeStartedAt(app, identity.vin).takeIf { it > 0L }
+                        cloudChargeQueryAtMs = nowMs
+                    }
+                    host.syncCloudCharge(
+                        charging = charging,
+                        powerW = cloud.power.takeIf { it > 0 }?.toDouble(),
+                        startedAtMs = cloudChargeStartedAt,
+                    )
+                }
             }
         }
         if (meterPage) publishMeterLink()

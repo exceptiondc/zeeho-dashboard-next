@@ -11,6 +11,7 @@ const host = android('AndroidDeviceHostPort');
 const link = android('ExternalDeviceLink');
 const controller = android('ExternalDeviceController');
 const models = android('ExternalDeviceModels');
+const service = readFileSync(new URL('../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/MonitorService.java', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 
 function between(source, start, end) {
   const from = source.indexOf(start);
@@ -34,16 +35,25 @@ test('home waits for the settled foreground page, completed initial load and a f
   assert.match(shared('platform/DeviceHostPort'), /homeExternal\(identity: AppFeatureIdentity\).*\? = null/);
 });
 
-test('one identity-scoped controller outlives pages and retires on either identity changing', () => {
+test('one application-level controller outlives pages and background service starts it before the home load', () => {
   assert.match(host, /previous.identity == identity && previous.current\(\)\) return previous\s*previous.close\(\)/);
   assert.match(host, /externalLink\?\.foreground\(value\)/);
+  assert.match(host, /ExternalDeviceBackgroundSession\.ensure\(app\)/);
+  assert.match(host, /ExternalDeviceBackgroundSession\.foreground\(value\)/);
   assert.match(host, /route in setOf\("external_devices", "gauge"\)[\s\S]*?host.external\(identity\).*observeExternal/);
   assert.doesNotMatch(host, /ExternalDeviceController\(|external\?\.(?:close|setForeground)\(/);
   assert.match(link, /repository.state.collect \{ if \(!current\(\)\) close\(\) \}/);
   for (const token of ['repository.featureIdentityCurrent(identity)', 'active.token == account?.token', 'selected.token == owner?.token',
-    'controller?.let { return it }', 'reconnectEnabled = false', 'ownerCurrent = ::current', 'controller?.close()',
+    'controller?.let { return it }', 'reconnectEnabled = false', 'ownerCurrent = ::current',
+    'ExternalDeviceBackgroundSession.ensure(app, ownerCurrent = ::current)',
     'mutable.value = DeviceExternalSnapshot()', 'ExternalDeviceStore(app, externalVehicleSlot(identity.vin)).read() == null']) assert.ok(link.includes(token), token);
+  // UI 退役不关闭共享会话；身份变化或忘记设备才由应用级会话退役 controller。
+  assert.doesNotMatch(link, /controller\?\.close\(\)/);
+  assert.match(link, /object ExternalDeviceBackgroundSession/);
+  assert.match(link, /@JvmStatic fun ensure\(context: Context\): ExternalDeviceController\? = ensure\(context, ownerCurrent = \{ true \}\)/);
+  assert.match(link, /current\.close\(\)/);
   assert.equal(link.match(/ExternalDeviceController\(/g)?.length, 1);
+  assert.match(service, /VehicleBleRssiProbeHost\.start\(this\);\s*\/\/ 已记忆保护板时[^\n]*\n\s*ExternalDeviceBackgroundSession\.ensure\(this\);/);
   assert.match(host, /discoveryOwner === session[\s\S]*?externalLink\?\.endDiscovery\(\)/);
 });
 
@@ -105,4 +115,51 @@ test('home places one live, read-only telemetry card after controls and opens de
   assert.match(link, /val valid = value.telemetryDevice != null && foreground/);
   assert.match(link, /val reading = value.reading/);
   assert.match(controller, /saveLastReading/);
+});
+
+test('BMS charge estimate prefers cloud charge start and falls back to BMS readings', () => {
+  const estimate = android('CouiExternalChargeEstimate');
+  const page = android('CouiExternalDevicesPage');
+  const form = shared('ui/AndroidDeviceExternalForms');
+  const snapshot = shared('platform/DeviceHostPort');
+  const chargeLog = readFileSync(new URL('../app-shell/webnext/src/main/java/io/github/lswlc33/zeehowebnext/ChargeLog.java', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  assert.match(models, /val chargeEstimate: ExternalChargeEstimate/);
+  assert.match(estimate, /val remainingToFullAh/);
+  assert.match(estimate, /cloudCharging: Boolean\? = null,[\s\S]*?cloudPowerW: Double\? = null,[\s\S]*?cloudChargeStartedAtMs: Long\? = null/);
+  assert.match(estimate, /val startedAtMs = cloudStart \?: if \(fresh\) bmsChargeStartedAt\(ordered\) else null/);
+  assert.match(estimate, /if \(last == null \|\| !fresh\) return ExternalChargeEstimate\(startedAtMs = startedAtMs\)/);
+  assert.match(chargeLog, /static long currentChargeStartedAt\(Context c, String vin\)/);
+  assert.match(chargeLog, /ledger\.optInt\("state", -1\) != 1/);
+  assert.match(controller, /fun updateCloudCharge\(charging: Boolean\?, powerW: Double\?, startedAtMs: Long\? = null\)/);
+  assert.match(controller, /cloudChargeStartedAtMs = cloudChargeStartedAtMs,/);
+  assert.match(host, /internal fun syncCloudCharge\(charging: Boolean\?, powerW: Double\?, startedAtMs: Long\? = null\)/);
+  assert.match(host, /ChargeLog\.currentChargeStartedAt\(app, identity\.vin\)/);
+  assert.match(link, /chargeStartedAtMs = value.chargeEstimate.startedAtMs/);
+  assert.match(link, /chargeRemainingMin = value.chargeEstimate.remainingMinutes/);
+  assert.match(link, /chargeFinishAtMs = value.chargeEstimate.finishAtMs/);
+  for (const token of ['chargeStartedAtMs: Long? = null', 'chargeRemainingMin: Double? = null', 'chargeFinishAtMs: Long? = null']) {
+    assert.ok(snapshot.includes(token), token);
+  }
+  for (const token of ['device_acceptance_cext_charge_start', 'device_acceptance_cext_full_in', 'device_acceptance_cext_full_at']) {
+    assert.ok(form.includes(token), token);
+    assert.ok(page.includes(token.replace('device_acceptance_', '')), token);
+  }
+  assert.match(page, /cext_charge_estimate_note/);
+  const xml = path => readFileSync(new URL('../app-shell/' + path, import.meta.url), 'utf8');
+  for (const path of [
+    'webnext/src/main/res/values/strings_coui_external.xml',
+    'webnext/src/main/res/values-en/strings_coui_external.xml',
+  ]) {
+    for (const name of ['cext_charge_start', 'cext_full_in', 'cext_full_at', 'cext_charge_minutes', 'cext_charge_hours', 'cext_charge_hours_minutes', 'cext_charge_estimate_note']) {
+      assert.match(xml(path), new RegExp('name="' + name + '"'), path + ':' + name);
+    }
+  }
+  for (const path of [
+    'composeApp/src/commonMain/composeResources/values-zh/strings_device_acceptance.xml',
+    'composeApp/src/commonMain/composeResources/values/strings_device_acceptance.xml',
+  ]) {
+    for (const name of ['device_acceptance_cext_charge_start', 'device_acceptance_cext_full_in', 'device_acceptance_cext_full_at']) {
+      assert.match(xml(path), new RegExp('name="' + name + '"'), path + ':' + name);
+    }
+  }
 });

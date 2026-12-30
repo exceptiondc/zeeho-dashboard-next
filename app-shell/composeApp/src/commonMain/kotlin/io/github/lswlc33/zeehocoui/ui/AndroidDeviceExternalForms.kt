@@ -337,7 +337,26 @@ internal fun AndroidDeviceExternalTelemetry(snapshot: DeviceExternalSnapshot, on
             snapshot.mosDischargeOn?.let { stringResource(if (it) Res.string.device_acceptance_cext_mos_on else Res.string.device_acceptance_cext_mos_off) },
         ).joinToString("")
     }
-    val values = listOf(
+    fun chargeClock(timeMs: Long?): String =
+        timeMs?.takeIf { it > 0 }?.let { formatHomeLocalDateTime(it, "HH:mm") } ?: unknown
+    @Composable fun chargeDuration(minutes: Double?): String {
+        if (minutes == null || !minutes.isFinite() || minutes <= 0) return unknown
+        val total = minutes.toInt().coerceAtLeast(1)
+        val hours = total / 60
+        val mins = total % 60
+        return when {
+            hours == 0 -> stringResource(Res.string.battery_charge_minutes, mins)
+            mins == 0 -> stringResource(Res.string.battery_charge_hours, hours)
+            else -> stringResource(Res.string.battery_charge_hours_minutes, hours, mins)
+        }
+    }
+    // 仅在本场充电估算可用时展示，未充电不占三格未知。
+    val chargeValues = if (snapshot.chargeStartedAtMs != null || snapshot.chargeRemainingMin != null) listOf(
+        Res.string.device_acceptance_cext_charge_start to chargeClock(snapshot.chargeStartedAtMs),
+        Res.string.device_acceptance_cext_full_in to chargeDuration(snapshot.chargeRemainingMin),
+        Res.string.device_acceptance_cext_full_at to chargeClock(snapshot.chargeFinishAtMs),
+    ) else emptyList()
+    val values = chargeValues + listOf(
         Res.string.device_acceptance_cext_soc to (snapshot.displaySoc?.let { "$it%" } ?: unknown),
         Res.string.device_acceptance_cext_voltage to androidDeviceNumber(snapshot.voltage, 2),
         Res.string.device_acceptance_cext_current to androidDeviceNumber(snapshot.current, 2),

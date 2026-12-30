@@ -46,7 +46,9 @@ import io.github.suqi8.coui.kmp.preference.OverlayDropdownPreference
 import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 
 private object ExternalDevicesUiDefaults {
     val Margin = 16.dp
@@ -314,7 +316,27 @@ private fun ExternalTelemetrySurface(
     val unknown = stringResource(R.string.cext_unknown_value)
     val reading = state.reading
     val displaySoc = reading.soc ?: state.lastSoc
-    val values = listOf(
+    fun chargeClock(timeMs: Long?): String =
+        timeMs?.takeIf { it > 0 }?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) } ?: unknown
+    @Composable fun chargeDuration(minutes: Double?): String {
+        if (minutes == null || !minutes.isFinite() || minutes <= 0) return unknown
+        val total = minutes.toInt().coerceAtLeast(1)
+        val hours = total / 60
+        val mins = total % 60
+        return when {
+            hours == 0 -> stringResource(R.string.cext_charge_minutes, mins)
+            mins == 0 -> stringResource(R.string.cext_charge_hours, hours)
+            else -> stringResource(R.string.cext_charge_hours_minutes, hours, mins)
+        }
+    }
+    val estimate = state.chargeEstimate
+    // 仅在本场充电估算可用时展示，未充电不占三格未知。
+    val chargeValues = if (estimate.startedAtMs != null || estimate.remainingMinutes != null) listOf(
+        R.string.cext_charge_start to chargeClock(estimate.startedAtMs),
+        R.string.cext_full_in to chargeDuration(estimate.remainingMinutes),
+        R.string.cext_full_at to chargeClock(estimate.finishAtMs),
+    ) else emptyList()
+    val values = chargeValues + listOf(
         R.string.cext_soc to (displaySoc?.let { "$it%" } ?: unknown),
         R.string.cext_voltage to externalNumber(reading.voltage, 2, unknown),
         R.string.cext_current to externalNumber(reading.current, 2, unknown),
@@ -383,6 +405,8 @@ private fun ExternalTelemetrySurface(
         }
         Text(description, style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)
         Text(stringResource(R.string.cext_sign_note), modifier = Modifier.padding(top = 4.dp),
+            style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelTertiary)
+        Text(stringResource(R.string.cext_charge_estimate_note), modifier = Modifier.padding(top = 4.dp),
             style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelTertiary)
     }
 }

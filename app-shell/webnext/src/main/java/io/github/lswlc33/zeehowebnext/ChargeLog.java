@@ -433,6 +433,27 @@ final class ChargeLog {
         } catch (Exception failure) { return false; }
     }
 
+    /**
+     * 当前云端充电段的开始时刻：优先用云端已充时长反推，否则取首次观测到充电中的时刻。
+     * 仅作保护板充电估算的起点输入；未充电、身份不符或账本不可读时返回 0，不猜时间。
+     */
+    static long currentChargeStartedAt(Context c, String vin) {
+        if (c == null || vin == null || vin.isEmpty()) return 0L;
+        NativeStore.Session session;
+        synchronized (NativeStore.LOCK) { session = NativeStore.snapshot(c); }
+        if (session == null || !session.vehicleReady() || !vin.equals(session.vin)) return 0L;
+        try {
+            JSONObject ledger = readLedger(historyFile(c, session), false);
+            if (ledger == null || !sameOwner(ledger, session)) return 0L;
+            if (ledger.optInt("state", -1) != 1) return 0L;
+            JSONObject current = ledger.optJSONObject("current");
+            if (current == null) return 0L;
+            long from = Math.max(ledger.optLong("clearAt", 0L), current.optLong("from", 0L));
+            long now = System.currentTimeMillis();
+            return from > 0L && from <= now ? from : 0L;
+        } catch (Exception failure) { return 0L; }
+    }
+
     private static boolean selected(Context c, NativeStore.Session session) {
         synchronized (NativeStore.LOCK) {
             return c != null && session != null && session.vehicleReady() && NativeStore.sameVehicle(c, session)
